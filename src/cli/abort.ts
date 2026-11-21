@@ -90,6 +90,42 @@ export function interruptAndExit(
 	return exit(interruptedExitCode(by));
 }
 
+/** Start bounded owned-XFOIL shutdown on the first signal and wait before exit.
+ * Unlike the CFD adapter, a distinct error during abort is still reported. */
+export async function withXfoilTerminalAbort<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+	const { shutdownOwnedXfoil } = await import("../analysis/xfoil/wrapper");
+	const term = createTerminalAbort();
+	let shutdown: Promise<void> | undefined;
+	const startShutdown = () => {
+		shutdown = shutdownOwnedXfoil();
+		void shutdown.catch(() => {});
+	};
+	term.signal.addEventListener("abort", startShutdown, { once: true });
+	try {
+		const result = await work(term.signal);
+		term.signal.throwIfAborted();
+		return result;
+	} catch (error) {
+		const by = term.terminatedBy;
+		if (!by) throw error;
+		let shutdownFailed = false;
+		try { await shutdown; }
+		catch (cause) {
+			shutdownFailed = true;
+			console.error("Error: XFOIL shutdown failed:", cause);
+		}
+		if (error === term.signal.reason) {
+			if (!shutdownFailed) console.error(reportInterrupted(by));
+		} else {
+			console.error("Error:", error);
+		}
+	} finally {
+		term.signal.removeEventListener("abort", startShutdown);
+		term.dispose();
+	}
+	process.exit(term.exitCode());
+}
+
 export type TerminalAbortOutcome<T> = {
 	/** the work's result when it resolved (null only when it threw on abort) */
 	result: T | null;

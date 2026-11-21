@@ -9,6 +9,7 @@ const host = fileURLToPath(new URL("../../integrations/deps/host-probe.ts", impo
 const service = fileURLToPath(new URL("../../integrations/openvsp/service.ts", import.meta.url));
 const cache = fileURLToPath(new URL("../../integrations/deps/probe-cache.ts", import.meta.url));
 const runtime = fileURLToPath(new URL("../../integrations/openvsp/runtime-probe.ts", import.meta.url));
+const cli = fileURLToPath(new URL("../../cli/index.ts", import.meta.url));
 const fixtureTest = !python || process.platform === "win32" ? test.skip : test;
 let root = "";
 const moduleSource = `import json, os, pathlib
@@ -80,6 +81,40 @@ for(const [name,source,state] of [
   expect(JSON.stringify(r)).not.toContain("synthetic-private-output");
  },15000);
 }
+
+for (const [kind, source] of [
+ ["missing", "raise ModuleNotFoundError('synthetic-private-output', name='openvsp')"],
+ ["broken", "raise ImportError('synthetic-private-output')"],
+ ["not-checked", moduleSource],
+ ["detected", moduleSource],
+] as const) {
+ fixtureTest(`service preserves ${kind} Python evidence`, async () => {
+  await writeFile(join(root, "vendor", "openvsp.py"), source);
+  const r = await run(`import {checkVSPAvailability} from ${JSON.stringify(service)};
+ const signal = ${kind === "not-checked" ? "AbortSignal.abort()" : "undefined"};
+ console.log(JSON.stringify(await checkVSPAvailability(signal)));`) as {
+   pythonApiAvailable: boolean; pythonApiCheck?: {state: string; reason: string};
+  };
+  expect(r.pythonApiAvailable).toBe(kind === "detected");
+  expect(r.pythonApiCheck?.state).toBe(kind);
+  expect(r.pythonApiCheck?.reason).toBeTruthy();
+  expect(JSON.stringify(r)).not.toContain("synthetic-private-output");
+ }, 15000);
+}
+
+fixtureTest("CLI status distinguishes a broken Python import from a missing GUI", async () => {
+ await writeFile(join(root, "vendor", "openvsp.py"), "raise ImportError('synthetic-private-output')");
+ const r = await run(`const child = Bun.spawn({
+  cmd: [process.execPath, "--no-env-file", "--no-install", ${JSON.stringify(cli)}, "vsp", "status"],
+  stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 7000,
+ });
+ const [code, out, err] = await Promise.all([child.exited, child.stdout.text(), child.stderr.text()]);
+ console.log(JSON.stringify({code, out, err}));`) as {code: number; out: string; err: string};
+ expect(r.code, r.err).toBe(0);
+ expect(r.out).toContain("Python API: Import failed");
+ expect(r.out).toContain("Python API check:");
+ expect(r.out).not.toContain("synthetic-private-output");
+}, 15000);
 
 fixtureTest("solver replacement and removal invalidate cached package facts",async () => {
  const r=await run(`await report({features:['vspaero']});

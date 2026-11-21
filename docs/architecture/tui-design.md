@@ -185,7 +185,9 @@ use `f`/`Shift+F`, with `g`/`s` overlays and engaged-main arrows for rotation.
 `[`/`]` choose a comparison result for viewing/saving; `v` opens its OpenFOAM case
 or SU2 VTU in ParaView. External case selection ends with `x`. Field extraction
 and overlays reject late completions after case changes or unmount. Controls,
-details and action hints scroll without compressing wrapped rows. Each comparison
+details and action hints scroll without compressing wrapped rows. Engage Main to
+scroll result details, or Results to scroll action/mesh hints, using `j/k`, arrows
+or `PgUp/PgDn`; blocking overlays retain keyboard ownership. Each comparison
 result is persisted before the next backend starts. Manual cancellation or a later
 failure keeps completed IDs with an explicit incomplete verdict; input/setup edits
 and disposal suppress stale publication. Missing results have no deltas.

@@ -52,14 +52,14 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.71.2",
     "@iarna/toml": "^2.2.5",
-    "@modelcontextprotocol/sdk": "^1.30.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@opentui/core": "0.5.9",
     "@opentui/solid": "0.5.9",
     "fuse.js": "^7.5.0",
     "sixel": "^0.16.0",
-    "solid-js": "^1.9.15",
+    "solid-js": "^1.9.19",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
@@ -72,20 +72,20 @@
   },
   "overrides": {
     "@babel/core": "^7.29.7",
-    "@hono/node-server": "^1.19.17",
+    "@hono/node-server": "^2.1.8",
     "@xmldom/xmldom": "0.9.12",
     "ajv": "^8.20.0",
-    "body-parser": "^2.3.0",
+    "body-parser": "^2.4.0",
     "browserslist": "^4.28.8",
-    "brace-expansion": "^2.1.4",
     "express-rate-limit": "^8.7.0",
-    "fast-uri": "^3.1.6",
+    "fast-uri": "^3.1.7",
     "fflate": "^0.8.3",
-    "hono": "^4.13.5",
-    "ip-address": "^10.7.0",
-    "minimatch": "^8.0.7",
+    "glob": "^14.0.6",
+    "hono": "^4.13.18",
+    "ip-address": "^10.7.6",
     "path-to-regexp": "^8.4.2",
-    "qs": "^6.16.0"
+    "proxy-addr": "^2.0.8",
+    "qs": "^6.17.1"
   },
   "patchedDependencies": {
     "bun-ffi-structs@0.3.1": "patches/bun-ffi-structs@0.3.1.patch"

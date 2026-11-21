@@ -185,9 +185,9 @@ src/__tests__/ai/opencode-stream.test.ts	7	pending
 src/__tests__/ai/providers.test.ts	7	pending
 src/__tests__/ai/tool-call-extractor.test.ts	7	pending
 src/__tests__/analysis/analytical-vs-xfoil.test.ts	3	pending
-src/__tests__/analysis/cache.test.ts	3	pending
+src/__tests__/analysis/cache.test.ts	3	reviewed-clean
 src/__tests__/analysis/cfd-engine-routing.test.ts	3	pending
-src/__tests__/analysis/engine-selection.test.ts	3	pending
+src/__tests__/analysis/engine-selection.test.ts	3	reviewed-clean
 src/__tests__/analysis/hinge-moment.test.ts	3	pending
 src/__tests__/analysis/kulfan-convention.test.ts	3	pending
 src/__tests__/analysis/neuralfoil-bridge.test.ts	3	pending
@@ -199,10 +199,11 @@ src/__tests__/analysis/polar-characteristics.test.ts	3	pending
 src/__tests__/analysis/retry-pool-sim.test.ts	3	pending
 src/__tests__/analysis/sensitivity.test.ts	3	pending
 src/__tests__/analysis/separation-detection.test.ts	3	pending
-src/__tests__/analysis/stall-detection.test.ts	3	pending
-src/__tests__/analysis/transition.test.ts	3	pending
-src/__tests__/analysis/validation.test.ts	3	pending
+src/__tests__/analysis/stall-detection.test.ts	3	reviewed-clean
+src/__tests__/analysis/transition.test.ts	3	reviewed-clean
+src/__tests__/analysis/validation.test.ts	3	reviewed-clean
 src/__tests__/analysis/vpar.test.ts	3	pending
+src/__tests__/analysis/xfoil-cancellation.test.ts	3	pending
 src/__tests__/analysis/xfoil-cleanup.test.ts	3	pending
 src/__tests__/analysis/xfoil-commands.test.ts	3	pending
 src/__tests__/analysis/xfoil-parsers.test.ts	3	pending
@@ -226,6 +227,7 @@ src/__tests__/cli/registry.test.ts	8	pending
 src/__tests__/cli/signal-forwarding.test.ts	8	pending
 src/__tests__/cli/standalone.test.ts	8	pending
 src/__tests__/cli/terminal-abort.test.ts	7	pending
+src/__tests__/cli/xfoil-signal-forwarding.test.ts	8	pending
 src/__tests__/config/loader.test.ts	4	pending
 src/__tests__/config/theme.test.ts	4	pending
 src/__tests__/core/airfoil.test.ts	8	pending
@@ -277,8 +279,10 @@ src/__tests__/fixtures/native-supervisor-preexec-faults.h	8	pending
 src/__tests__/fixtures/native-supervisor-preexec-report.c	8	pending
 src/__tests__/fixtures/native-supervisor-test-clock.ts	8	pending
 src/__tests__/fixtures/vsp/fake-python.sh	3	pending
+src/__tests__/fixtures/xfoil/cli-xfoil-transport.ts	3	pending
 src/__tests__/fixtures/xfoil/eof-xfoil.sh	3	pending
 src/__tests__/fixtures/xfoil/fake-xfoil.sh	3	pending
+src/__tests__/fixtures/xfoil/mcp-polar-transport.ts	3	pending
 src/__tests__/fixtures/xfoil/slow-alfa-xfoil.sh	3	pending
 src/__tests__/fixtures/xfoil/slow-banner-xfoil.sh	3	pending
 src/__tests__/fixtures/xfoil/trailing-stats-xfoil.sh	3	pending
@@ -386,12 +390,16 @@ src/__tests__/integrations/native-supervisor-case-release-failures.test.ts	5	pen
 src/__tests__/integrations/native-supervisor-case-retirement-edges.test.ts	5	pending
 src/__tests__/integrations/native-supervisor-case-retirement.test.ts	5	pending
 src/__tests__/integrations/native-supervisor-case-scenarios.test.ts	5	pending
+src/__tests__/integrations/native-supervisor-channel-collection.test.ts	5	pending
+src/__tests__/integrations/native-supervisor-channel-late-accept.test.ts	5	pending
+src/__tests__/integrations/native-supervisor-channel-retirement.test.ts	5	pending
 src/__tests__/integrations/native-supervisor-exec-collision.test.ts	5	pending
 src/__tests__/integrations/native-supervisor-family.test.ts	5	pending
 src/__tests__/integrations/native-supervisor-native.test.ts	5	pending
 src/__tests__/integrations/native-supervisor-output.test.ts	5	pending
 src/__tests__/integrations/native-supervisor-ownership-kernel.test.ts	5	pending
 src/__tests__/integrations/native-supervisor-preexec-report.test.ts	5	pending
+src/__tests__/integrations/native-supervisor-preparation-owner.test.ts	5	pending
 src/__tests__/integrations/native-supervisor-primitive-failures.test.ts	5	pending
 src/__tests__/integrations/native-supervisor-protocol.test.ts	5	pending
 src/__tests__/integrations/native-supervisor-quarantine.test.ts	5	pending
@@ -445,6 +453,7 @@ src/__tests__/mcp/tools-registry.parity.test.ts	8	pending
 src/__tests__/mcp/tools-registry.test.ts	8	pending
 src/__tests__/mcp/vault-schema.test.ts	5	pending
 src/__tests__/mcp/vsp-session-race.test.ts	5	pending
+src/__tests__/mcp/xfoil-polar-cancellation.test.ts	8	pending
 src/__tests__/optimization/ga-determinism.test.ts	5	pending
 src/__tests__/optimization/headless.test.ts	5	pending
 src/__tests__/optimization/mach-threading.test.ts	5	pending
@@ -474,6 +483,7 @@ src/__tests__/tui/cfd-viewer-store.test.ts	3	pending
 src/__tests__/tui/chat-engagement-interaction.test.tsx	5	pending
 src/__tests__/tui/chat-session-actions.test.ts	5	pending
 src/__tests__/tui/chat-setup-layout.test.tsx	5	pending
+src/__tests__/tui/cl-sweep-cancellation.test.ts	8	pending
 src/__tests__/tui/command-actions.test.ts	4	pending
 src/__tests__/tui/command-match.test.ts	4	pending
 src/__tests__/tui/command-set.test.ts	4	pending
@@ -486,8 +496,8 @@ src/__tests__/tui/design-tree.test.ts	8	pending
 src/__tests__/tui/drag-rotate.test.ts	8	pending
 src/__tests__/tui/exercise-chooser.test.tsx	8	pending
 src/__tests__/tui/global-interrupt-keys.test.ts	8	pending
-src/__tests__/tui/help-overlay-layout.test.tsx	8	pending
-src/__tests__/tui/help-overlay.test.ts	8	pending
+src/__tests__/tui/help-overlay-layout.test.tsx	8	reviewed-clean
+src/__tests__/tui/help-overlay.test.ts	8	reviewed-clean
 src/__tests__/tui/inverse-helpers.test.ts	8	pending
 src/__tests__/tui/learn-note-editor-interaction.test.tsx	5	pending
 src/__tests__/tui/learn-viewer-interaction.test.tsx	8	pending
@@ -520,6 +530,9 @@ src/__tests__/tui/vsp-create.test.ts	8	pending
 src/__tests__/tui/vsp-nav.test.ts	8	pending
 src/__tests__/tui/vsp-status-layout.test.tsx	8	pending
 src/__tests__/tui/vsp-store.test.ts	8	pending
+src/__tests__/tui/xfoil-alpha-sweep-cancellation.test.ts	8	pending
+src/__tests__/tui/xfoil-parametric-sweep-cancellation.test.ts	8	pending
+src/__tests__/tui/xfoil-point-cancellation.test.ts	8	pending
 src/__tests__/tutorials/definitions.test.ts	5	pending
 src/__tests__/tutorials/store.test.ts	8	pending
 src/__tests__/utils/sim.ts	8	pending
@@ -804,7 +817,7 @@ src/tui/components/FeaHistoryOverlay.tsx	8	pending
 src/tui/components/FigureStudio.tsx	5	pending
 src/tui/components/GlobalSearchOverlay.tsx	8	pending
 src/tui/components/GuideOverlay.tsx	8	pending
-src/tui/components/HelpOverlay.tsx	8	pending
+src/tui/components/HelpOverlay.tsx	8	reviewed-clean
 src/tui/components/InverseDesignMode.tsx	8	pending
 src/tui/components/KittyPlotImage.tsx	8	pending
 src/tui/components/KittySceneImage.tsx	8	pending
@@ -845,7 +858,7 @@ src/tui/design-snapshots.ts	5	pending
 src/tui/design-tree.ts	8	pending
 src/tui/export-direct.ts	5	pending
 src/tui/global-interrupt-keys.ts	8	pending
-src/tui/hooks/useGuardedKeyboard.ts	8	pending
+src/tui/hooks/useGuardedKeyboard.ts	8	reviewed-clean
 src/tui/hooks/useNavigation.ts	5	pending
 src/tui/hooks/useSearch.ts	8	pending
 src/tui/logger.ts	7	pending

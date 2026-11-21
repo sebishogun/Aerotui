@@ -119,6 +119,28 @@ Registered tools: 59
 | `get_bl_data` | Boundary layer parameters (delta*, theta, Cf, H) and transition/separation locations. | `airfoil`, `alpha`, `Re`, `Mach?`, `Ncrit?` |
 | `hinge_moment` | Real viscous flap hinge moment Ch calculation about hinge location x/c using XFOIL. | `airfoil`, `alpha`, `Re`, `hinge?`, `deflection?`, `Mach?`, `Ncrit?` |
 
+#### Polar work limits
+
+`generate_polar` admits at most **1,000** ordinary analysis points.
+`batch_analyze` admits at most **1,000 total alpha/Re points** and1,000
+Reynolds rows, checked before fitting or the first point. Explicit duplicates
+count as requested work. Excess requests are errors, not silently truncated
+polars; split them into smaller requests. Reynolds values must be positive
+and finite, and requested angles/ranges finite.
+
+Explicit OpenFOAM/SU2 requests retain the stricter **64-total-point** MCP
+preflight and all existing runtime/qualification gates. These count limits
+do not establish running-solver cancellation or numerical qualification.
+
+`generate_cl_polar` and `generate_polar` with `engine: "xfoil"` forward the
+request signal for `notifications/cancelled` in both standard and lazy-router
+mode. The server sends no polar reply for the canceled request. An alpha
+sweep does not start another point or retry after cancellation. For
+`analyze_airfoil` with `engine: "xfoil"`, cancellation also suppresses the
+result reply, retries, and configured engine fallback. Canceling a request
+does not stop a running legacy XFOIL process; the wrapper still waits for
+transport settlement.
+
 ### Geometry Tools (6)
 
 | Tool | Description | Key Parameters |

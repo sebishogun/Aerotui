@@ -9,6 +9,8 @@
  */
 
 import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
+import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { join } from "path";
 import { type Subprocess, spawn } from "bun";
 import { pythonExecutable } from "../../core/paths";
@@ -19,13 +21,40 @@ import { materializeRuntimeAsset } from "../../core/runtime-assets";
 // user's server could hijack another's socket, and the server chmod'd it
 // world-writable. The server derives the same path (scripts/neuralfoil_socket_utils.py
 // default_socket_path) so a bare `python3 scripts/neuralfoil_server.py` serves
-// the same socket the client asks for.
+// the same socket the client asks for. Long defaults use a private short path.
+const MAX_SOCKET_PATH_BYTES = 103;
+
+function validateSocketPath(path: string): void {
+	if (path.includes("\0")) throw new Error("NeuralFoil socket path must not contain NUL");
+	if (Buffer.byteLength(path, "utf8") > MAX_SOCKET_PATH_BYTES) {
+		throw new Error(`NeuralFoil socket path must fit ${MAX_SOCKET_PATH_BYTES} UTF-8 bytes; choose a shorter --socket path`);
+	}
+}
+
 export function getDefaultSocketPath(): string {
+	const temporary = tmpdir();
 	const uid =
 		typeof process.getuid === "function" ? process.getuid() : undefined;
-	return join(tmpdir(), `aerotui-neuralfoil-${uid ?? "user"}.sock`);
+	const candidate = join(temporary, `aerotui-neuralfoil-${uid ?? "user"}.sock`);
+	if (candidate.includes("\0")) validateSocketPath(candidate);
+	if (Buffer.byteLength(candidate, "utf8") <= MAX_SOCKET_PATH_BYTES) return candidate;
+	if (uid === undefined || process.platform === "win32") {
+		throw new Error("Long NeuralFoil socket paths need a POSIX UID; choose a shorter TMPDIR or explicit socket path");
+	}
+	const digest = createHash("sha256").update(realpathSync(temporary)).digest("hex").slice(0, 32);
+	const directory = `/tmp/aerotui-sockets-${uid}`;
+	try { mkdirSync(directory, { mode: 0o700 }); }
+	catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+	}
+	const info = lstatSync(directory);
+	if (!info.isDirectory() || info.isSymbolicLink() || info.uid !== uid || (info.mode & 0o7777) !== 0o700) {
+		throw new Error(`Unsafe private NeuralFoil socket directory ${directory}; require a UID-owned real directory with mode 0700`);
+	}
+	const path = join(directory, `${digest}.sock`);
+	validateSocketPath(path);
+	return path;
 }
-const SOCKET_PATH = getDefaultSocketPath();
 // Max wait for the Python server to become ready. Generous for a warm start
 // (`aerotui neuralfoil install` pre-compiles the heavy aerosandbox import); if
 // it's exceeded the analysis degrades to the analytical engine, never hangs.
@@ -164,7 +193,8 @@ export class NeuralFoilSocketClient {
 	}[] = [];
 
 	constructor(options: NeuralFoilSocketClientOptions = {}) {
-		this.socketPath = options.socketPath ?? SOCKET_PATH;
+		this.socketPath = options.socketPath ?? getDefaultSocketPath();
+		validateSocketPath(this.socketPath);
 		this.requestTimeoutMs = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
 		this.connector = options.connector ?? defaultConnector;
 		this.manageProcess = options.manageProcess ?? true;

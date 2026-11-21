@@ -367,8 +367,18 @@ const precise = await client.analyze({ ...input, model_size: 'xxxlarge' });
 The bridge is **auto-managed**: the first analysis spawns a warm Python server
 (using the managed venv from `aerotui neuralfoil install`, falling back to a
 system Python that has neuralfoil), and later calls reuse it — a live server is
-never duplicated. The Unix-socket server binds a **per-user, uid-suffixed** path
-in the system temp dir: `aerotui-neuralfoil-<uid>.sock`. Stale socket files are
+never duplicated. Ordinary analysis uses the **subprocess** bridge by default.
+The optional Unix-socket server keeps a fitting **per-user, uid-suffixed** path
+in the system temp dir: `aerotui-neuralfoil-<uid>.sock`. If this exceeds the
+portable103-byte UTF-8 pathname limit on POSIX, both implementations use
+`/tmp/aerotui-sockets-<uid>/<namespace>.sock`. The namespace is the first32
+hex characters of SHA-256 of the canonical original temp directory. The
+fallback directory must be a real, current-UID-owned directory with exactly
+mode0700; unsafe existing objects are refused, not chmodded or deleted.
+
+Explicit socket paths are never relocated: oversized or NUL-containing paths
+fail early. Default derivation is lazy, so an unused unsafe socket fallback
+cannot break ordinary subprocess imports/startup. Stale socket files are
 handled automatically: the server probes the path before binding and only unlinks
 a leftover file no live server holds. There is no manual start or cleanup step.
 
@@ -398,12 +408,11 @@ pip install neuralfoil numpy
 Error: EACCES: permission denied, connect '/tmp/aerotui-neuralfoil-<uid>.sock'
 ```
 
-**Solution**: The socket path is per-user (uid-suffixed) and private
-(`chmod 0o700`), so a permission error means another user's server or a foreign
-file occupies the path. Do **not** delete a live socket — the server probes the
-path before binding and cleans up its own stale socket file automatically. If a
-foreign file is genuinely in the way (belongs to no running server), remove it
-once and retry.
+**Solution**: Check the socket directory's ownership and permissions. The
+fallback requires a non-symlink directory owned by your UID with mode0700.
+Do not delete live sockets or change foreign objects. A trusted shorter
+TMPDIR or explicit socket pathname can avoid a blocked fallback. The server
+probes before binding and removes only its own bound socket during shutdown.
 
 ### High Latency
 

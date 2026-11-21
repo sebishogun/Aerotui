@@ -571,9 +571,10 @@ if (values.mcp) {
 				process.exit(interruptedExitCode(outcome.terminatedBy ?? "SIGINT"));
 			}
 			result = outcome.result!;
+		} else if (config.engine === "xfoil") {
+			const { withXfoilTerminalAbort } = await import("./abort");
+			result = await withXfoilTerminalAbort(signal => analyze(airfoilObj, conditions, { ...config, signal }));
 		} else {
-			// Non-CFD engines keep Node's default signal behavior — no
-			// listeners are registered, nothing changes.
 			result = await analyze(airfoilObj, conditions, config);
 		}
 
@@ -675,6 +676,11 @@ Source: ${result.source}${result.cfd ? `\nCFD: ${result.cfd.status} | ${result.c
 				console.error(reportInterrupted(outcome.terminatedBy ?? "SIGINT"));
 				process.exit(disposition.code);
 			}
+		} else if (config.engine === "xfoil") {
+			const { withXfoilTerminalAbort } = await import("./abort");
+			polar = await withXfoilTerminalAbort(signal =>
+				generatePolar(airfoilObj, alphaRange, conditions.Re, { ...config, signal }),
+			);
 		} else {
 			polar = await generatePolar(airfoilObj, alphaRange, conditions.Re, config);
 		}
@@ -761,6 +767,7 @@ ${chars
 	const { generateCLPolarWithXfoil } = await import(
 		"../analysis/xfoil/wrapper"
 	);
+	const { withXfoilTerminalAbort } = await import("./abort");
 
 	try {
 		const airfoilObj = createAirfoil(airfoilName);
@@ -773,16 +780,20 @@ ${chars
 		};
 
 		if (!values.json) console.log(`Generating CL-sweep polar for ${airfoilObj.name}...`);
-		const result = await generateCLPolarWithXfoil(
-			airfoilObj,
-			clRange,
-			conditions.Re,
-			{
-				Mach: conditions.Mach,
-				Ncrit: conditions.Ncrit,
-				vacc: conditions.vacc,
-				wakeLength: conditions.wakeLength,
-			},
+		// Keep the terminal scope through the solver wait, not output writes.
+		const result = await withXfoilTerminalAbort(signal =>
+			generateCLPolarWithXfoil(
+				airfoilObj,
+				clRange,
+				conditions.Re,
+				{
+					Mach: conditions.Mach,
+					Ncrit: conditions.Ncrit,
+					vacc: conditions.vacc,
+					wakeLength: conditions.wakeLength,
+				},
+				{ signal },
+			),
 		);
 
 		if (values.json) {
@@ -864,6 +875,9 @@ Converged: ${result.converged ? "Yes" : "No"} (${result.convergenceStats?.conver
 				process.exit(interruptedExitCode(outcome.terminatedBy ?? "SIGINT"));
 			}
 			polar = outcome.result!;
+		} else if (config.engine === "xfoil") {
+			const { withXfoilTerminalAbort } = await import("./abort");
+			polar = await withXfoilTerminalAbort(runSweep);
 		} else {
 			polar = await runSweep();
 		}
@@ -2790,11 +2804,15 @@ VSP Geometry Commands:
 		}
 	} else if (subCommand === "status") {
 		// Show OpenVSP status
+		const { vspPythonApiLabel } = await import("../integrations/openvsp/types");
 		console.log(`\nOpenVSP Status`);
 		console.log("━".repeat(30));
-		console.log(`Executable available: ${status.available ? "Yes" : "No"}`);
-		console.log(`Python API available: ${status.pythonApiAvailable ? "Yes" : "No"}`);
+		console.log(`Desktop GUI: ${status.executablePath ? "Found" : "Not found"}`);
+		console.log(`Python API: ${vspPythonApiLabel(status)}`);
 		console.log(`VSPAERO available: ${status.vspaeroAvailable ? "Yes" : "No"}`);
+		if (status.pythonApiCheck && !status.pythonApiAvailable) {
+			console.log(`Python API check: ${status.pythonApiCheck.reason}`);
+		}
 		if (status.version) {
 			console.log(`Version: ${status.version}`);
 		}

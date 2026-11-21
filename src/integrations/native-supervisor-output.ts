@@ -30,6 +30,17 @@ export interface CapturedSupervisorOutput {
 	polarPoints: number;
 }
 
+export interface ProvedSupervisorSolverExit {
+	readonly kind: "solver-exit";
+	readonly exitCode: number;
+}
+
+export type OwnedSupervisorOutcome =
+	| CapturedSupervisorOutput
+	| ProvedSupervisorSolverExit
+	| { readonly kind: "stopped" }
+	| { readonly kind: "timeout" };
+
 export class SupervisorOutputCapture {
 	readonly drained: Promise<void>;
 	private stdout = "";
@@ -165,9 +176,26 @@ export class SupervisorOutputCapture {
 		return result;
 	}
 
-	async consume(
+	consume(
 		proof: SupervisorCaptureCompletion, consumerReady: Promise<void> = Promise.resolve(), consumerTimeoutMs = 5000,
 	): Promise<CapturedSupervisorOutput> {
+		return this.consumeCompletion(false, proof, consumerReady, consumerTimeoutMs);
+	}
+
+	/** A proved nonzero exit, STOP, or timeout authorizes cleanup, not output transfer. */
+	consumeOwned(proof: SupervisorCaptureCompletion): Promise<OwnedSupervisorOutcome> {
+		return this.consumeCompletion(true, proof, Promise.resolve(), 5000);
+	}
+
+	private consumeCompletion(
+		allowOwnedOutcome: false, proof: SupervisorCaptureCompletion, consumerReady: Promise<void>, consumerTimeoutMs: number,
+	): Promise<CapturedSupervisorOutput>;
+	private consumeCompletion(
+		allowOwnedOutcome: true, proof: SupervisorCaptureCompletion, consumerReady: Promise<void>, consumerTimeoutMs: number,
+	): Promise<OwnedSupervisorOutcome>;
+	private async consumeCompletion(
+		allowOwnedOutcome: boolean, proof: SupervisorCaptureCompletion, consumerReady: Promise<void>, consumerTimeoutMs: number,
+	): Promise<OwnedSupervisorOutcome> {
 		if (this.consuming) {
 			// Rejected duplicate inputs are observed, but cannot mutate the
 			// legitimate consumer or a result already transferred to its owner.
@@ -190,12 +218,24 @@ export class SupervisorOutputCapture {
 			const [, exit, terminal] = await completion;
 			if (this.failure) throw this.failure;
 			if (exit.code !== 0 || exit.signal !== null || terminal.event !== "settled"
-				|| terminal.reason !== "exit" || terminal.exitCode !== 0 || terminal.signal !== null
 				|| !terminal.quiescent || !terminal.drained) {
+				throw this.fail(new SupervisorCaptureError("outcome", "Supervisor outcome cannot publish successful output"));
+			}
+			const code = terminal.exitCode;
+			const provedInterruption = allowOwnedOutcome && (terminal.reason === "stop" || terminal.reason === "timeout");
+			const solverExit = terminal.reason === "exit" && terminal.signal === null;
+			const provedNonzero = allowOwnedOutcome && solverExit && code !== null && Number.isInteger(code) && code >= 1 && code <= 255;
+			if (!provedInterruption && !provedNonzero && !(solverExit && code === 0)) {
 				throw this.fail(new SupervisorCaptureError("outcome", "Supervisor outcome cannot publish successful output"));
 			}
 			if (terminal.stdoutBytes !== this.stdoutBytes || terminal.stderrBytes !== this.stderrBytes) {
 				throw this.fail(new SupervisorCaptureError("transport", "Supervisor output byte counts do not match receipt"));
+			}
+			if (provedInterruption || provedNonzero) {
+				this.dropText();
+				this.consumed = true;
+				if (provedNonzero) return { kind: "solver-exit", exitCode: code };
+				return { kind: terminal.reason === "timeout" ? "timeout" : "stopped" };
 			}
 			let timer: ReturnType<typeof setTimeout> | undefined;
 			try {

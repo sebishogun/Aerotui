@@ -114,6 +114,31 @@ The archive installer passed the same clean Debian lifecycle using two real
 0.7.2 archive candidates, including bundled catalogue search and saved student
 data. Neither run is a published-version migration or scientific CFD qualification.
 
+On November16, a separate Linux x64 host check uses the actual published0.7.2
+executable, verified against GitHub's asset digest, and the current development
+candidate. Distinct-byte installation/replacement, rollback, repair and uninstall
+pass. The published executable also creates an actual six-file Vault fixture;
+the installed new candidate and then the rolled-back published binary reopen,
+list and export it with identical metadata, points, notes, tags and CSV. All six
+Vault files stay byte-identical and survive uninstall.
+
+That check uses an explicit private Vault path, synthetic serialization data and
+two executables reporting the same0.7.2 version. It does not accept default-path,
+SQLite/config or saved-CFD migrations, semantic-version upgrades, all student
+workflows, clean-distro archive routes or other native platforms. See the
+November16 execution record and `published-upgrade-20261116-qwsvoh2g` evidence.
+
+A later November16 check exercises the actual default-path CLI copy from a
+published cwd Vault into a private HOME/.aerotui/workspace and reopening through
+MCP. Legacy source files stay unchanged, and existing default or explicit
+destinations are preserved. Separate published/current MCP checks preserve
+resolved TOML settings and controlled student fixtures while the actual
+published schema2 database gains the bundled catalogue. A second launch respects
+an intentionally deleted catalogue entry; the published reader can reopen that
+tested state. These checks do not accept TUI migration, actual key dispatch,
+every schema/semantic-version path, interruption recovery or other platforms.
+Evidence: `published-storage-20261116-agqt87h_` in the execution record.
+
 The maintained controls separately cover synthetic 0.7.2-to-0.7.3 upgrades,
 version/target mismatch, filesystem ownership, tampering, downloads and
 cancellation. The download controls replace the transfer command; they do not

@@ -16,9 +16,10 @@ import {
 } from "./neuralfoil/python-bridge";
 import { isNeuralFoilInstalled } from "../integrations/neuralfoil/installer";
 import { NeuralFoilEngine } from "./neuralfoil/engine";
-import { XfoilWrapper } from "./xfoil/wrapper";
+import { isXfoilMandatoryFailure, XfoilWrapper } from "./xfoil/wrapper";
 import { ensureKulfan } from "../core/airfoil";
 import { isCfdEngine, resolveAutoEngine } from "../core/engines";
+import { polarAlphas } from "../core/sweep";
 import type {
 	AeroResult,
 	Airfoil,
@@ -209,7 +210,10 @@ async function analyzeWithXfoilEngine(
 	conditions: FlowConditions,
 	config: AnalysisConfig,
 ): Promise<AeroResult> {
+	const signal = config.signal;
+	signal?.throwIfAborted();
 	const xfoil = await getXfoil();
+	signal?.throwIfAborted();
 	const alpha = Array.isArray(conditions.alpha)
 		? conditions.alpha[0]
 		: conditions.alpha;
@@ -227,7 +231,8 @@ async function analyzeWithXfoilEngine(
 			// PPAR paneling was dropped on the routed path (auto→xfoil, service.analyze,
 			// generated polars) → inconsistent results vs a direct p/Enter call.
 			panelParams: config.panelParams,
-		});
+		}, signal && { signal });
+		signal?.throwIfAborted();
 
 		// Check if converged
 		if (result.converged) {
@@ -254,6 +259,7 @@ async function analyzeWithXfoilEngine(
 				conditions,
 				config,
 			);
+			signal?.throwIfAborted();
 			// Keep the fallback's real provenance (ML "neuralfoil" or "analytical").
 			return nfResult;
 		}
@@ -271,10 +277,14 @@ async function analyzeWithXfoilEngine(
 			converged: false,
 		};
 	} catch (error) {
+		// Mandatory failures and distinct errors during cancellation must escape.
+		if (signal?.aborted || isXfoilMandatoryFailure(error)) throw error;
 		// XFOIL execution error - try fallback
 		if (config.fallbackToNeuralFoil && airfoil.kulfan) {
 			console.warn(`XFOIL error at alpha=${alpha}, falling back to NeuralFoil`);
-			return analyzeWithNeuralFoilEngine(airfoil, conditions, config);
+			const result = await analyzeWithNeuralFoilEngine(airfoil, conditions, config);
+			signal?.throwIfAborted();
+			return result;
 		}
 		throw error;
 	}
@@ -315,33 +325,24 @@ export async function generatePolar(
 	Re: number,
 	config: AnalysisConfig = {},
 ): Promise<Polar> {
-	airfoil = ensureKulfan(airfoil);
 	// An explicit alpha list (the piecewise point distribution) overrides the
 	// uniform range — every engine then solves exactly these angles.
-	let alphas: number[];
-	if (config.alphas && config.alphas.length > 0) {
-		alphas = config.alphas;
-	} else {
-		alphas = [];
-		const step = alphaRange.step;
-		// A non-positive step (0 or NaN) would loop forever; a tiny step could
-		// exhaust memory. Guard both: step≤0 → a single point at start; cap the
-		// count so a pathological (start,end,step) can't hang the app.
-		if (!(step > 0)) {
-			alphas.push(alphaRange.start);
-		} else {
-			const MAX_ALPHA_POINTS = 1000;
-			for (
-				let a = alphaRange.start;
-				a <= alphaRange.end && alphas.length < MAX_ALPHA_POINTS;
-				a += step
-			) {
-				alphas.push(a);
-			}
-		}
-	}
+	const alphas = polarAlphas(alphaRange, config.alphas);
+	if (!Number.isFinite(Re) || Re <= 0) throw new Error("Reynolds number must be finite and positive");
+	return generatePolarResolved(airfoil, alphas, Re, config);
+}
 
+/** Private: only callers that have admitted/snapshotted the complete work list. */
+async function generatePolarResolved(
+	airfoil: Airfoil,
+	alphas: number[],
+	Re: number,
+	config: AnalysisConfig,
+): Promise<Polar> {
 	const engine = selectEngine(config, alphas.length);
+	const signal = engine === "xfoil" ? config.signal : undefined;
+	signal?.throwIfAborted();
+	airfoil = ensureKulfan(airfoil);
 	const points: AeroResult[] = [];
 
 	if (isCfdEngine(engine)) {
@@ -406,6 +407,7 @@ export async function generatePolar(
 	} else {
 		// Sequential analysis with XFOIL or analytical
 		for (const alpha of alphas) {
+			signal?.throwIfAborted();
 			try {
 				// Mach/Ncrit ride in CONDITIONS (analyze reads them there, not from
 				// config) — dropping them ran every polar point at Mach 0 / Ncrit 9
@@ -415,8 +417,10 @@ export async function generatePolar(
 					{ alpha, Re, Mach: config.Mach, Ncrit: config.Ncrit },
 					{ ...config, engine },
 				);
+				signal?.throwIfAborted();
 				points.push(result);
 			} catch (e) {
+				if (signal?.aborted || (engine === "xfoil" && isXfoilMandatoryFailure(e))) throw e;
 				console.warn(`Analysis failed at alpha=${alpha}: ${e}`);
 			}
 		}
@@ -502,10 +506,19 @@ export async function generatePolarSweep(
 	reNumbers: number[],
 	config: AnalysisConfig = {},
 ): Promise<Polar[]> {
+	const alphas = polarAlphas(alphaRange, config.alphas, reNumbers.length);
+	const rows = new Array<number>(reNumbers.length);
+	for (let i = 0; i < reNumbers.length; i++) {
+		const Re = reNumbers[i];
+		if (!Number.isFinite(Re) || Re <= 0) throw new Error("Reynolds numbers must be finite and positive");
+		rows[i] = Re;
+	}
 	const polars: Polar[] = [];
 
-	for (const Re of reNumbers) {
-		const polar = await generatePolar(airfoil, alphaRange, Re, config);
+	for (const Re of rows) {
+		const polar = await generatePolarResolved(airfoil, alphas, Re, config);
+		// Preserve the MCP batch boundary: no later row after cancellation.
+		config.signal?.throwIfAborted();
 		polars.push(polar);
 	}
 

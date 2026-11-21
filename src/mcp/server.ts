@@ -20,6 +20,7 @@ import { OwnedStdioServerTransport } from "./stdio-lifecycle";
 import { createMcpCfdHandlers } from "./cfd-tools";
 import { cfdCoefficientReply, cfdMcpAccounting, cfdMcpAlphas, cfdMcpError, cfdMcpMetadata } from "./cfd-coefficient-response";
 import { isCfdEngine } from "../core/engines";
+import { polarAlphas } from "../core/sweep";
 import { registerCfdResources } from "./cfd-resources";
 import { ErrorCode, McpError, type ReadResourceResult } from "@modelcontextprotocol/sdk/types.js";
 import { z, type ZodType } from "zod";
@@ -48,7 +49,7 @@ import {
 } from "../core/airfoil";
 import { cfdPointFailure, cfdPolarFailure } from "../core/cfd-status";
 import { tryAnalyzePolar, POLAR_CHARACTERISTICS_NOTE } from "../core/polar";
-import { analyze, generatePolar } from "../analysis/router";
+import { analyze, generatePolar, generatePolarSweep } from "../analysis/router";
 import type { AeroResult, Airfoil, EngineType, KulfanParameters, Polar } from "../core/types";
 import { DEFAULT_PANEL_PARAMETERS, type PanelParameters } from "../core/types";
 import { VaultManager, initVault, getVaultManager } from "../core/vault";
@@ -282,7 +283,7 @@ if (LAZY_ROUTER_MODE) {
 			description: "Execute an AeroTUI tool by name with arguments",
 			inputSchema: {
 				tool_name: z.string().describe("Tool to execute"),
-				arguments: z.record(z.any()).describe("Tool arguments as JSON object"),
+				arguments: z.record(z.string(), z.any()).describe("Tool arguments as JSON object"),
 			},
 		},
 		async ({ tool_name, arguments: args }, extra) => {
@@ -554,6 +555,8 @@ registerTool(
 					}),
 				},
 			);
+
+			if (engine === "xfoil") context?.signal?.throwIfAborted();
 
 			// Analyze polar — NON-throwing: a 1/2/0-valid-point polar keeps its
 			// dataset and reports characteristics as null with a concise note
@@ -1198,14 +1201,16 @@ registerTool(
 		cl_end = 1.5,
 		cl_step = 0.1,
 		Mach = 0,
-	}) => {
+	}, context) => {
 		if (!(Math.abs(cl_step) > 0)) {
 			return { content: [{ type: "text", text: "Error: cl_step must be non-zero." }], isError: true };
 		}
 		if (cl_end === cl_start) {
 			return { content: [{ type: "text", text: "Error: cl_end must differ from cl_start." }], isError: true };
 		}
+		const signal = context?.signal;
 		try {
+			signal?.throwIfAborted();
 			const airfoilObj = createAirfoil(airfoil);
 
 			const result = await generateCLPolarWithXfoil(
@@ -1213,7 +1218,9 @@ registerTool(
 				{ start: cl_start, end: cl_end, step: cl_step },
 				Re,
 				{ Mach },
+				{ signal },
 			);
+			signal?.throwIfAborted();
 
 			let table = "CL       α[°]     CD        L/D      CM\n";
 			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
@@ -1263,9 +1270,15 @@ registerTool(
 			return { content: [{ type: "text", text: "Error: Re_list must contain at least one Reynolds number." }], isError: true };
 		}
 		try {
+			const batchAlphas = isCfdEngine(engine)
+				? cfdMcpAlphas(alpha_range, undefined, Re_list.length)
+				: polarAlphas(alpha_range, undefined, Re_list.length);
+			for (const Re of Re_list) {
+				if (!Number.isFinite(Re) || Re <= 0) throw new Error("Reynolds numbers must be finite and positive");
+			}
 			const airfoilObj = createAirfoil(airfoil);
 
-			const cfdAlphas = isCfdEngine(engine) ? cfdMcpAlphas(alpha_range, undefined, Re_list.length) : undefined;
+			const cfdAlphas = isCfdEngine(engine) ? batchAlphas : undefined;
 			if (isCfdEngine(engine) && cfdAlphas) {
 				const { preflightCfdConditions } = await import("../analysis/cfd-engine");
 				await preflightCfdConditions(airfoilObj, Re_list.flatMap(Re => cfdAlphas.map(alpha => ({ alpha, Re, Mach }))), { engine, Mach, signal: context?.signal });
@@ -1281,14 +1294,12 @@ registerTool(
 				alphaLDmax: number;
 			}> = [];
 
-			for (const Re of Re_list) {
-				const polar = await generatePolar(
-					airfoilObj,
-					alpha_range,
-					Re,
-					{ Mach, engine: engine as EngineType, signal: context?.signal, alphas: cfdAlphas },
-				);
-
+			const polars = await generatePolarSweep(
+				airfoilObj, alpha_range, Re_list,
+				{ Mach, engine: engine as EngineType, signal: context?.signal, alphas: batchAlphas },
+			);
+			for (const polar of polars) {
+				const Re = polar.Re;
 				context?.signal?.throwIfAborted();
 				if (polar.cfd) {
 					cfdRuns.push({ Re, accounting: cfdMcpAccounting(polar.cfd), results: polar.points.map(point => cfdMcpMetadata(point.cfd)) });

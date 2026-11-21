@@ -223,13 +223,16 @@ describe("bounded continuous supervisor output", () => {
 		expect(capture.stats().retainedStderrCodeUnits).toBe(0);
 	});
 
-	for (const failed of ["helper", "terminal", "drain", "receipt"] as const) {
+	for (const failed of ["helper", "terminal", "timeout", "drain", "receipt"] as const) {
 		test(`${failed} failure cannot authorize output publication`, async () => {
 			const { capture, stdout, stderr } = fixture();
 			stdout.end(); stderr.end();
 			const completion = proof(0);
 			if (failed === "helper") completion.exit = Promise.resolve({ code: 70, signal: null });
 			if (failed === "terminal") completion.receipt = Promise.resolve({ ...receipt(0), exitCode: 7 });
+			if (failed === "timeout") completion.receipt = Promise.resolve({
+				...receipt(0), reason: "timeout", exitCode: null, signal: 15,
+			});
 			if (failed === "drain") completion.receipt = Promise.resolve({ ...receipt(0), drained: false });
 			if (failed === "receipt") completion.receipt = Promise.reject(new Error("missing receipt EOF"));
 			await expect(capture.consume(completion)).rejects.toBeInstanceOf(Error);

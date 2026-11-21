@@ -173,6 +173,49 @@ echo -e "NACA 0012\nOPER\nALFA 5\n\nQUIT" | xfoil
 
 ## Wrapper Implementation
 
+### Direct sweep admission
+
+`XfoilWrapper.generatePolar()` and `generateCLPolar()` reject requests above
+**1,000 nominal grid points** before command construction or temporary-input
+creation. Explicit alpha lists are copied and validated in full before the
+first analysis; duplicates count as requested work. Uniform ranges are
+snapshotted before awaits. Reynolds must be positive and finite; ranges must
+be finite, nonzero-step and numerically progressing without overflow.
+
+The existing outward alpha anchor, signed command behavior, alpha `ceil` and
+CL `floor(... + 1e-9)` accounting are preserved. The work guard also checks
+tiny-step native requests even though the historical `|step| ≤ 1e-12`
+reporting/timeout-recovery branch treats them as one point. That branch and
+six-decimal fallback rounding are not accepted as equivalent tiny-grid
+sampling. The nominal-point limit does not count anchor revisits, retries or
+internal viscous iterations.
+
+This admission guard does **not** fix native cancellation or PTY descendant
+cleanup. Those remain open release blockers.
+
+Both direct sweep methods accept `XfoilRequestOptions` as their final argument:
+
+- `XfoilWrapper.generatePolar(airfoil, range, Re, options?, onProgress?, alphas?, request?)`
+- `XfoilWrapper.generateCLPolar(airfoil, range, Re, options?, request?)`
+
+The `generateCLPolarWithXfoil(airfoil, range, Re, options?, request?)`
+helper forwards the same request options to `XfoilWrapper.generateCLPolar`.
+
+Pass `{ signal }` to reject a pre-aborted sweep before work or to discard late
+results and progress after abort. An aborted active sweep waits for its
+transport to settle and rejects with the original abort reason after clean
+settlement. An aborted alpha sweep does not start or continue per-point
+recovery. A distinct transport failure is not replaced by the abort reason.
+These APIs do not stop the legacy transport.
+
+`aerotui analyze`, `polar`, `resweep`, and `machsweep` with `--engine xfoil`,
+plus `aerotui clpolar`, forward SIGINT and SIGTERM while XFOIL is running.
+After the transport settles, clean cancellation reports `Interrupted
+(SIGINT)` or `Interrupted (SIGTERM)` and exits 130 or 143 without writing
+a result. Cancellation does not start retries, fallback, or later points.
+A distinct transport error is printed instead of the interruption line.
+A running legacy solver may take until its existing timeout to settle.
+
 Batch executions use an asynchronously created private working directory. The
 wrapper copies each `LOAD` input there and supplies short relative filenames for
 `LOAD`, `CPWR`, `DUMP` and `SAVE`, so XFOIL's input buffer does not truncate long

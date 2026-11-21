@@ -4,11 +4,60 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import * as os from "node:os";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { XfoilWrapper } from "../../analysis/xfoil/wrapper";
+import { isXfoilMandatoryFailure, XfoilWrapper } from "../../analysis/xfoil/wrapper";
 import { XfoilProcessPool } from "../../analysis/xfoil/pool";
 import { PersistentXfoilSession } from "../../analysis/xfoil/persistent-wrapper";
 import { createAirfoil } from "../../core/airfoil";
 import { findScientificExecutable } from "../../integrations/scientific-executable";
+
+// Opt-in RED until the default Linux batch route requires a prepared supervisor.
+// Run from an unprepared source copy; do not prepare or execute a native helper.
+test.serial.skipIf(process.platform !== "linux" || process.env.AEROTUI_XFOIL_REQUIRED_SUPERVISOR_TEST !== "1")(
+	"Linux XFOIL batch rejects missing supervisor preparation without legacy PTY fallback",
+	async () => {
+		const directory = await mkdtemp(join(tmpdir(), "aerotui-xfoil-required-supervisor-"));
+		const previous = process.env.XFOIL_PATH;
+		// Use the default wrapper. Intercept the legacy path at entry, before it
+		// probes script(1) or spawns anything. Simulate a normal result if reached.
+		const wrapper = new XfoilWrapper();
+		const legacy = spyOn(wrapper as unknown as { executeInDirectory(): Promise<string> }, "executeInDirectory")
+			.mockResolvedValue("a = 5.000 CL = 0.8094\nCm = -0.0540 CD = 0.00775 => CDf = 0.00497 CDp = 0.00278\n");
+		const forbidSpawn = () => { throw new Error("Process launch forbidden in supervisor selection fixture"); };
+		const spawn = spyOn(Bun, "spawn").mockImplementation(forbidSpawn);
+		const spawnSync = spyOn(Bun, "spawnSync").mockImplementation(forbidSpawn);
+		try {
+			const solver = join(directory, "inert-xfoil");
+			// Selectable path, but no executable content. Missing solver lookup
+			// must not stand in for missing supervisor preparation.
+			await writeFile(solver, "", { mode: 0o700 });
+			process.env.XFOIL_PATH = solver;
+			expect(await findScientificExecutable("xfoil")).toEqual({ state: "found", path: solver });
+
+			const outcome = await wrapper.analyzeWithRetry("NACA0012", { alpha: 5, Re: 1e6 }).then(
+				() => ({ status: "fulfilled" } as const),
+				(reason: unknown) => ({ status: "rejected", reason } as const),
+			);
+			const failure = outcome.status === "rejected" ? outcome.reason : undefined;
+			expect({
+				status: outcome.status,
+				mandatoryFailure: isXfoilMandatoryFailure(failure),
+				preparationHint: failure instanceof Error && failure.message.includes("native:prepare"),
+				legacyCalls: legacy.mock.calls.length,
+				spawnAttempts: spawn.mock.calls.length + spawnSync.mock.calls.length,
+			}).toEqual({
+				status: "rejected", mandatoryFailure: true, preparationHint: true, legacyCalls: 0, spawnAttempts: 0,
+			});
+		} finally {
+			spawnSync.mockRestore();
+			spawn.mockRestore();
+			legacy.mockRestore();
+			if (previous === undefined) delete process.env.XFOIL_PATH;
+			else process.env.XFOIL_PATH = previous;
+			await rm(directory, { recursive: true, force: true });
+		}
+	},
+	4000,
+);
 
 (process.platform === "win32" ? test.skip : test)("the default batch wrapper honors XFOIL_PATH", async () => {
 	const previous = process.env.XFOIL_PATH;

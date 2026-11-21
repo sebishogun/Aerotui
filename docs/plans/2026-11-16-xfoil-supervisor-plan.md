@@ -611,6 +611,1594 @@ abort during executable lookup/copied inputs,active solver,between retry/point,
 ASEQ→per-point recovery and router fallback. Assert the exact abort reason,
 one admitted attempt,no later point/fallback/cache write and no file publication.
 
+The first bounded test-only slice is in
+`src/__tests__/analysis/xfoil-cancellation.test.ts`. It uses real wrapper
+and pool code with an in-process transport held by a promise. The wrapper
+case expects the original abort reason after cleanup, not a retry. The
+pool case cancels a queued request while the only worker is occupied and
+requires rejection before that worker is released.
+
+The original point/queue RED used this command (the flag is no longer
+needed for those tests):
+
+```sh
+AEROTUI_XFOIL_CANCELLATION_CONTRACT=1 timeout 12s bun --config=/dev/null test --timeout 4000 src/__tests__/analysis/xfoil-cancellation.test.ts
+```
+
+Bun 1.3.14: one fixture control passed, two contract assertions failed.
+The wrapper did not forward the signal and completed a second attempt;
+the pool left the aborted request queued, then dispatched and fulfilled
+it. Default mode passes the fixture control and skips the two unfinished
+contract cases. The exec trace records only Bun itself; no solver,
+helper, systemd, or compiler ran. TypeScript and inventory coverage
+checks passed. Production wrapper/pool sources were not changed.
+
+Historical evidence: `$HOME/.cache/aerotui-xfoil-cancel-final-red.Qdvdzp/`
+and `$HOME/.cache/aerotui-xfoil-cancel-final-control.nJobja/`.
+
+#### Point wrapper and pool signal wiring
+
+`XfoilWrapper.analyze`, `analyzeWithRetry` and `XfoilProcessPool.analyze`
+now accept final request options. A pre-aborted request does not start
+work. The point wrapper forwards the signal and checks it around
+workspace preparation, executable selection and result handling. Aborted
+requests do not retry; the exact abort reason survives a clean transport
+settlement, and a distinct transport failure is not masked. Pending pool
+jobs are removed on abort and their listeners are removed on cancel,
+dispatch or shutdown. Running requests keep their workers until the
+wrapper settles.
+
+The six fake-worker tests are enabled by default. The expanded red had
+one pass and five failures; the successor passed all six. Affected checks
+passed 91 tests, plus five scripted numerical-retry tests. TypeScript
+no-emit passed. Each traced test invocation executed only Bun.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-cancel-request-red.6xuHWd/`,
+`$HOME/.cache/aerotui-xfoil-cancel-green.miBNXj/`,
+`$HOME/.cache/aerotui-xfoil-cancel-affected.wB6mcv/` and
+`$HOME/.cache/aerotui-xfoil-cancel-retry.qgVjdd/`.
+The green directory includes the exact `cancellation.diff` against the
+expanded red snapshot. Scoped source review found no concrete issue; it
+did not independently execute the fixtures.
+This slice does not send STOP to a real child or change the legacy timeout
+behavior. Active legacy transport remains running until its existing
+settlement path; the fake worker does not prove native cleanup or
+quiescence. The supervisor work, pool sweeps, batch convenience APIs,
+router/service fallbacks and endpoint propagation remain separate. Neither
+SEC-2026-010 nor SEC-2026-011 is closed.
+
+#### Active ASEQ cancellation RED
+
+The wrapper test holds a two-point sweep in the fake transport, aborts
+with a timeout-shaped caller reason, then releases the transport. It
+requires the workspace and request to remain live until release, the
+workspace to be gone on settlement, and rejection with the identical
+reason without starting per-point work or reporting recovery progress.
+
+Historical RED command:
+
+```sh
+AEROTUI_XFOIL_POLAR_CANCELLATION_CONTRACT=1 timeout 12s bun --config=/dev/null test --timeout 4000 src/__tests__/analysis/xfoil-cancellation.test.ts
+```
+
+Observed: **6 passed, 1 expected failure**. The sweep did not forward the
+signal. Its timeout-message handler started two point runs, reported two
+progress updates and returned a polar instead of rejecting. The exec
+trace contains only Bun. The new case is opt-in until polar cancellation
+is wired; production sources are unchanged.
+Evidence: `$HOME/.cache/aerotui-xfoil-polar-red.ESZdOK/`.
+
+#### Alpha-sweep signal wiring
+
+The final request options reach ASEQ and both per-point paths (explicit
+alphas and timeout recovery). The wrapper ignores chunks after abort and
+waits for settlement before rejecting without publishing a polar. An
+aborted request never enters numerical recovery; a distinct transport
+failure is not masked. Unaborted timeouts retain their existing recovery.
+
+The expanded RED had six passes and four failures. The four polar cases
+now run by default: active ASEQ cancellation, late progress and success,
+and abort between points in each per-point mode. All **95 affected
+tests** and TypeScript no-emit passed. The test trace records only Bun.
+No live process stop or descendant cleanup was exercised.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-alpha-expanded-red.AXOdQh/`,
+`$HOME/.cache/aerotui-xfoil-alpha-green.EPBI6h/`, and
+`$HOME/.cache/aerotui-xfoil-alpha-types.MCoAzB/`.
+
+#### CL-sweep signal wiring
+
+`XfoilWrapper.generateCLPolar` now takes final request options and forwards
+the signal through CSEQ transport. Pre-abort prevents admission. Active
+abort waits for transport settlement and workspace removal, then discards
+late output and rejects with the identical reason. A distinct transport
+error still propagates. CSEQ commands, timeout, and parsing are unchanged.
+
+All three bounded CSEQ regressions failed before wiring. They pass by
+default in the **98-test** affected cohort; TypeScript no-emit also passed.
+The test trace records only Bun. This cohort covers the direct wrapper,
+not the convenience helper, endpoints, or live descendant cleanup.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-cl-red.cHpdKy/`,
+`$HOME/.cache/aerotui-xfoil-cl-green.zgAbIM/`, and
+`$HOME/.cache/aerotui-xfoil-cl-types.aGrYoP/`.
+
+#### CL-sweep convenience helper
+
+`generateCLPolarWithXfoil` forwards the final `XfoilRequestOptions` to the
+shared wrapper without changing existing callers. The bounded regression
+held the actual helper's CSEQ transport through abort. Before wiring, the
+helper dropped the signal and returned a polar. With forwarding, one
+transport attempt ran, the workspace remained present until release, and
+the helper rejected with the identical reason after workspace removal.
+
+**99 affected tests passed** and TypeScript no-emit exited 0. The test
+trace records only Bun. Endpoint propagation and live cleanup remain open.
+Evidence: `$HOME/.cache/aerotui-xfoil-cl-helper-red.wnu3AU/`,
+`$HOME/.cache/aerotui-xfoil-cl-helper-green.e9pvLW/`, and
+`$HOME/.cache/aerotui-xfoil-cl-helper-types.E0ebdx/`.
+
+#### CLI CL-sweep terminal cancellation
+
+The `clpolar` route now scopes SIGINT/SIGTERM through its helper call. It
+does not race the transport. Only a rejection with the terminal signal's
+exact reason reports a clean interruption. A distinct transport error
+keeps its diagnostic and the terminal exit status. The listeners are
+removed after the solver wait, before ordinary result publication.
+
+Three real CLI invocations used a fake transport with entry and release
+barriers. On RED, neither signal reached the transport; two invocations
+published results and exited 0, and the failure case exited 1. With
+forwarding, the transport observed each signal while the workspace still
+existed. Reports followed settlement and workspace removal; no result
+was written. SIGINT exited 130 and both SIGTERM cases exited 143. The
+injected failure retained its message and workspace path.
+
+**102 affected tests passed**, plus 10 CLI signal controls and the
+inventory check. TypeScript no-emit exited 0. The traced test cohort
+executed only Bun (runner and three CLI children). This does not qualify
+real XFOIL stop, descendant cleanup, or any other endpoint.
+
+Evidence: `$HOME/.cache/aerotui-clpolar-cli-red.rV6mr4/`,
+`$HOME/.cache/aerotui-clpolar-cli-green.VfG2Z9/`,
+`$HOME/.cache/aerotui-clpolar-cli-types.TAe1pa/`, and
+`$HOME/.cache/aerotui-clpolar-cli-controls.ZYJYOv/`.
+
+#### MCP CL-sweep request cancellation
+
+`generate_cl_polar` forwards the SDK request signal through
+`generateCLPolarWithXfoil` and checks it before formatting a polar. Both
+eager registration and lazy `execute_tool` reach the same handler.
+
+The stdio regression sends an actual `notifications/cancelled` frame for
+the held CSEQ request. Pings fence notification dispatch and confirm the
+server remains responsive after settlement. Before wiring, both modes
+suppressed the wire reply but the wrapper still fulfilled with a polar.
+With forwarding, the fake transport observed the notification reason,
+the wrapper rejected with that same reason after workspace removal, and
+neither mode emitted a reply for the canceled request.
+
+**101 affected tests passed**, plus four registration/router controls
+and the inventory check. TypeScript no-emit exited 0. The traced cohort
+executed only Bun (runner and two MCP children). This does not qualify
+live solver stop, descendant cleanup, or other MCP tools.
+
+Evidence: `$HOME/.cache/aerotui-mcp-clpolar-red.dUoY4h/`,
+`$HOME/.cache/aerotui-mcp-clpolar-green.h9503X/`,
+`$HOME/.cache/aerotui-mcp-clpolar-types.hssy20/`, and
+`$HOME/.cache/aerotui-mcp-clpolar-controls.ASR4CX/`.
+
+#### TUI CL-sweep cancellation and replacement
+
+Ctrl+C now cancels the direct XFOIL CL sweep. The old transport keeps
+the analysis slot while it settles, and a single newer CL request can
+wait for that slot. The old sweep cannot publish a late polar or clear
+the replacement's loading state or cancellation ownership. Ctrl+C or a
+settings change drops a queued request without waiting for the old
+transport. A distinct transport failure is reported instead of starting
+the replacement.
+
+The fake-transport RED exposed missing signal forwarding, a late polar,
+and a rejected replacement. An intermediate RED also showed that
+canceling a queued request left its waiter attached to the held
+transport. The final cohort passed **187 tests**, including all four CL
+cancellation cases. Eight HelpOverlay render checks, three fake CFD TUI
+controls, the inventory check, and TypeScript no-emit passed. The traced
+cohort executed only Bun. No live solver stop, descendant cleanup, or
+application shutdown was exercised.
+
+Evidence: `$HOME/.cache/aerotui-tui-cl-expanded-red.ZVO96M/`,
+`$HOME/.cache/aerotui-tui-cl-waiter-red.iCg917/`,
+`$HOME/.cache/aerotui-tui-cl-final.6FZi01/`,
+`$HOME/.cache/aerotui-tui-cl-help.9srbPh/`,
+`$HOME/.cache/aerotui-tui-cl-controls.AjXQwm/cfd.log`,
+`$HOME/.cache/aerotui-tui-cl-inventory.0whOgn/`, and
+`$HOME/.cache/aerotui-tui-cl-final-types.VAKmW4/`.
+
+#### TUI XFOIL alpha-sweep cancellation
+
+The direct alpha sweep now shares the CL sweep's Ctrl+C ownership and
+passes the request signal to the wrapper. The CL-to-CL replacement
+policy is unchanged. During alpha cancellation the busy state stays set
+until transport settlement; late progress and polars are discarded. A
+timeout arriving during cancellation is reported without per-point
+recovery. An unaborted timeout still recovers both requested points.
+
+Before wiring, fake late success published a polar, while the canceled
+timeout dispatched two fallback point runs and published their polar.
+After wiring, both canceled cases stopped at one transport attempt and
+published neither a late progress update nor a polar. **190 affected
+tests passed**, including all three alpha cases and the CL regressions.
+Eight HelpOverlay checks, three fake CFD TUI checks, the inventory check,
+and TypeScript no-emit also passed. The traced cohort executed only Bun;
+live solver stop and descendant cleanup were not exercised.
+
+Evidence: `$HOME/.cache/aerotui-tui-alpha-red.jqbyQC/`,
+`$HOME/.cache/aerotui-tui-alpha-green.lSWdt6/`,
+`$HOME/.cache/aerotui-tui-alpha-types.Ni16TU/`,
+`$HOME/.cache/aerotui-tui-alpha-help.tOOhn0/`, and
+`$HOME/.cache/aerotui-tui-alpha-controls.Cn4HdJ/`.
+
+#### MCP explicit XFOIL alpha-polar cancellation
+
+The router now passes the request signal to each XFOIL point and lets
+rejection escape after cancellation, instead of retrying, starting an
+engine fallback, or returning a partial polar. The MCP handler checks
+cancellation before formatting explicit XFOIL results. The tool schema
+and unaborted engine-selection policy are unchanged.
+
+Both eager and lazy stdio cases send `notifications/cancelled` while
+the first point is held. Before wiring, both admitted `ALFA 6` after
+canceling `ALFA 5`, even though the wire layer suppressed the reply.
+After wiring, the first wrapper rejects with the notification reason
+after workspace removal, there is only one transport attempt, and the
+server sends no polar reply. Router tests with engine fallback enabled
+also verify no retry or fallback, and preserve a distinct transport
+failure instead of replacing it with the abort reason.
+
+**137 affected tests passed**, plus 13 MCP controls and the inventory
+check. TypeScript no-emit passed. The traced cohort ran only Bun; live
+solver stop and descendant cleanup remain unqualified.
+
+Evidence: `$HOME/.cache/aerotui-mcp-xfoil-polar-red.QFYeJ6/`,
+`$HOME/.cache/aerotui-mcp-xfoil-polar-final.pq5QsS/`,
+`$HOME/.cache/aerotui-mcp-xfoil-polar-final-types.kH8J8F/`, and
+`$HOME/.cache/aerotui-mcp-xfoil-polar-controls.j60ywA/`.
+
+#### CLI explicit XFOIL alpha-polar cancellation
+
+`polar --engine xfoil` registers a scoped terminal abort and passes the
+signal through the router. It removes the handlers after settlement and
+reports a clean interruption only for the original abort reason. A
+distinct transport failure keeps its diagnostic. Both cases exit before
+rendering or export; CFD behavior is unchanged.
+
+The regression runs the actual CLI with `--fallback` and a held fake
+first point. Before wiring, both signals allowed a later point and a
+`.plr` write; the failure case also retried and invoked engine fallback.
+After wiring, SIGINT and SIGTERM each produced one transport attempt,
+no fallback or output, and exit 130/143 after workspace removal. The
+injected failure kept its diagnostic instead of printing `Interrupted`.
+
+**149 affected tests passed**, including all six alpha/CL SIGINT/SIGTERM
+cases. Eight CLI polar controls, the inventory check, and TypeScript
+no-emit passed. The traced cohort launched only Bun; this does not
+qualify live XFOIL stop or descendant cleanup.
+
+Evidence: `$HOME/.cache/aerotui-cli-xfoil-alpha-red.6765mM/`,
+`$HOME/.cache/aerotui-cli-xfoil-alpha-green.P48PZZ/`,
+`$HOME/.cache/aerotui-cli-xfoil-alpha-types.qDIEhu/`, and
+`$HOME/.cache/aerotui-cli-xfoil-alpha-controls.CEx4d8/`.
+
+#### CLI explicit XFOIL point cancellation
+
+`analyze --engine xfoil` now uses the same terminal-abort adapter as
+`polar --engine xfoil`. It passes the signal through the router, waits
+for settlement, and removes terminal listeners before reporting and
+exiting. A distinct transport failure keeps its diagnostic. CFD and
+non-XFOIL dispatch are unchanged.
+
+Three bounded CLI cases held the first `ALFA 5` with `--fallback`
+enabled. Before wiring, SIGINT allowed JSON on stdout, SIGTERM allowed
+a result file, and an injected failure led to retries and fallback.
+After wiring, each case recorded one attempt, followed by settlement
+and reporting after workspace removal. Exit codes were 130/143, with
+no retry, fallback, stdout result, or result file.
+
+**152 affected tests passed**, including all nine XFOIL CLI signal
+cases. The inventory check and TypeScript no-emit passed. The traced
+cohort launched only Bun; it does not qualify live descendant cleanup.
+
+Evidence: `$HOME/.cache/aerotui-cli-xfoil-analyze-red.n2QQp2/`,
+`$HOME/.cache/aerotui-cli-xfoil-analyze-green.WDTvyr/`,
+`$HOME/.cache/aerotui-cli-xfoil-analyze-types.cfDFZb/`, and
+`$HOME/.cache/aerotui-cli-xfoil-analyze-inventory.OstLkN/`.
+
+#### MCP explicit XFOIL point cancellation
+
+No production change was needed: `analyze_airfoil` already supplies the
+MCP signal to the router. The stdio regression now exercises this path
+with `fallback: true` in eager and lazy modes. It sends
+`notifications/cancelled` while `ALFA 5` is held, then releases an
+unconverged fake result. The wrapper rejects with the notification
+reason after workspace removal. Each request records one XFOIL
+attempt, no fallback, and no reply for the canceled request.
+
+Uncanceled controls with the same fake result retry and return an
+analytical fallback result in both modes. **141 affected tests passed**,
+including both new cancellation cases and both controls. TypeScript
+no-emit passed. The exec trace shows only Bun (runner and eight MCP
+children), not a native solver, helper, or Python bridge.
+
+Evidence: `$HOME/.cache/aerotui-mcp-xfoil-point.oToHFe/` and
+`$HOME/.cache/aerotui-mcp-xfoil-point-types.MvLfY3/`.
+
+#### TUI explicit XFOIL point cancellation
+
+The direct point in `runQuickAnalysis` keeps a request-local abort
+controller registered until settlement. Ctrl+C aborts the point instead
+of requesting exit; repeat presses are consumed while the transport is
+held. The analysis remains busy and a second point cannot dispatch.
+Clean cancellation is reported only after settlement; a distinct
+transport failure keeps its own diagnostic. Sweep, auto, and CFD
+routing are unchanged.
+
+The bounded `ALFA 5` regression failed both cancellation cases before
+wiring: the global key requested exit, the transport saw no signal,
+and the successful fake return published a late result. Both cases now
+settle after one attempt with the workspace removed, no service fallback,
+and no result. An uncanceled control still publishes normally.
+
+**195 affected tests passed**, along with 22 HelpOverlay/CFD controls,
+the security inventory check, and TypeScript no-emit. The affected
+cohort executed only Bun. Live solver stop and descendant cleanup are
+not qualified by these tests.
+
+Evidence: `$HOME/.cache/aerotui-tui-xfoil-point-red.F9LsQg/`,
+`$HOME/.cache/aerotui-tui-xfoil-point-final.0B5Xfp/`,
+`$HOME/.cache/aerotui-tui-xfoil-point-final-types.yf2CSa/`, and
+`$HOME/.cache/aerotui-tui-xfoil-point-controls.NxnPKD/`.
+
+#### CLI explicit XFOIL Reynolds and Mach sweep cancellation
+
+`resweep` and `machsweep` now use the existing XFOIL CLI terminal adapter
+for explicit XFOIL. Each service sweep already passed the signal to
+its sequential point calls, so no service, router, or CFD changes were
+needed.
+
+Before wiring, all six new cases failed: the active point saw no abort,
+the sweep continued, and the CLI published stdout JSON or a result file.
+After wiring, SIGINT and SIGTERM stopped both sweeps at the held first
+point. The workspace was removed before the diagnostic and exit 130/143.
+There was no retry, fallback, second point, or output; injected transport
+failures kept their own diagnostic.
+
+The isolated CLI run passed **15 tests**, executed only Bun (runner and
+15 CLI children), and left its `TMPDIR` empty. The wider cohort passed
+**184 tests**, including fake CFD controls, but left a CFD fixture vault
+under its separate `TMPDIR`; no XFOIL or CLI fixture directories remained.
+TypeScript and the security inventory check passed. No live solver ran.
+
+Evidence: `$HOME/.cache/aerotui-cli-xfoil-parametric-red.Tee040/`,
+`$HOME/.cache/aerotui-cli-xfoil-parametric-final.mb3m8S/`,
+`$HOME/.cache/aerotui-cli-xfoil-parametric-green.pXwSt4/`,
+`$HOME/.cache/aerotui-cli-xfoil-parametric-types.axA13J/`, and
+`$HOME/.cache/aerotui-cli-xfoil-parametric-inventory.M1UITB/`.
+
+#### TUI explicit XFOIL Reynolds and Mach sweep cancellation
+
+Both parametric modes now use the existing XFOIL sweep owner. The
+service receives its signal and passes it to each routed point. Ctrl+C
+keeps the analysis slot busy until transport settlement; the existing
+CL-to-CL replacement remains the only queued handoff.
+
+Before wiring, Ctrl+C requested exit in all three cancellation cases.
+Both late successes reached the second point and published a polar;
+the injected transport error also triggered a retry. After wiring,
+each canceled case stopped at one attempt, removed the workspace
+before clearing busy, and published no point or polar. The distinct
+failure kept its diagnostic, and the uncanceled Mach control still
+ran both points and published the expected polar.
+
+**199 affected tests**, 26 fake CFD routing controls, the security
+inventory check, and TypeScript no-emit passed. The traced affected
+cohort executed only Bun; it does not qualify live solver stop or
+descendant cleanup.
+
+Evidence: `$HOME/.cache/aerotui-tui-xfoil-parametric-red.m9HRiK/`,
+`$HOME/.cache/aerotui-tui-xfoil-parametric-green.jo4mOO/`,
+`$HOME/.cache/aerotui-tui-xfoil-parametric-types.Z56KY5/`, and
+`$HOME/.cache/aerotui-tui-xfoil-parametric-controls.F1XjkP/`.
+
+#### AnalysisService explicit XFOIL pre-abort with a warm cache
+
+`AnalysisService.analyze` checks the explicit XFOIL request's signal
+before a cache lookup. The regression warms the real cache with one
+fake transport attempt and proves a matching live request returns
+the same cached object. Before the fix the pre-aborted request also
+returned that object. It now rejects with the original reason object,
+performs zero cache lookups and zero additional transport attempts,
+and leaves the entry available to later live requests.
+
+**171 affected tests passed** with TypeScript no-emit. The traced
+cohort executed only Bun. This covers pre-abort at cache admission,
+not cancellation between result completion and cache insertion.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-cache-abort-red.4LocVp/`,
+`$HOME/.cache/aerotui-xfoil-cache-abort-green.V06mcD/`, and
+`$HOME/.cache/aerotui-xfoil-cache-abort-types.bZNo9v/`.
+
+#### AnalysisService explicit XFOIL abort before cache insertion
+
+The regression observes the real router promise fulfilled with a
+converged fake XFOIL result and aborts before the service resumes.
+Before the fix, the service returned the result and wrote it to the
+cache. It now checks the signal again before storing or returning
+the result. The canceled request rejects with the original reason
+and performs no cache write. A fresh identical request dispatches
+again, stores its own result, and serves the next cache hit.
+
+**172 affected tests passed**, and TypeScript no-emit exited 0. The
+traced cohort executed only Bun. This checks the explicit XFOIL point
+cache, not application-wide storage or native cleanup.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-cache-write-red.K88h3v/`,
+`$HOME/.cache/aerotui-xfoil-cache-write-final.2bvcmS/`, and
+`$HOME/.cache/aerotui-xfoil-cache-write-final-types.3ylAjJ/`.
+
+#### AnalysisService cache cancellation with auto routed to XFOIL
+
+The service uses the resolved automatic target for the existing
+XFOIL signal guards before cache lookup and before storing or
+returning a routed result. Cache identity and routing for other
+engines are unchanged.
+
+Both new auto-to-XFOIL cases failed before wiring: pre-abort returned
+the warm entry, and an abort after router fulfillment stored and
+returned the result. Both now reject with the original reason.
+The first performs zero cache lookups and leaves the warm entry
+available; the second performs zero cache writes and a fresh request
+recomputes and caches normally. The explicit XFOIL controls still pass.
+
+**174 affected tests passed**, and TypeScript no-emit exited 0.
+Only Bun executed in the traced cohort; no live solver ran.
+
+Evidence: `$HOME/.cache/aerotui-auto-xfoil-cache-red.Tu3UgH/`,
+`$HOME/.cache/aerotui-auto-xfoil-cache-green.d3P98o/`, and
+`$HOME/.cache/aerotui-auto-xfoil-cache-types.M8DwjZ/`.
+
+#### TUI viscous Auto-to-XFOIL quick analysis cancellation
+
+Viscous quick analysis with Auto targeting XFOIL now registers the
+existing XFOIL point controller and passes its signal through
+`AnalysisService`. It still uses the routed solver, while explicit
+XFOIL still uses the direct wrapper. Inviscid Auto and CFD routing are
+unchanged.
+
+The two new canceled cases reproduced the quit path and late result;
+an injected transport error also triggered a retry before the fix.
+After wiring, Ctrl+C kept the TUI open and busy through settlement.
+Each case attempted transport once, removed its workspace, and
+published no result. The distinct error kept its diagnostic, and
+the uncanceled Auto control published an XFOIL result normally.
+
+**206 affected tests**, 26 fake CFD routing tests, and TypeScript
+no-emit passed. The traced cohort executed only Bun and left no
+XFOIL workspaces. Live solver cleanup remains unqualified.
+
+Evidence: `$HOME/.cache/aerotui-tui-auto-xfoil-point-red.KVvUVW/`,
+`$HOME/.cache/aerotui-tui-auto-xfoil-point-green.Gd1kP6/`,
+`$HOME/.cache/aerotui-tui-auto-xfoil-point-types.mnnF8o/`, and
+`$HOME/.cache/aerotui-tui-auto-xfoil-point-cfd.GzzCmh/`.
+
+#### TUI Auto-to-XFOIL alpha sweep cancellation
+
+An alpha sweep in Auto with XFOIL as its target now uses the existing
+XFOIL sweep owner. It still runs routed `ALFA` points rather than
+switching to direct `ASEQ`. Auto Reynolds/Mach, direct CL replacement,
+and CFD routing are unchanged.
+
+Two bounded cancellation cases held `ALFA 5` in a two-point sweep.
+Before wiring, Ctrl+C requested quit and both cases published a polar.
+After wiring, the TUI stayed open and busy until transport settled,
+removed the workspace, and published no polar. Neither case retried or
+dispatched `ALFA 6`; the injected timeout kept its diagnostic. The
+uncanceled control ran `ALFA 5` and `ALFA 6` and published both points.
+
+**209 affected tests**, 26 fake CFD routing controls, and TypeScript
+no-emit passed. The traced cohort executed only Bun and left no XFOIL
+workspaces. No live solver ran.
+
+Evidence: `$HOME/.cache/aerotui-tui-auto-xfoil-alpha-red.TPAuTO/`,
+`$HOME/.cache/aerotui-tui-auto-xfoil-alpha-green.8kxSEO/`,
+`$HOME/.cache/aerotui-tui-auto-xfoil-alpha-types.bTcrjA/`, and
+`$HOME/.cache/aerotui-tui-auto-xfoil-alpha-cfd.bHshcR/`.
+
+#### TUI Auto-to-XFOIL Reynolds sweep cancellation
+
+Auto Reynolds sweeps targeting XFOIL now use the existing XFOIL sweep
+owner and forward its signal through `AnalysisService.generateReSweep`.
+The scope does not change Auto Mach sweeps, CFD routing, or the
+CL-only queued handoff.
+
+The two cancellation cases held the first fake point at Re = 1 million.
+Before wiring, Ctrl+C requested quit and both cases eventually
+published both points. After wiring, the TUI stayed open and busy
+until transport settled and the workspace was removed. Neither case
+retried, dispatched the second point, or published a polar. The
+transport error kept its diagnostic, and the uncanceled control
+published both Reynolds points.
+
+**212 affected tests**, 26 fake CFD routing controls, and TypeScript
+no-emit passed. The traced cohort executed only Bun and left no XFOIL
+workspaces. No live solver ran.
+
+Evidence: `$HOME/.cache/aerotui-tui-auto-xfoil-re-red.lt4O4Q/`,
+`$HOME/.cache/aerotui-tui-auto-xfoil-re-green.Yf7ITl/`,
+`$HOME/.cache/aerotui-tui-auto-xfoil-re-types.lRVOnE/`, and
+`$HOME/.cache/aerotui-tui-auto-xfoil-re-cfd.9FPThO/`.
+
+#### TUI Auto-to-XFOIL Mach sweep cancellation
+
+Auto Mach sweeps targeting XFOIL now use the same Ctrl+C owner as
+the other XFOIL sweeps. The signal passes through the existing
+`AnalysisService.generateMachSweep` call. The CL-only queued handoff
+and non-XFOIL routes are unchanged.
+
+Both canceled cases held the first fake transport at Mach 0.
+Before wiring, Ctrl+C requested quit and both cases published
+the two-point polar. After wiring, the TUI stayed open and busy
+through settlement. Each canceled case stopped after one attempt,
+removed the workspace, and published no polar. The injected transport
+error kept its diagnostic. The uncanceled control ran Mach 0 and 0.1
+and published both points.
+
+**215 affected tests**, 26 fake CFD routing controls, and TypeScript
+no-emit passed. The traced cohort executed only Bun and left no XFOIL
+workspaces. No live solver ran.
+
+Evidence: `$HOME/.cache/aerotui-tui-auto-xfoil-mach-red.O6gCHi/`,
+`$HOME/.cache/aerotui-tui-auto-xfoil-mach-green.n1Ou7Y/`,
+`$HOME/.cache/aerotui-tui-auto-xfoil-mach-types.bg41J0/`, and
+`$HOME/.cache/aerotui-tui-auto-xfoil-mach-cfd.kjSS6m/`.
+
+#### XFOIL ownership failure without caller cancellation
+
+The point and polar paths now distinguish an ownership failure
+(`Error` with `kind: "ownership"`) from errors eligible for numerical
+recovery. This check precedes retries, timeout recovery, and engine
+fallback. It does not rely on the diagnostic text or an aborted signal.
+
+Four bounded cases inject the same timeout-worded ownership failure
+through the process transport: a service point, a routed polar, a direct
+ASEQ, and an explicit alpha list. Before wiring all four fulfilled; the
+service point also fell back and cached a result. After wiring all four
+rejected the original error after one attempt, with no fallback, later
+point, progress update, result, or cache write.
+
+**190 affected tests** and TypeScript no-emit passed. Only Bun executed.
+The fixture replaces the process transport before workspace creation.
+This verifies propagation of the ownership failure, not its detection,
+directory retention, or retirement by a production native runner.
+Other mandatory failure classes remain separate work.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-ownership-red.aYFHAF/`,
+`$HOME/.cache/aerotui-xfoil-ownership-green.3NFtE8/`, and
+`$HOME/.cache/aerotui-xfoil-ownership-types.9KRVUf/`.
+
+#### XFOIL supervisor protocol failure without caller cancellation
+
+The shared XFOIL failure check also recognizes the existing
+`SupervisorProtocolError` by type. Four bounded regressions inject it
+through a fake process transport with a timeout-like message and a
+live caller signal: service point, routed polar, direct ASEQ, and
+explicit alpha list. The supervisor decoder and wire format are unchanged.
+
+All four protocol cases fulfilled before wiring. They now reject
+with the exact injected error after one attempt, with no retry,
+fallback, later point, progress, result, or cache write. The four
+ownership controls remain green.
+
+**194 affected tests** and TypeScript no-emit passed. Only Bun ran
+in the traced cohort. This proves propagation at the wrapper/router
+boundary, not native receipt handling or retirement.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-protocol-red.gIsnAa/`,
+`$HOME/.cache/aerotui-xfoil-protocol-green.LG8XUx/`, and
+`$HOME/.cache/aerotui-xfoil-protocol-types.IuugUt/`.
+
+#### XFOIL supervisor stream-capture transport failure
+
+`SupervisorCaptureError` with `kind: "transport"` now uses the same
+non-recoverable path as ownership and protocol failures. The bounded
+fake transport injects an error with a missing-EOF cause and a
+timeout-like diagnostic into the service point, routed polar, direct
+ASEQ, and explicit alpha-list paths. The caller signal stays live.
+
+All four cases returned results before the change. They now reject
+with the same error object after one attempt. No retry, engine
+fallback, later point, progress, result, or cache write follows.
+Other capture error kinds and ordinary solver recovery are unchanged.
+
+**198 affected tests** and TypeScript no-emit passed. Only Bun ran.
+This verifies propagation, not live stream capture or retirement.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-capture-red.y4liiz/`,
+`$HOME/.cache/aerotui-xfoil-capture-green.HIqFEq/`, and
+`$HOME/.cache/aerotui-xfoil-capture-types.7J6bpD/`.
+
+#### XFOIL supervisor output-limit failure
+
+The shared failure check now treats `SupervisorCaptureError` with
+`kind: "output-limit"` as non-recoverable. Four bounded cases inject
+the typed error at the fake transport boundary without allocating an
+oversized stream. Its timeout-like message does not trigger recovery.
+
+Before the change, all four cases returned results; the service point
+also fell back and wrote to the cache. Each now rejects with the same
+error after one attempt, without retry, fallback, later points, progress,
+result publication, or a cache write. The caller signal stays live.
+
+**202 affected tests** and TypeScript no-emit passed. Only Bun ran.
+This tests error propagation, not enforcement of the live output cap
+or retirement of a native process.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-output-limit-red.urMFeQ/`,
+`$HOME/.cache/aerotui-xfoil-output-limit-green.GRaIFy/`, and
+`$HOME/.cache/aerotui-xfoil-output-limit-types.FM6eff/`.
+
+#### XFOIL supervisor output-consumer failure
+
+`SupervisorCaptureError` with `kind: "consumer"` now propagates unchanged
+through the XFOIL wrapper and router. The bounded fake transport injects
+a timeout-worded consumer error into a service point, routed polar,
+direct ASEQ, and explicit alpha list without canceling the caller.
+
+Before wiring, all four cases fulfilled despite the consumer failure.
+They now reject with the same error after one attempt, with no retry,
+engine fallback, later points, progress, result, or cache write.
+
+**206 affected tests** and TypeScript no-emit passed. Only Bun ran.
+The fixture tests propagation, not live consumer deadlines or native
+retirement.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-output-consumer-red.LnUX5O/`,
+`$HOME/.cache/aerotui-xfoil-output-consumer-green.SeCT6n/`, and
+`$HOME/.cache/aerotui-xfoil-output-consumer-types.3GM9rP/`.
+
+#### XFOIL supervisor outcome without quiescence or drain proof
+
+In-memory streams deliver valid-looking XFOIL text, but synthetic
+terminal receipts lack either quiescence or drain proof. The real
+capture layer produces `SupervisorCaptureError("outcome", ...)`,
+which the bounded fake transport passes to the point and polar paths.
+
+Before wiring, six cases fulfilled despite the missing proof; direct
+ASEQ already rejected both. All eight now reject with the original
+error after one attempt, with no retry, fallback, later points,
+progress, result publication, or cache write. The generic capture
+outcome error does not prove a retryable solver exit.
+
+**214 affected tests** and TypeScript no-emit passed. Only Bun ran.
+This tests refusal of synthetic receipts and error propagation, not
+live quiescence, final drain, or descendant cleanup.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-outcome-red.xOkewV/`,
+`$HOME/.cache/aerotui-xfoil-outcome-green.o0oGZH/`, and
+`$HOME/.cache/aerotui-xfoil-outcome-types.l8DUo5/`.
+
+#### XFOIL retained supervisor channel-preparation failure
+
+The XFOIL failure check now recognizes the existing
+`SupervisorChannelPreparationError` by type. The fake process transport
+injects the original error with separate preparation and cleanup causes
+and a retained-resource handle. The caller signal stays live.
+
+Three of the four cases returned results before wiring; direct ASEQ
+already rejected. All four now reject with the same error object after
+one attempt. There is no retry, fallback, later point, progress, result,
+cache write, or call to `retire()` on the retained-resource handle.
+
+**218 affected tests** and TypeScript no-emit passed. The trace shows
+only Bun and no bind, listen, or connect calls. The fixture did not
+exercise live channel preparation, resource retirement, or shutdown.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-channel-prep-red.bzFphY/`,
+`$HOME/.cache/aerotui-xfoil-channel-prep-green.md3HsU/`, and
+`$HOME/.cache/aerotui-xfoil-channel-prep-types.mYyN2P/`.
+
+#### CLI XFOIL retained channel-preparation failure
+
+Four bounded child-process cases hold the first `ALFA` for
+`analyze --engine xfoil` and `polar --engine xfoil` with fallback enabled.
+After release, the fake transport throws `SupervisorChannelPreparationError`
+with setup and cleanup causes and a fake retained directory. Two cases
+send no signal and exit 1; the other two send SIGINT/SIGTERM and exit
+130/143 without replacing the diagnostic with `Interrupted`.
+
+In each case, reporting followed fake transport settlement and removal
+of the wrapper's run directory. The diagnostic kept both causes and
+the retained directory path. There was one attempt, no fallback, no
+stdout or file result, and no implicit retirement of the fake handle.
+The retained fixture directory remained present until test teardown.
+
+No production edit was needed. **19 CLI fixture tests**, 18 CLI
+controls, and TypeScript no-emit passed. The traced run launched only
+Bun, with no channel bind, listen, or connect. This is not live
+retirement or shutdown evidence.
+
+Evidence: `$HOME/.cache/aerotui-cli-channel-prep-final.xZ58IM/`,
+`$HOME/.cache/aerotui-cli-channel-prep-controls.EVCJib/`, and
+`$HOME/.cache/aerotui-cli-channel-prep-final-types.vfaDJp/`.
+
+#### TUI XFOIL retained channel-preparation failure after Ctrl+C
+
+The explicit and Auto-to-XFOIL quick-analysis regressions hold a fake
+`ALFA 5` transport across Ctrl+C and release it with a typed
+`SupervisorChannelPreparationError`. While held, the TUI remains busy
+without reporting a failure, publishing a point, or admitting a second
+point. After settlement, it reports the retained-resource failure rather
+than clean cancellation, clears the busy state, and publishes no result.
+
+Neither case calls `retire()` on the fake resource handle or waits for
+its pending `retired` promise. No production edit was needed.
+**8 point fixture tests**, 136 analysis and TUI controls, and TypeScript
+no-emit passed. The traced point cohort executed only Bun and made no
+bind, listen, or connect calls. Live retention and retirement remain
+unqualified.
+
+Evidence: `$HOME/.cache/aerotui-tui-channel-prep.XCoGhn/`,
+`$HOME/.cache/aerotui-tui-channel-prep-controls.o7jYt7/`, and
+`$HOME/.cache/aerotui-tui-channel-prep-types.DQW9Ut/`.
+
+#### MCP XFOIL retained channel-preparation failure
+
+Bounded stdio regressions call `analyze_airfoil` with explicit XFOIL and
+`fallback: true` in eager mode and through lazy `execute_tool`. The
+first fake `ALFA 5` is held behind IPC. A ping succeeds while the
+tool has no reply; after release the transport throws the retained
+`SupervisorChannelPreparationError` without caller cancellation.
+
+Both wrappers reject with the original error after their run directory
+is removed. Each request produces exactly one `isError: true` tool
+reply and records one XFOIL attempt, with no retry, fallback, successful
+result, or retirement call. The server still answers ping and exits
+normally on EOF. No production edit was needed.
+
+**10 MCP fixture tests**, 75 MCP and analysis controls, and TypeScript
+no-emit passed. The traced fixture executed only Bun and made no bind,
+listen, or connect calls. It does not qualify live retirement.
+
+Evidence: `$HOME/.cache/aerotui-mcp-channel-prep.TMmix3/`,
+`$HOME/.cache/aerotui-mcp-channel-prep-controls.rIMoad/`, and
+`$HOME/.cache/aerotui-mcp-channel-prep-types.pGPBp3/`.
+
+#### MCP XFOIL alpha polar with a retained channel-preparation failure
+
+Eager `generate_polar` and lazy `execute_tool` request explicit XFOIL
+at alphas 5 and 6. The fake transport holds `ALFA 5` while the server
+answers ping without replying to the tool call. After release, the
+wrapper rejects with the original retained error and its run directory
+is removed. Each call sends exactly one `isError: true` reply with no
+partial polar; the trace records only `ALFA 5`, with no retry, fallback,
+`ALFA 6`, or retirement call.
+
+No production edit was needed. **12 MCP fixture tests**, 75 controls,
+and TypeScript no-emit passed. The traced fixture executed only Bun
+and made no bind, listen, or connect calls; live retirement remains
+unverified.
+
+Evidence: `$HOME/.cache/aerotui-mcp-polar-channel-prep.mfJHxd/`,
+`$HOME/.cache/aerotui-mcp-polar-channel-prep-controls.2nBUvx/`, and
+`$HOME/.cache/aerotui-mcp-polar-channel-prep-types.Uowf0W/`.
+
+#### MCP XFOIL CL polar with a retained channel-preparation failure
+
+Eager `generate_cl_polar` and lazy `execute_tool` hold the first fake
+`CSEQ 0.2 0.4 0.2` behind IPC. The server answers ping while the
+tool reply is pending. On release, the wrapper rejects with the
+original retained channel-preparation error after its run directory
+is removed. Each call makes one `CSEQ` attempt and sends one
+`isError: true` reply with no retry, partial polar, or implicit
+retirement.
+
+No production edit was needed. **14 MCP fixture tests**, 66 controls,
+and TypeScript no-emit passed. Only Bun executed in the traced
+fixture; there were no bind, listen, or connect calls. This is not
+live supervisor retirement evidence.
+
+Evidence: `$HOME/.cache/aerotui-mcp-clpolar-channel-prep.YOdjpD/`,
+`$HOME/.cache/aerotui-mcp-clpolar-channel-prep-controls.Ny52qK/`, and
+`$HOME/.cache/aerotui-mcp-clpolar-channel-prep-types.lLebJt/`.
+
+#### MCP XFOIL batch with a retained channel-preparation failure
+
+Eager `batch_analyze` and lazy `execute_tool` request two angles at
+two Reynolds numbers. The fixture holds the first `ALFA 5` at
+`VISC 1000000`, then injects the retained channel-preparation error.
+The server answers ping without replying to the held call. After
+settlement, it sends exactly one `isError: true` reply for the batch.
+Neither path retries, falls back, dispatches another point or Reynolds
+row, publishes partial results, or attempts implicit retirement.
+
+No production edit was needed. **16 MCP fixture tests**, 75 controls,
+and TypeScript no-emit passed. The traced fixture executed only Bun
+with no bind, listen, or connect calls. Live retirement remains
+unverified.
+
+Evidence: `$HOME/.cache/aerotui-mcp-batch-channel-prep.Lvs3ne/`,
+`$HOME/.cache/aerotui-mcp-batch-channel-prep-controls.FCwpoh/`, and
+`$HOME/.cache/aerotui-mcp-batch-channel-prep-types.2cOBw6/`.
+
+#### XFOIL workspace and command-input retention on ownership failure
+
+The regression uses the real command builder and workspace staging
+with a fake transport that writes a local Cp file and throws a typed
+ownership failure. Before the fix the wrapper removed both the run
+directory and the generated command input. It now propagates the same
+error and leaves both paths intact, including the byte-for-byte input
+copy and the unpublished Cp file. No Cp result or destination file is
+produced.
+
+An ordinary transport failure still removes the temporary files.
+A caller-supplied abort reason with the same `ownership` tag also
+cleans up after a successful fake settlement. The tests remove only
+their own fake files during teardown.
+
+**229 affected tests** and TypeScript no-emit passed. The trace
+contains only Bun and no network setup calls. This covers the
+ownership-error branch at the workspace boundary; it does not
+implement native proof, retained-resource retirement, or shutdown
+handoff.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-retained-workspace-red.mlhJ2M/`,
+`$HOME/.cache/aerotui-xfoil-retained-workspace-final.oZjegN/`, and
+`$HOME/.cache/aerotui-xfoil-retained-workspace-final-types.jcLrPl/`.
+
+#### Launch-disabled XFOIL workspace completion gate
+
+An explicitly injected owned transport supplies a capture and two
+completion promises to the real wrapper staging path. The wrapper
+waits for `SupervisorOutputCapture.consume` before it can publish or
+remove staged files. That requires a valid quiescent and drained
+receipt, a successful helper exit, and both stream EOFs with matching
+byte counts. A failed proof retains the workspace and generated
+command input, and reports their identities with the original cause.
+There is no fallback to the legacy transport on this path.
+
+The three launch-disabled regressions stage Cp data behind in-memory
+streams and seed an existing destination. While exit and stderr EOF
+are held, the destination and all staged paths remain unchanged. Valid
+proof enables publication and cleanup; receipts lacking quiescence
+or drain proof reject without replacing the destination or removing
+the staged files. Test teardown removes only fake fixture paths.
+
+**232 affected tests** and TypeScript no-emit passed; only Bun ran.
+No native launcher is configured and the legacy default is unchanged.
+The owned path accepts only successful capture at this stage; it does
+not yet classify proved nonzero or stopped outcomes for safe cleanup,
+or exercise live shutdown and retirement.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-workspace-proof-red.s9BFFQ/`,
+`$HOME/.cache/aerotui-xfoil-workspace-proof-green.hWI1GP/`, and
+`$HOME/.cache/aerotui-xfoil-workspace-proof-types.e0QYym/`.
+
+#### Launch-disabled cleanup after a proved nonzero XFOIL exit
+
+The owned capture path now separates a proved nonzero solver exit
+from an unproved ownership outcome. Helper exit 0, a quiescent and
+drained `exit` receipt, both actual stream EOFs, and matching byte
+counts allow the wrapper to discard the capture and remove staged
+files. The wrapper reports the solver exit code without publishing
+stdout or replacing the existing Cp destination.
+
+The in-memory cases exercise solver exit 7 with complete proof, a
+byte-count mismatch, and helper exit 70. Only the fully proved case
+cleans up. The mismatch and failed helper keep the workspace and
+command input. All three preserve the destination. Ordinary capture
+consumers still reject nonzero outcomes; STOP, timeout, and live
+retirement are not qualified here.
+
+**235 affected tests**, six capture controls, and TypeScript no-emit
+passed. The traced cohort ran only Bun.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-proved-exit-red.ykOZHX/`,
+`$HOME/.cache/aerotui-xfoil-proved-exit-green.33mbyW/`,
+`$HOME/.cache/aerotui-xfoil-proved-exit-controls.ExDsG7/`, and
+`$HOME/.cache/aerotui-xfoil-proved-exit-types.f0otmw/`.
+
+#### Launch-disabled cleanup after a proved XFOIL STOP
+
+The owned capture path recognizes a STOP receipt only after helper
+exit 0, quiescence, both stream EOFs, drain proof, and matching byte
+counts. It discards output and lets the wrapper remove staging without
+overwriting the destination. The wrapper returns the original abort
+reason only if the owner's latched first stop cause is the caller.
+An owner-initiated STOP remains a non-retryable error even if the
+caller aborts later.
+
+Four in-memory cases check STOP before start, STOP after start, a
+byte-count mismatch, and a late caller abort after an owner STOP.
+Complete proof cleaned up without publishing; the mismatch retained
+the workspace and command input. All four cases left the existing
+destination unchanged. No production launcher or STOP sender ran.
+
+**239 affected tests**, six capture controls, and TypeScript no-emit
+passed. The trace contains only Bun. Live stop delivery, retirement,
+and shutdown remain unverified.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-proved-stop-red.9QtOGu/`,
+`$HOME/.cache/aerotui-xfoil-proved-stop-green.1pBpZK/`,
+`$HOME/.cache/aerotui-xfoil-proved-stop-controls.7T5szY/`, and
+`$HOME/.cache/aerotui-xfoil-proved-stop-types.wE24Jy/`.
+
+#### Launch-disabled cleanup after a proved XFOIL timeout
+
+Helper exit 0, a validated quiescent and drained timeout receipt,
+both actual output EOFs, and matching byte counts let the owned
+wrapper discard output and remove staging. It does not replace the
+existing Cp destination. A caller that initiated the first stop gets
+its original abort reason; a late abort cannot relabel a timeout.
+Ordinary capture consumers still reject the timeout.
+
+A cleanup-failed timeout or a stream close without EOF preserves the
+command input, local copy, and staged Cp output. An ASEQ stderr
+byte-count mismatch retains ownership and starts no recovery points.
+With matching counts, ASEQ starts its existing per-point recovery only
+after the timed-out workspace is removed. Only recovery output appears
+in the result. Owned ASEQ uses the typed timeout, not the diagnostic
+message; the legacy path is unchanged.
+
+Focused red: 3 passed, 5 failed at the expected boundaries.
+**278 affected tests (861 assertions)** and TypeScript no-emit passed.
+The trace recorded only Bun; no native launch, build, or live timeout
+qualification happened.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-proved-timeout-red.T6UkgI/`,
+`$HOME/.cache/aerotui-xfoil-proved-timeout-green.vyKVzz/`, and
+`$HOME/.cache/aerotui-xfoil-proved-timeout-types.91Huev/`.
+
+#### Launch-disabled shared XFOIL admission
+
+The batch workspace entry gate is shared by owned and legacy wrappers.
+An unproved owned execution registers its retained error, and a typed
+admission refusal prevents another batch from reaching either transport.
+The gate checks again after asynchronous staging and after legacy
+executable discovery.
+
+Explicit retirement requests and proof are separate operations. A
+pending request, an acknowledgement without proof, and rejected proof
+all leave admission closed and preserve the staging. Concurrent calls
+share one pass; an explicit retry can prove retirement. The record
+is released only after proved retirement and staging removal, and it
+does not release any other retained record. A missing proof source
+cannot reopen admission.
+
+The two-wrapper regression ran with an owned peer and a legacy peer.
+Both failed before the fix because the peer ran. After the fix, both
+refused at all four checkpoints and a fresh peer batch succeeded only
+after proof and cleanup. The focused trace showed four workspace
+creations total: two initial owners and two post-retirement peer jobs.
+**280 affected tests (941 assertions)** and TypeScript no-emit passed.
+No native helper ran. The eight-slot budget, waiting queue, STOP of
+other active jobs, and live independent retirement proof remain open.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-shared-admission-red.4pkFuN/`,
+`$HOME/.cache/aerotui-xfoil-shared-admission-green.QR666F/`,
+`$HOME/.cache/aerotui-xfoil-shared-admission-trace.rOzrqB/`, and
+`$HOME/.cache/aerotui-xfoil-shared-admission-types.txRuPv/`.
+
+#### Launch-disabled XFOIL ownership slots and queue rejection
+
+Owned wrapper jobs reserve one of eight process-wide slots before
+workspace creation. A FIFO admits at most 128 abortable waiters.
+Quarantine rejects queued reservations and removes their abort
+listeners. Fresh batch calls are refused by the shared latch. The
+retained owner keeps its slot until explicit proved retirement; a
+normal proved completion releases the slot after workspace cleanup.
+
+The first fixture entered eight independent transports, queued a
+ninth, and quarantined one owner. The queued and fresh calls both
+rejected with that owner's error as their cause. The trace had nine
+workspace creations: eight initial owners and one replacement after
+explicit retirement. Neither refused request made a workspace. The
+second fixture canceled a waiter with the original abort reason and
+admitted its successor only after a proved completion.
+
+Both cases failed before the slot manager was added. **282 affected
+tests (962 assertions)** and TypeScript no-emit passed. The focused
+trace ran only Bun. STOP delivery to other admitted jobs, the
+full-capacity queue boundary, and live retirement remain unqualified.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-owner-slots-red.mpmpMF/`,
+`$HOME/.cache/aerotui-xfoil-owner-slots-green.q8jvy8/`,
+`$HOME/.cache/aerotui-xfoil-owner-slots-trace.deUWII/`, and
+`$HOME/.cache/aerotui-xfoil-owner-slots-types.fU0eXC/`.
+
+#### Launch-disabled XFOIL 128-waiter queue boundary
+
+The new fixture holds all eight owner slots and queues 128 requests.
+Request 129 receives the mandatory queue-full error while the owners
+are still held. The 128 accepted waiters remain pending, then each
+rejects with its exact abort reason when canceled. The workspace
+inventory stays unchanged and the trace shows only the eight initial
+workspace creations. No additional transport or native helper ran.
+
+An isolated off-by-one mutation (`>=` to `>`) failed at the bounded
+wait for request 129's refusal. No production code changed.
+**283 affected tests (971 assertions)** and TypeScript no-emit passed.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-waiter-cap-mutant.KRio5T/qualification/`,
+`$HOME/.cache/aerotui-xfoil-waiter-cap-green.c8UeLf/`,
+`$HOME/.cache/aerotui-xfoil-waiter-cap-trace.kEjJUa/`, and
+`$HOME/.cache/aerotui-xfoil-waiter-cap-types.eezgAJ/`.
+
+#### Launch-disabled XFOIL peer STOP on quarantine
+
+Quarantine now latches one STOP request per other unsettled owned
+transport. The request is delivered when the injected STOP hook is
+available, even if its handle arrives after admission reopens. STOP
+delivery or acknowledgement never releases a slot or retires files.
+A rejected acknowledgement does not interrupt notification to peers.
+
+The eight-owner fixture observed zero STOP requests to the failed
+owner and exactly one to each of its seven peers. It independently
+retired the first owner and refilled that slot. A probe remained
+queued after a peer's STOP receipt and helper exit; only after actual
+stderr EOF, complete settlement proof, and cleanup did the probe
+enter transport. The other six peer workspaces stayed intact.
+
+The focused regression failed before the hook was wired. **284
+affected tests (986 assertions)** and TypeScript no-emit passed.
+The trace showed ten workspace creations, including the refill and
+probe, and only Bun execution. Native STOP delivery and live
+retirement remain unqualified.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-peer-stop-red.8LzEhH/`,
+`$HOME/.cache/aerotui-xfoil-peer-stop-green.Y1FXtC/`,
+`$HOME/.cache/aerotui-xfoil-peer-stop-trace.kXh5Or/`, and
+`$HOME/.cache/aerotui-xfoil-peer-stop-types.AJkku1/`.
+
+#### Launch-disabled XFOIL shutdown deadline
+
+`shutdownOwnedXfoil()` closes batch admission permanently in this
+application instance, requests STOP once, and shares one 5000 ms
+deadline across owners. It does not await STOP acknowledgements.
+At the deadline, unproved requests detach with retained ownership
+errors and the coordinator invokes the injected handoff hooks.
+Subsequent completion evidence cannot publish output or implicitly
+remove those workspaces or generated inputs.
+
+The fixture held three owned workspaces. The owner with complete
+STOP proof cleaned up normally. One other owner had a valid receipt
+and helper exit but no output EOF; the other never acknowledged
+STOP. Neither handed off early. Both hooks ran on the same controlled
+deadline, and both staged Cp files and input copies stayed intact.
+Late proof did not change staging or the caller destinations. A
+fresh batch after shutdown was refused before workspace creation.
+
+The focused regression failed with the coordinator absent and
+passed after wiring. **285 affected tests (1012 assertions)** and
+TypeScript no-emit passed. The trace showed only Bun and three
+job workspaces. This does not qualify actual elapsed wall time,
+native descriptor handoff or retirement, identity persistence,
+or CLI/TUI exit and terminal restoration.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-shutdown-red.kNb40h/`,
+`$HOME/.cache/aerotui-xfoil-shutdown-green.U7B8OI/`,
+`$HOME/.cache/aerotui-xfoil-shutdown-trace.n5k39a/`, and
+`$HOME/.cache/aerotui-xfoil-shutdown-types.aBotWB/`.
+
+#### Launch-disabled XFOIL prelaunch persistence during shutdown
+
+The injected prelaunch adapter separates identity persistence from
+the synchronous START commit. It observes settlement independently
+and rechecks shutdown and stop permission before calling START.
+The shutdown coordinator does not await pending identity persistence.
+
+The fixture created three private minimum job records. The normal
+control called START only after persistence completed and published
+its staged Cp result. After shutdown began, persistence returning
+before the deadline did not call START; a proved no-child STOP
+allowed ordinary cleanup. The remaining persistence promise was
+still pending at the shared 5000 ms deadline when the job detached
+and invoked its handoff hook. Late persistence and synthetic
+successful capture did not call START, publish Cp output, or remove
+the retained record, workspace, or command input. Both shutdown
+destinations remained unchanged.
+
+The focused regression failed with the prelaunch adapter absent.
+**286 affected tests (1032 assertions)** and TypeScript no-emit
+passed. The trace contained only Bun. Actual identity durability,
+native START and descriptor handoff, the effect of referenced
+filesystem I/O on process exit, and CLI/TUI exit remain unqualified.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-prelaunch-red.dY06rL/`,
+`$HOME/.cache/aerotui-xfoil-prelaunch-green.OJTvp6/`,
+`$HOME/.cache/aerotui-xfoil-prelaunch-trace.fRnDuF/`, and
+`$HOME/.cache/aerotui-xfoil-prelaunch-types.Vw3G7D/`.
+
+#### CLI shutdown with stalled XFOIL prelaunch persistence
+
+The XFOIL CLI terminal adapter starts the owned shutdown coordinator
+on the first signal and waits for it before exiting. It still awaits
+legacy execution and preserves the distinction between clean abort
+and retained ownership. `clpolar` now uses the same adapter.
+
+Two real `analyze --engine xfoil` subprocesses used the injected
+owner. SIGTERM exited 143 while identity persistence was still
+pending. SIGINT followed by SIGTERM exited 130; identity
+persistence returned during shutdown without authorizing START.
+Both cases observed one STOP and one handoff after the real
+five-second timer, then reported retained ownership. Neither
+published output or changed the existing destination, job record,
+command input, local copy, or staged file. Neither retried or fell
+back. The parent backstop did not cause either exit.
+
+Both regressions failed before the CLI invoked STOP. **2 endpoint
+fixtures (38 assertions)**, **321 affected controls**, and TypeScript
+no-emit passed. The trace shows only the test runner and two Bun CLI
+processes, with `exit_group(130)` and `exit_group(143)`. No native
+helper, live filesystem persistence, or TUI shutdown ran.
+
+Evidence: `$HOME/.cache/aerotui-cli-xfoil-shutdown-red.E3V4lm/`,
+`$HOME/.cache/aerotui-cli-xfoil-shutdown-green.9bfEyO/`,
+`$HOME/.cache/aerotui-cli-xfoil-shutdown-controls.wC0C9J/`, and
+`$HOME/.cache/aerotui-cli-xfoil-shutdown-types.ERUIKD/`.
+
+#### TUI shutdown with stalled XFOIL prelaunch persistence
+
+AeroTUI's mounted shutdown coordinator starts the owned-worker
+deadline before session flush and awaits handoff before destroying the
+renderer. AeroTUI owns SIGINT, SIGTERM, and SIGHUP; OpenTUI retains its
+other default signal handlers.
+
+The real TUI restored an XFOIL session in a private Linux PTY. The
+injected owner wrote a minimum job record, staged input, then stalled
+identity persistence. On SIGTERM it observed STOP and one handoff.
+The PTY stayed in raw mode through handoff; on natural exit 143,
+all saved termios fields matched the original state, and the renderer
+had left the alternate screen and emitted the explicit terminal reset.
+The traced interval from SIGTERM delivery to exit was **5.156 s**.
+There was no START, retry, or result publication. The job record,
+input copies, and staging file remained intact.
+
+Before wiring, the real endpoint timed out waiting for STOP after
+SIGTERM had already restored the screen. **1 PTY endpoint fixture
+(11 assertions)**, **343 affected controls**, and TypeScript no-emit
+passed. Only Bun and the Python PTY probe executed. No native XFOIL
+helper, actual filesystem persistence in flight, or live descriptor
+handoff was qualified.
+
+Evidence: `$HOME/.cache/aerotui-tui-xfoil-shutdown-red.Tx1ak1/`,
+`$HOME/.cache/aerotui-tui-xfoil-shutdown-green.SYTrHk/`,
+`$HOME/.cache/aerotui-tui-xfoil-shutdown-controls.Scbinl/`, and
+`$HOME/.cache/aerotui-tui-xfoil-shutdown-types.yIZQ4d/`.
+
+#### TUI shutdown with a blocked XFOIL persistence syscall
+
+An injected prelaunch transport can supply `detachPersistence()` to
+drop the parent's reference to unfinished I/O. The wrapper calls it
+once if settlement or handoff leaves persistence pending. It does not
+await I/O or use detachment as ownership proof.
+
+The Linux PTY fixture runs a referenced Bun worker that performs a
+blocking `openat` on a private writer-only FIFO. The probe never
+supplies a reader. Before wiring the detach hook, STOP and handoff
+occurred but the process did not exit by the probe's deadline. With
+the hook, the TUI exited naturally with status 143 **5.035 s after
+SIGTERM**. The FIFO syscall remained blocked through exit for
+**5.036 s**, with no successful return. All saved termios fields were
+restored, the alternate screen was left, and the renderer emitted its
+terminal reset. There was no START or publication; the job record and
+staging remained intact.
+
+**1 blocked-I/O PTY fixture**, **1 pending-promise PTY control**,
+**343 affected tests**, and TypeScript no-emit passed. The trace ran
+only the Bun test runner, the Python PTY probe, and the Bun TUI.
+This qualifies the detachable worker shape, not production storage,
+durability, or arbitrary main-thread filesystem I/O. No native
+XFOIL helper or live handoff was exercised.
+
+Evidence: `$HOME/.cache/aerotui-tui-xfoil-persistence-io-red.NTF7iQ/`,
+`$HOME/.cache/aerotui-tui-xfoil-persistence-io-green.wH9sxM/`,
+`$HOME/.cache/aerotui-tui-xfoil-persistence-promise-control.cJ8c63/`,
+`$HOME/.cache/aerotui-tui-xfoil-persistence-io-controls.XoY853/`, and
+`$HOME/.cache/aerotui-tui-xfoil-persistence-io-types.AAlmVj/`.
+
+#### Launch-disabled durable private XFOIL job records
+
+The Linux recorder writes an immutable `job.json` before the helper
+may spawn and a separate `owner.json` with the helper PID before
+START. It anchors records to a held caller-owned 0700 workspace,
+opens pending files exclusively with mode 0600 and no symlink
+following, fsyncs each file, links without replacement, and fsyncs
+the workspace directory. The minimum record also syncs the
+workspace's parent. The second phase checks the original workspace
+inode and does not rewrite `job.json`.
+
+The real wrapper's injected owner did not START while final fsync
+was held. Only the full success case called START and returned a
+result. Partial-write ENOSPC, file-sync EIO, and workspace-sync EIO
+each requested STOP, preserved the original error and staged inputs,
+and returned no result. A visible `owner.json` after failed directory
+sync did not count as proof. Separate controls refused owner-record
+replacement and workspace substitution, and withheld the recorder
+after failed parent sync.
+
+**6 record fixtures (73 assertions)**, **343 affected tests**, and
+TypeScript no-emit passed. The trace showed real writes, file fsync,
+no-replace links, directory fsync, and pre-spawn parent fsync. Faults
+were injected at the filesystem adapter boundary. Only Bun ran;
+the PID was fixture data. Live helper binding, launch integration,
+and power-loss recovery were not exercised.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-job-record-red.l1CsTS/`,
+`$HOME/.cache/aerotui-xfoil-job-record-green.dFFk4B/`,
+`$HOME/.cache/aerotui-xfoil-job-record-controls.k6kQtE/`, and
+`$HOME/.cache/aerotui-xfoil-job-record-types.ZU3OtU/`.
+
+#### Launch-disabled XFOIL preparation adapter
+
+`createPreparedXfoilTransport` has no default launcher. It obtains
+durable minimum-record proof and rechecks request and application
+admission immediately before calling the injected launcher. The
+returned unstarted owner must persist its PID record before the
+existing wrapper gate can commit START. The production transport
+selection is unchanged.
+
+The four fixtures used the real wrapper and sync calls. Injected
+minimum parent-sync EIO preserved the cause, made zero launcher
+calls, and released unowned staging without numerical retry. Injected
+owner workspace-sync EIO made one launcher call, requested STOP,
+preserved staging and the cause, and issued no START. The success
+sequence was `minimum-durable → launch → owner-durable → START`.
+Shutdown during minimum sync revoked launch even when that sync
+subsequently succeeded.
+
+**4 focused fixtures (39 assertions)** and TypeScript no-emit
+passed. The trace showed only Bun and no bind/listen/connect calls.
+Two broader runs each ended **348 passed, 1 timed out**: first at TUI
+point settlement, then at the existing job-record fixture's pre-START
+I/O checkpoint. Neither broader run qualifies as a pass. No native
+helper, live READY/identity binding, or live retirement ran.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-preparation-red.YFlljN/`,
+`$HOME/.cache/aerotui-xfoil-preparation-green.xBNcmu/`,
+`$HOME/.cache/aerotui-xfoil-preparation-types.17RBsP/`,
+`$HOME/.cache/aerotui-xfoil-preparation-controls.bBgEAo/`, and
+`$HOME/.cache/aerotui-xfoil-preparation-controls.kmdenE/`.
+
+#### Isolated traces of the XFOIL preparation control timeouts
+
+The two exact failing cases passed in four isolated runs, one per
+case and wrapper version. Each run used fresh `HOME` and `TMPDIR`.
+The scratch trees differ only by the preparation change (wrapper
+and new adapter); both use identical phase-marked copies of the
+fixtures. Their phase orders match.
+
+| Trace interval | Before | After |
+|---|---:|---:|
+| TUI: fake transport release to `runQuickAnalysis` settlement | 0.937 ms | 1.961 ms |
+| Job record: transport entry to observed held owner sync | 52.488 ms | 21.972 ms |
+| Job record: final workspace sync acknowledgement to START | 0.566 ms | 5.002 ms |
+
+In both TUI traces the fake transport resumed, workspace removal
+returned, then the analysis settled; no `fsync` ran. In both
+job-record traces all five syncs succeeded (longest syscall
+3.561 ms before, 1.887 ms after), with the last sync before START.
+Neither test invokes the new preparation adapter: one replaces
+the legacy transport and the other injects the recorder directly.
+The original TUI deadline narrowed the stall to after fake
+transport release, and the record deadline to before the held
+owner sync. The isolated traces did not reproduce either stall,
+so neither a failing syscall nor a root cause is identified.
+These timings are observations, not a benchmark or a full-cohort
+pass. Only Bun ran; no repository code or timeout was changed.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-preparation-isolated.Lt0Pes/`;
+`comparison.txt`, `variant-files.txt`, `sources.sha256`, and all four
+per-case `trace.log` and `test.log` pairs. The earlier failing
+broader runs remain in the ledger.
+
+#### Traced affected cohort for the XFOIL preparation timeouts
+
+One bounded run of the same 349-test cohort used the phase-marked
+scratch tree, fresh `HOME` and `TMPDIR`, and unchanged fixture
+deadlines. **349 passed, zero failed (1320 assertions)** in 6.79 s.
+Neither prior timeout recurred.
+
+The affected TUI point settled **0.415 ms** after the fake transport
+release; its workspace was removed at **0.266 ms**. The complete
+job-record case reached the held owner sync **326.459 ms** after
+transport entry. The minimum record's parent-directory `fsync`
+accounted for **285.482 ms** and returned successfully. START
+followed the successful final workspace-sync acknowledgement.
+The slow parent sync identifies a delay within this run's pre-START
+window, not the cause of either prior timeout. The trace executed
+only Bun and the existing CLI signal-test shell/sleep processes;
+no native XFOIL helper ran.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-preparation-traced-cohort.hPDob8/`
+(`checkpoints.txt`, `trace.log`, `test.log`, and `observation.sha256`).
+The two earlier broader timeouts remain recorded as failures.
+
+#### Launch-disabled XFOIL READY binding before START
+
+The prepared transport requires a receipt stream bound to the
+injected helper handle by object identity. A matching numeric PID is
+not sufficient. The same frozen ABI1 decoder observes READY and
+finishes the terminal receipt at actual EOF. A validated READY is
+required before writing the owner record, and the gate rechecks
+permission when committing START. The READY wait is bounded by the
+smaller of the execution timeout (when specified) and 5000 ms.
+
+The positive fixture held a partial READY without an owner record or
+START, then completed the frame and passed the owner-sync gate.
+EOF without READY, a noncanonical READY, and a canonical READY from
+a different handle with the same PID each requested STOP once.
+All three retained the minimum record and generated input, wrote no
+owner record, and neither issued START nor returned a result.
+
+**7 focused fixtures (82 assertions)**, **381 affected tests**, and
+TypeScript no-emit passed. Only Bun ran and no socket was opened.
+The decoder source is unchanged. This does not qualify live helper
+identity, descriptor provenance, native START delivery, or retirement.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-ready-red.FvTbQd/`,
+`$HOME/.cache/aerotui-xfoil-ready-green.QEn2ZZ/`,
+`$HOME/.cache/aerotui-xfoil-ready-controls.hngIFs/`, and
+`$HOME/.cache/aerotui-xfoil-ready-types.EP0asU/`.
+
+#### Receipt close while the owner record is syncing
+
+After a valid READY, the injected fixture held the owner-directory
+sync and destroyed the receipt stream without EOF. The wrapper
+requested STOP once and returned a typed ownership failure before
+the held sync was released. The late successful persistence did not
+issue START or remove staging: both records and both copies of the
+generated input remained byte-for-byte unchanged until fixture teardown.
+
+With close-without-EOF handling removed in a scratch tree, the regression
+failed at the STOP count (expected one, got zero). The affected cohort
+passed **382 tests (1410 assertions)**, and TypeScript no-emit passed.
+Only Bun ran. No production source changed, and live retirement remains
+unqualified.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-ready-close-final.ZOxH6x/`,
+`$HOME/.cache/aerotui-xfoil-ready-close-mutant-final.IQbV0S/`, and
+`$HOME/.cache/aerotui-xfoil-ready-close-types.lYWOca/`.
+
+#### Shutdown while waiting for XFOIL READY
+
+The injected helper had a durable minimum record and an incomplete READY
+frame when shutdown requested STOP. The fixture then completed READY and
+waited for the adapter's persistence gate to return before providing terminal
+proof. No owner-record write, pending file, or START occurred. The minimum
+record and staged input survived until the fixture supplied a valid STOP
+receipt, stream EOFs, and helper exit. The request then returned a typed
+`stopped` error, staging was removed, and shutdown completed.
+
+The isolated trace linked `job.json` but never opened or linked an owner
+record. Removing the adapter's stopped check in a scratch tree produced
+a second record write and linked `owner.json`; the regression failed at
+the write count. **383 affected tests (1420 assertions)** and TypeScript
+no-emit passed. No production source changed and no native helper ran.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-late-ready-green.B8Jare/`,
+`$HOME/.cache/aerotui-xfoil-late-ready-mutant.ZxqOs2/`, and
+`$HOME/.cache/aerotui-xfoil-late-ready-controls.l86Ao5/`.
+
+#### XFOIL READY delivered after shutdown handoff
+
+The launch-disabled fixture held a partial READY and supplied no
+terminal receipt, helper exit, or stream EOF before handoff. It fired
+the shutdown coordinator's single 5000 ms timer callback, not the
+separate READY timer, then observed one STOP, one handoff, and a typed
+ownership failure caused by `XfoilShutdownDeadlineError`.
+
+The remaining READY bytes arrived after shutdown returned. The
+detached READY wait rejected, with no owner-record write, pending file,
+or START. `job.json`, the staged input, and the original command input
+were byte-for-byte unchanged until fixture teardown. The syscall trace
+linked only the minimum record. Omitting receipt detachment in a
+scratch copy made the READY wait fulfill and the regression fail.
+
+**384 affected tests (1436 assertions)** and TypeScript no-emit passed.
+No production code changed and no native helper ran. This fixture
+qualifies the deadline callback path, not elapsed-time or live handoff.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-post-handoff-ready-final.2TkA4p/`,
+`$HOME/.cache/aerotui-xfoil-post-handoff-ready-red.v9BjJB/`, and
+`$HOME/.cache/aerotui-xfoil-post-handoff-ready-types.zS3W1C/`.
+
+#### XFOIL owner-record sync completing after shutdown handoff
+
+After a valid READY, the prepared recorder linked `owner.json` and
+the fixture held its final workspace sync. The unmodified five-second
+shutdown timer expired with the sync still held and no terminal
+proof. The wrapper requested STOP once, handed off once, and returned
+a typed ownership failure caused by `XfoilShutdownDeadlineError`.
+The fixture then released the real `fsync` and observed the recorder
+return successfully. The focused syscall trace measured **5.012 s**
+from owner-record link to final directory `fsync`.
+
+Late durability did not attempt or issue START. Both records and both
+copies of the generated input stayed byte-for-byte unchanged, even
+after an explicit retirement attempt whose request was acknowledged
+but whose independent proof was refused. In separate scratch copies,
+bypassing the wrapper START guard caused one START attempt, and
+skipping the retirement proof caused the retirement attempt to resolve
+instead of reject; each change failed the regression.
+
+**385 affected tests (1448 assertions)** and TypeScript no-emit passed.
+No production code changed and no native helper ran. This exercises a
+real timer and sync with an injected helper; it is not live retirement
+qualification.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-owner-sync-handoff-green.31Fp1V/`,
+`$HOME/.cache/aerotui-xfoil-owner-sync-handoff-red.nIgvRY/`, and
+`$HOME/.cache/aerotui-xfoil-owner-sync-handoff-types.Lmrrl7/`.
+
+#### Proved XFOIL retirement retry after shutdown
+
+The prepared-adapter fixture now retries after the first explicit
+retirement proof is refused. The second request is acknowledged while
+its independent proof is held. Both records and both input copies
+remain byte-for-byte unchanged, and retirement has not settled. After
+the fixture releases the proof, retirement removes the workspace and
+the original command input. The shutdown latch still rejects a fresh
+request before transport entry. STOP and handoff each occurred once;
+there was no START attempt.
+
+The focused trace shows the workspace and original input being
+removed. Keeping the first rejection cached or reopening shutdown
+admission on retirement each failed the regression in a scratch tree.
+The focused regression passed **21 assertions**, and TypeScript
+no-emit passed. The traced broader run had **384 passes and one
+failure** at the previously recorded job-record checkpoint
+(`record I/O held before START`). One untraced rerun with unchanged
+fixture deadlines passed **385 tests (1457 assertions)**. The first
+run remains a failure, and the timeout cause is not established.
+No native helper ran; the retirement proof was injected.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-retirement-retry-green.1pfYgy/`,
+`$HOME/.cache/aerotui-xfoil-retirement-retry-red.jJkgIX/`,
+`$HOME/.cache/aerotui-xfoil-retirement-retry-types.RPQ7OF/`, and
+`$HOME/.cache/aerotui-xfoil-retirement-retry-controls.lBpBGP/`.
+
+#### Reproduced job-record timeout during minimum-file sync
+
+One bounded 385-test run used fresh `HOME` and `TMPDIR`. Only the
+scratch copy of the `complete` job-record fixture had phase markers;
+the product code and 1200 ms checkpoint were unchanged.
+
+The minimum-record write completed, then the worker entered
+`fsync(.job.json.pending)`. The checkpoint fired **1203.675 ms**
+after it was armed, while that syscall was still in progress. The
+syscall succeeded after **1.344474 s**, **162.426 ms** after the
+deadline fired. The held owner-directory sync, checkpoint observation,
+and START were not reached. This identifies the blocking operation for
+this occurrence, not why the syscall was slow or what caused the
+earlier untraced failures. The earlier successful traced run was
+instead dominated by its parent-directory sync.
+
+The cohort ended **380 passed, 5 failed**. The other four failures
+were deadlines in two cancellation and two preparation fixtures; this
+trace does not establish a shared cause. Only Bun ran, no network
+calls were traced, and no repeat run or deadline change was made.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-record-phase-cohort.T9o3NS/`
+(`checkpoints.txt`, `trace.log`, `test.log`, and `variant-files.txt`).
+
+#### Correlation of the other four XFOIL fixture deadlines
+
+The same preserved `trace.log` locates **two more deadlines on
+paths where measured `fsync` time alone exceeded the fixture budget**.
+The other two expired during staging or cleanup, but their longest
+gaps are between traced calls, not in a measured filesystem syscall.
+
+| Fixture and expired wait | What the trace shows | Trace lines |
+|---|---|---|
+| Receipt close: `minimum parent sync held` (1200 ms) | In `xfoil-run-yBJBYE`, the minimum pending file and workspace `fsync`s took 1127.146 ms and 166.445 ms: 1293.591 ms in series before the parent-sync hold was reachable. Another 763.855 ms elapsed between the pending-name unlink return and workspace sync entry. The parent `fsync` itself took 0.012 ms after teardown released the hold. | 6525–6535, 6562 |
+| Retirement retry: `owner directory sync held after READY` (1200 ms) | In `xfoil-run-RefGyo`, the pending owner file's `fsync` took 1512.204 ms. It succeeded before the owner hard link and the directory-sync hold. The wait expired before that hold, not in the held directory sync. | 6749–6759, 6780 |
+| No drain: `owned workspace staged` (1000 ms) | The worker notified the runtime after reading the seed input. The first source open for the workspace copy came 1017.842 ms later, with no slow traced syscall in between. The staged-output `write` itself took 0.028 ms. The earlier 730.857 ms seed open-to-close interval was before the staging wait was armed. | 2458–2469, 2494 |
+| Failed helper: `retire workspace fixture` (1000 ms) | On the same worker, 1071.909 ms elapsed from `unlinkat(...)=EISDIR` returning to recursive `openat` entering. From that open through successful workspace removal was 1.595 ms. The observed gap is in the cleanup path but is not assigned to a traced syscall. | 2643–2648, 2665 |
+
+Only the `complete` job-record case marked the exact timer firing.
+For the other cases, the failed wait labels and fixture code locate
+the checkpoints; the trace does not give exact timer timestamps.
+It omitted reads, mkdir, directory enumeration, and scheduler events,
+so the two gaps do not distinguish untraced filesystem activity from
+runtime, worker, or tracer delay. The source of the slow syncs is
+also still unknown. No cohort was rerun, no deadlines changed, and
+the original **380 passed, 5 failed** result stands.
+
+#### Isolated failed-helper retirement scheduling trace
+
+Ran only `owned XFOIL workspace requires completion proof: solver exit 7
+with failed helper` with fresh `HOME` and `TMPDIR`, unchanged 1000 ms
+step and 4000 ms test deadlines, and no source changes. **1 passed, 79
+filtered out, 0 failed (5 assertions)**. The prior 1071.909 ms cleanup
+gap did not recur.
+
+On the same Bun pool worker, the recursive `openat` entry was **34 µs**
+after the `EISDIR` result was logged (150 µs from the first unlink entry).
+The two `getdents64` calls took **17 µs** and **8 µs**. Directory open
+through successful removal took **337 µs**. Per-thread `perf` switch
+events were recorded on the same realtime clock as `strace`; the
+longest observed worker off-CPU interval overlapping the unlink-to-
+removal window was **114.185 µs** (98.800 µs within the window).
+These are isolated-run timings under tracing, not evidence of what
+caused the earlier gap. No host tracing permissions were changed,
+no native helper ran, and the broader cohort was not rerun.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-failed-helper-sched.SqDW1I/`
+(`checkpoints.txt`, `trace.log` lines 3330–3339, `switches.log`
+lines 21997 and 22008, and `test.log`).
+
+#### Isolated no-drain staging and scheduling trace
+
+Ran only `owned XFOIL workspace requires completion proof: no drain`
+with fresh `HOME` and `TMPDIR`, unchanged 1000 ms step and 4000 ms
+test deadlines, and no source changes. **1 passed, 79 filtered out,
+0 failed (5 assertions)**. The prior 1017.842 ms pre-copy gap did
+not recur.
+
+| Checkpoint | Elapsed |
+|---|---:|
+| Seed read (4330 bytes), then EOF read | 13 µs, 5 µs |
+| Seed-read worker notification return to copy source open entry | 1091 µs |
+| Workspace `mkdir` syscall | 38 µs |
+| Workspace-create notification return to copy source open entry | 191 µs |
+| Successful `FICLONE` ioctl | 261 µs |
+| Copy source open entry through copy completion notification | 496 µs |
+| Staged-output write (37 bytes) | 79 µs |
+
+On the same realtime clock, the longest observed off-CPU overlap with
+the seed-notification-to-copy-open interval was 43.552 µs for Bun's
+main thread, 707.480 µs for the mkdir worker, and 703.698 µs for the
+copy worker. These are overlapping per-thread intervals, not additive
+delays; none of the longest intervals was marked preempted. The
+isolated trace shows the copy method and worker handoffs for this run,
+but cannot attribute the missing time in the original cohort.
+Only Bun ran, and the cohort was not rerun.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-no-drain-sched.IUCTUG/`
+(`checkpoints.txt`, `trace.log` lines 3945–3980, `switches.log`,
+and `test.log`).
+
+#### Affected cohort with staging and retirement scheduling
+
+One bounded 15-file run used fresh `HOME` and `TMPDIR` and unchanged
+deadlines. Only the scratch cancellation fixture had phase markers,
+limited to the no-drain and failed-helper cases. Syscall and per-thread
+switch events shared the realtime clock. **385 passed, 0 failed
+(1457 assertions) in 8.15 s**; neither target deadline fired.
+
+| Checkpoint | Observed |
+|---|---:|
+| No drain: staging wait markers | 1.980 ms |
+| No drain: seed notification return to copy source open | 679 µs |
+| No drain: `mkdir` / `FICLONE` | 29 µs / 343 µs |
+| Failed helper: retirement wait markers | 1.163 ms |
+| Failed helper: logged `EISDIR` result to recursive open | 16 µs |
+| Failed helper: recursive open through directory removal | 372 µs |
+
+The longest off-CPU overlaps in the no-drain pre-copy window were
+635.942 µs for the seed worker, 374.359 µs for the mkdir worker,
+556.968 µs for the copy worker, and 161.645 µs for the main thread.
+The retirement worker's longest overlap in its unlink-to-removal
+window was 67.187 µs. These per-thread intervals overlap and are
+not additive; none of those intervals carried a preemption flag.
+The observations describe the successful run, not the cause of the
+earlier 1.018 s and 1.072 s gaps. The prior 380/5 run remains a
+failure. No production code changed and no native helper ran.
+
+Evidence: `$HOME/.cache/aerotui-xfoil-staging-retirement-cohort.YKm3z2/`
+(`checkpoints.txt`, `trace.log` lines 9941–9999 and 13393–13422,
+`switches.log`, `test.log`, and `variant-files.txt`).
+
 Modify wrapper,router,service and convenience exports only after those controls
 fail. Migrate `executeProcess` cleanup to explicit completion-token handling.
 Retain old numeric command/parser/retry policies and previously corrected

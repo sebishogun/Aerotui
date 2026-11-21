@@ -1,6 +1,6 @@
 # AeroTUI Full Release Roadmap
 
-- **Updated:** 2026-09-11
+- **Updated:** 2026-11-16
 - **Baseline:** `185af141b452d71ddc4f8ba0cf5813befe376954`, package version `0.7.2`
 - **Overall status:** Development; not ready for a stable student release
 - **Purpose:** Coordinate all remaining release work, including work previously done in worktrees. This is a roadmap, not evidence that a milestone has passed or authorization to publish.
@@ -28,6 +28,36 @@ acceptance requirements:
 | [Publication checklist](../security/oss-publication-checklist.md) | Separate public-release and runner-safety gate |
 
 ### Implementation progress after the baseline
+
+Work resumed on November 15 in the preserved `.worktrees/full-release` checkout.
+Its starting tree matches main `730924ac`; the previous handoff and all three
+agent histories are recovered. Fresh dependency scanning found 40 advisories;
+targeted dependency changes now pass `bun audit`, with canonical MCP schema
+adaptation for patched Zod 4. A reproduced compact CFD Results keyboard-scrolling
+defect is corrected with regression coverage. The current batch passes focused
+MCP/CFD/security and terminal tests, typecheck, lint, Linux compilation and compiled
+CLI/MCP/PTY smokes. The full local sharded suite passes **4,178 tests, 105 optional
+skips and zero failures** across all 316 files. No scientific or
+native non-host gate is promoted. See the November 15 execution entry for selected
+readiness metrics, evidence, and remaining public-release blockers.
+
+November16 adds scoped published0.7.2-to-development-build Linux x64 replacement
+and actual raw-installer rollback. The published binary creates a six-file Vault
+fixture; the new candidate and restored published binary reopen/list/export it
+with identical data and all six files unchanged. Both executables report0.7.2;
+default-path, SQLite/config and other saved-work migrations, native non-host and
+full R7/R10 acceptance remain open. Independent cap architecture review recommends
+developing fitted cap/collar patches next, but supplies no approved fourth grid.
+Security inventory is838 pending/18 fixed/16 reviewed-clean out of872 paths.
+Exact scope and evidence are in the November16 execution entries.
+
+Further November16 checks accept the scoped default-path CLI→MCP Vault copy
+and destination-preservation behavior, actual published schema2 catalogue
+backfill with controlled student records, repeat/old-reader compatibility,
+and unchanged resolved TOML configuration. They do not complete all structural
+migrations, TUI/config dispatch, other versions/platforms, recovery or soak.
+The next proposed cap step is a finite boundary-cut diagnostic; no transition
+graph or fourth candidate is approved.
 
 PR [#437](https://github.com/sebishogun/Aerotui/pull/437) merged the development
 work into `main` at `c02c6c1f`. The owner requested wrap-up before the full CI run

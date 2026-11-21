@@ -198,10 +198,21 @@ export interface VSPServiceStatus {
 	version?: string;
 	executablePath?: string;
 	pythonApiAvailable: boolean;
+	/** Outcome of inspecting the selected Python, independent of the desktop GUI. */
+	pythonApiCheck?: {
+		state: "detected" | "missing" | "broken" | "not-checked";
+		reason: string;
+	};
 	pythonPath?: string;
 	pythonSource?: "mise" | "pyenv" | "system";
 	vspaeroAvailable: boolean;
 	error?: string;
+}
+
+export function vspPythonApiLabel(status: VSPServiceStatus | null): string {
+	if (status?.pythonApiCheck?.state === "broken") return "Import failed";
+	if (status?.pythonApiCheck?.state === "not-checked") return "Not checked";
+	return status?.pythonApiAvailable ? "Available" : "Not found";
 }
 
 /** Undefined aerodynamic ratios stay unavailable in text and plots. */

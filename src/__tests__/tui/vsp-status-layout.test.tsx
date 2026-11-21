@@ -57,6 +57,27 @@ test("unknown status invites a check without declaring OpenVSP missing", async (
 	expect(frame).not.toMatch(/not installed|not found|install automatically/i);
 });
 
+for (const [state, text] of [["broken", "Import failed"], ["not-checked", "Not checked"]] as const) {
+	for (const [gui, script] of [[true, false], [false, true], [false, false]] as const) {
+		test(`setup preserves ${state} Python status with GUI=${gui}, vspscript=${script}`, async () => {
+			setActiveTab("vsp");
+			focusAndEngagePanel("main");
+			const actions: string[] = [];
+			const observed = { ...status(gui, false), pythonApiCheck: { state, reason: "Inspect the selected Python setup." } };
+			setup = await testRender(() => <StatusView status={observed} loading={false} scriptAvailable={script} onLaunchVSP={() => { actions.push("gui"); }} onRefresh={() => { actions.push("refresh"); }} onGoToInstall={() => { actions.push("install"); }} onGoToCreate={() => { actions.push("create"); }} />, { width: 80, height: 24 });
+			await setup.flush();
+			const frame = setup.captureCharFrame();
+			expect(frame).toContain(`Python API: ${text}`);
+			expect(frame).toContain("Inspect the selected Python setup.");
+			expect(frame.includes("Launch GUI")).toBe(gui);
+			expect(frame.includes("Create geometry")).toBe(script);
+			expect(frame).not.toMatch(/Python API: Not found|open installer/i);
+			for (const key of ["o", "c", "i", "r"]) press(key);
+			expect(actions).toEqual([...(gui ? ["gui"] : []), ...(script ? ["create"] : []), "refresh"]);
+		});
+	}
+}
+
 function press(sequence: string): void {
 	const key = parseKeypress(sequence, { useKittyKeyboard: true });
 	if (!key) throw new Error("Cannot parse test key");

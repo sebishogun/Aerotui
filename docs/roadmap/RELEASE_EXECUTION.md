@@ -6509,3 +6509,3650 @@ diagnostic and preserves its rejected verdict; no further candidate, physical
 flow solve, production default change or desktop TUI is started. #432 and the
 full release goal remain incomplete. Resume from the measured interface
 reconstruction defect, not another solver-default or wake-law sweep.
+
+## 2026-11-15 — Recover the full-release program and refresh release blockers
+
+The owner requested continued full production/public-release readiness, including
+recovery of the previously selected metrics and OpenTUI-guided interface bug
+research. The existing R0–R12 scope remains unchanged; publication itself remains
+a separate authorization.
+
+### Prior agents and handoff
+
+| Agent environment | Project-scoped evidence |
+|---|---|
+| Claude Code | Earlier Git commits, including `3284a95b` and `0436d613`, carry Claude co-author trailers; the local AeroTUI project memory retains feature/review and terminal-workflow notes. The earlier transcripts are not present in that project directory. |
+| OpenCode | Local API lists parent session `ses_03b751e7effepnIxB7vuqEtZpV`, titled “Codebase bug sweep”, spanning August 2–September 3; stored model is OpenAI `gpt-5.6-sol`. Its project-scoped child records include DeepSeek V4 Flash exploration/review and CFD/release work. |
+| Codex | Local project metadata identifies thread `01a0741d-cc69-79c1-a4e4-a2209725df9f`, September 6–11, model `gpt-6-astra`, and a second project thread. The final handoff records merged PR #444, passing CI, clean workspaces and stopped development—not release completion. |
+
+The primary checkout starts at `730924ac`; the preserved release checkout starts
+at `53da5bbc` on `fix/cfd-outer-join-432`. Both were clean and `git diff --stat main
+fix/cfd-outer-join-432` was empty: the different checkpoint commits contain the same
+tree, not missing production changes. Existing rejected mesh evidence remains in
+`.worktrees/release-evidence/`. Resume #432 from the outer-interface reconstruction
+defect recorded above.
+
+### Previously selected readiness metrics
+
+| Gate | Existing acceptance criterion / source |
+|---|---|
+| Product | All eight tabs plus Learn/help and Structures complete their R7 workflows; TUI/CLI/MCP retain equivalent inputs, engine identity, convergence, ownership, save/reopen/export and cancellation behavior. |
+| Terminal | 80×24, 100×30, 120×40 and 160×50; keyboard/mouse/focus, repeated resize, overlays, long paths/Unicode, themes, Kitty/Sixel/text and CPU fallback. Interaction tests and inspected release-binary captures are separate requirements (R6). |
+| Performance | Existing targets: startup <500 ms, NeuralFoil single <10 ms, 1,000-point batch <2 s, XFOIL single <100 ms, OpenVSP load <1 s, search <50 ms. R7 requires fresh measurements on named hardware; historical timings are not current acceptance. |
+| Low-speed CFD | Matched SA maximum measured y+ ≤1; complete residual/force histories, independently reviewed reference accuracy/uncertainty, grid/geometry sensitivity, repeats, perturbations, negative cases and exact runtime identity. Current OpenFOAM v3 default uses 100-sample windows, p/U/SA limits 1e-5 and CL/CD/CM spans 1e-3/1e-4/1e-3; studies may predeclare stricter windows. Sources: `src/integrations/cfd/openfoam/presets.ts`, wall-resolution contract, R3. |
+| Mesh investigation | The retained #432 interface reconstruction screen is ≤0.2, in addition to all native mesh/geometry/gradation gates. A passing generic mesh check alone does not accept the mesh or CFD tuple. |
+| CFD scope | Both peer backends and every declared low-speed, transition, compressible and unsteady fidelity need their own supported route/evidence (R3/R4); diagnostic completion never substitutes for qualification. |
+| Native / packages | Matching native Linux x64/arm64, macOS x64/arm64 and Windows x64 TUI/CLI/MCP/asset/installer tests, reproducible immutable archives, channel lifecycle, SBOM/provenance and required signing (R8/R10). |
+| Reliability | Full isolated source suite with no failures/unhandled errors, explicit optional skips, live integration, actual prior-version data/config upgrades, failure recovery, bounded resources and candidate soak (R7). |
+| Security / public CI | Complete inventory with no unexplained pending reviews, dependency/secret/license scans and independent boundary review; untrusted public PRs cannot execute on persistent self-hosted runners (R9/publication checklist). |
+| Students | At least five previously untrained participants across advertised platforms; proposed target ≥4/5 complete basic and qualified CFD setup/run/export independently, all five correctly reject deliberately unconverged output. Protocol/sample confirmation and real observed trials remain required (R11/#426). |
+
+These are gate conditions, not a percentage estimate. The 500 ms startup target
+is not accepted from one PTY observation.
+
+### Fresh evidence and implemented batch
+
+Host: Linux x64, kernel `7.2.15-2-omarchy`, glibc 2.44, Bun 1.3.14.
+Implementation plan: `docs/plans/2026-11-15-release-readiness-resumption.md`.
+
+- Current remote native integration run **43703037877** passes on November 15.
+  Qualification run **43710347856** fails before solving because both immutable
+  qualification images and Gmsh hashes remain `UNREVIEWED`. This is missing reviewed
+  environment configuration, not a fresh numerical solver result.
+- Initial `timeout 180s bun audit`: **40 advisories (2 critical, 14 high,
+  21 moderate, 3 low)**. These are scanner findings, not 40 demonstrated runtime
+  exploits. Targeted upgrades select MCP SDK 1.32.2, Solid 1.9.19, Zod 4.6.7 and
+  patched transitive packages. Remove obsolete brace/minimatch overrides rather
+  than forcing their old API onto patched Glob 14's dependency graph.
+  `bun audit` now reports **No vulnerabilities found**. OpenTUI 0.5.9, native input
+  patches, Bun and the SheetJS tarball/integrity remain unchanged.
+- Canonical parameter derivation now uses Zod 4's type/definition/description
+  representation. Wrapper input types, enums, required/default metadata and
+  once-only default-thunk evaluation retain their existing tests. Lazy tool
+  argument records now supply an explicit string key schema. **824 tests pass**
+  across 55 MCP/CFD/security files after the migration.
+- Initial local lint reports **68 errors** from retained ignored evidence.
+  A real Biome fixture fails before adding `.worktrees/**` to its ignore list;
+  afterward it passes while a negative control still rejects invalid shipped
+  `src/` code. The 23-test security document/contract file passes; candidate lint
+  checks **695 files**, including when applied from the primary checkout.
+  No retained evidence is edited or deleted.
+- Initial terminal suite: **1,019 tests / 65 files, zero failures, 132.79 s**.
+  Further interaction research finds that the compact CFD Results action list is
+  mouse-scrollable but not keyboard-scrollable after engagement. The new regression
+  fails with the actual clipped 80×24 frame; the fix routes existing scroll keys
+  to the engaged Results scrollbox and retains Main/mesh and overlay ownership.
+  **58 affected terminal/catalog tests pass** after the fix. No solver launches.
+- Typecheck and lint pass. Frozen dependency installation and Linux x64 compilation
+  pass. The executable is `/tmp/opencode/aerotui-readiness-20261115`.
+  Compiled acceptance passes **five CLI tests**, **two real MCP server cases**, and
+  the isolated PTY first-run/CFD/Help/Ctrl-C/terminal-restoration smoke. PTY first
+  chooser output occurs at **497.20 ms** in this one run; that is not a startup
+  distribution or cross-platform performance result.
+- Generated catalog checks pass: **1,811 runtime assets** and current support
+  manifest. Full eight-shard verification is still in progress at this checkpoint.
+
+### Gates still open
+
+There are still **zero qualified CFD tuples**, **842 pending security reviews**
+among 872 inventory paths, and **zero recorded student trials**. Keep every
+remaining R0–R12 requirement, including the retained #432 repair, managed install
+routes, native non-host acceptance, actual upgrades, provenance/signing and soak.
+Desktop-control tools are unavailable in this session; focused real-window
+capture/resize inspection of the Results fix remains pending. Character-frame
+regressions and a compiled PTY smoke do not replace that acceptance.
+
+### Full-suite and installation follow-up
+
+Shards 1, 3, 4, 5 and 6 pass with **670 / 348 / 488 / 579 / 420** tests and
+**2 / 5 / 64 / 22 / 4** optional skips respectively. Shard 2 initially reports
+585 passes, two optional skips and two failures: its nested native-prerequisite
+fixtures expect skipped testcase labels in console output. The local Bun reporter
+omits those labels even without `--only-failures`; a real JUnit control preserves
+the exact named skip and verdict. The fixture now reads structured skip evidence.
+All **11** prerequisite scenarios pass, retaining the nine required missing/
+incompatible-tool failures and no-unexpected-solver-execution sentinel.
+Corrected shard 2 and the remaining shards still need completion.
+
+The actual candidate also passes native Linux install/repeat/checksum rejection/
+repair/catalogue/uninstall checks with student data preserved in a private prefix.
+Both installation inputs are the same 0.7.2 binary; this does **not** accept a
+prior-version upgrade or distinct-binary rollback. Eight reproducibility-verifier
+unit tests pass. Primary `main` remains clean; changes are local to the preserved
+release worktree.
+
+Completed raw logs, the failed controls, source diff, binary identity and checksum
+index are retained in
+`.worktrees/release-evidence/readiness-20261115-50zdb46l/`; later shard results are
+being added after completion. A read-only review could not start because its
+configured `opencode-go/deepseek-v4-flash` model is unavailable; no independent
+review approval is recorded. GitHub's runner API currently lists one online
+Linux X64 runner and no other registered matching native targets.
+
+### Complete local source gate
+
+All eight isolated shards now finish: **4,178 pass, 105 optional skips, zero
+failures and no unhandled test errors**, 4,283 tests across all 316 files with
+256,888 assertions. Their reported durations total **370.96 seconds**; this is
+test time, not application performance. Each invocation has a 240-second process
+deadline, the default per-test deadlines remain, and the existing 30-second
+multi-action journey deadlines remain unchanged. Shard 2 runs once more after
+its fixture correction; its failed baseline remains retained, not discarded.
+No test is deleted, disabled or filtered out of the shard union.
+
+| Shard | Pass | Optional skip | Fail |
+|---|---:|---:|---:|
+| 1 | 670 | 2 | 0 |
+| 2, corrected prerequisite reporter | 587 | 2 | 0 |
+| 3 | 348 | 5 | 0 |
+| 4 | 488 | 64 | 0 |
+| 5 | 579 | 22 | 0 |
+| 6 | 420 | 4 | 0 |
+| 7 | 509 | 1 | 0 |
+| 8 | 577 | 5 | 0 |
+
+Each uses `timeout 240s bun test --isolate --only-failures --shard N/8` with a
+separate coverage directory. `suite-summary.json` and every complete shard log
+are retained in the evidence directory above. Bounded typecheck, lint, generated
+asset/support drift and dependency audit also pass. The native installer controls
+pass 18 tests; archive controls pass 21; macOS command-contract controls run 23
+tests with one optional skip. Those macOS controls are not native Mac acceptance.
+The reproducibility verifier passes eight tests and focused-window metadata
+controls pass two. All four smoke-process cleanup controls leave their owned
+descendants absent, including expected startup/cancellation failures.
+
+This accepts the local dependency/lint/schema/keyboard batch at the recorded
+working-tree diff, not R3–R12. No remote push, merge, visibility change, release,
+package publication, optional solver installation or user configuration change
+occurs. The full-release goal remains open.
+
+### #432 resumed: measured face errors and rejected structured transition
+
+The read-only polygon/face audit reproduces the retained native Gauss gradient
+to **2.242e-10** relative difference across 257,527 cells. It identifies 2,437
+cells with affine error at least 0.2, including 2,064 not directly touching the
+preserved block. This rules out repairing only the immediate join.
+
+The owner approved one bounded structured-transition prototype, documented in
+`docs/plans/2026-11-15-cfd-structured-transition-design.md`, committed separately
+as **26368822**. Prior code repairs remain uncommitted; nothing is pushed/merged.
+Its 64-ring geometry and enclosure pass, with all body/wake/wall geometry retained
+and all 37,813 conservatively selected near-wake centres enclosed. Ten primitive
+controls pass after their retained failing baselines.
+
+The subsequent independent affine/gradation screen **rejects** the 402,436-cell
+structured subset before far-exterior remeshing or native conversion. Junction
+and tail-end maxima decrease to **0.026332 / 0.034578**; the preserved block has
+zero cells at or above 0.2. However, extended-wake/cap maxima are **0.369671**
+and volume ratio **12.837158**, above unchanged limits 0.2 / 10. There are 29
+focused failures in three cap-adjacent edge columns, where straight continuation
+turns roughly 42° per segment and expands a corner sector. The complete subset
+still has 128 affine failures. Exact artificial outer values and absence of the
+far exterior prevent treating this as complete mesh/native acceptance.
+
+The face audit and structured prototype are retained at
+`.worktrees/release-evidence/cfd-mesh432-face-audit-20261115-mlydmprd/` and
+`cfd-mesh432-structured-transition-20261115-_hk8bc85/`, including all failed controls,
+saved geometry, input hashes, per-stage resource logs and closed-owned-unit checks.
+See the surface assessment for the complete metrics and residual locations.
+No production mesher/default/support change or flow solve occurs.
+
+Current native discovery finds Foundation **14**, not the retained study's
+Foundation **13**. This is recorded with executable hashes, not silently treated
+as the same runtime. A passing replacement mesh must receive matching native
+quality/static controls and actual bounded flow tests; both solver backends'
+full scientific qualification remains required. Flow solving is deferred only
+for this rejected geometry, not removed from the release scope.
+
+### Foundation 14 static control and selected redesign direction
+
+An unchanged copy of the retained native manufactured-field diagnostic compiles
+against installed Foundation 14 into a private executable. On a private,
+byte-identical copy of the 257,527-cell rejected mesh, every internal cell centre,
+volume, Gauss gradient and least-squares gradient matches the saved Foundation 13
+array with **zero numerical difference**. A deliberately changed gradient is
+rejected at 0.004472 relative difference against the fixed 1e-5 limit. Both
+service groups exit; retained source/case files remain unchanged.
+
+Evidence, exact source/runtime identities, comparison limits, build-helper
+diagnostics and private outputs are retained at
+`.worktrees/release-evidence/cfd-native14-static-control-20261115-_9pnjy_u/`.
+This is one static compatibility control, not Foundation 14 flow acceptance,
+the complete process-mmap identity contract or any qualified configuration.
+
+The owner then selected design work on **multi-block + elliptic construction**
+over another local arc-length adjustment. The concrete proposal is
+`docs/plans/2026-11-15-cfd-multiblock-elliptic-design.md`; its four inner sections
+are measured as 3,074 / 200 / 100 / 200 edges. It preserves the original block
+and first collar ring, frees shared seam interiors and replaces the concentrated
+corner directions with a smooth enclosing boundary and coupled elliptic solve.
+The owner approved the concrete prototype; its design is committed locally as
+**e513e535**. The implementation plan is
+`docs/plans/2026-11-15-cfd-multiblock-elliptic-plan.md`.
+
+The new frozen experiment directory is
+`.worktrees/release-evidence/cfd-mesh432-elliptic-20261115-nfdy5auy/`.
+Source hashes, four-section indices, circle radius, line-relaxation policy,
+continuation/iteration limits and acceptance gates are recorded before kernel
+implementation. Eight synthetic kernel controls currently fail as expected
+because the kernel does not yet exist; the red baseline and exact CLI/raw-array
+protocol are retained. No elliptic candidate, native acceptance or flow result
+is claimed from this planning checkpoint.
+
+### Four-block elliptic execution and independent review
+
+The kernel and preparation are now implemented outside the production graph.
+Fifteen kernel controls and five preparation controls pass. Independent
+`performance-review` session `ses_e1ea2f5ebffeoLJm76jIx1SRfp` reviews the actual
+code and rechecks the fixes to three medium findings; no cyclic-correction or
+mixed-stencil algebra defect is found. Its two later diagnostic edge cases also
+have red/green tests. This is a scoped diagnostic review, not full release approval.
+
+The fixed full-size synthetic ABBA control produces byte-identical coordinate
+outputs. Baseline/fixed two-sample medians for 100 iterations are
+1.266616 / 1.041030 seconds. The one real retained-grid invocation then rejects
+after **167 iterations**, at **29.931640625%** of boundary continuation. The
+minimum permitted backtracking factor still produces a negative Jacobian in
+one outermost lower-cap quad. All fixed/source/prepared coordinates remain
+unchanged where required; owned execution terminates and its service is inactive.
+
+The detailed surface assessment and
+`cfd-mesh432-elliptic-20261115-nfdy5auy/rejection-assessment.json` retain the
+residual, failing polygon and actual inspected plot. Boundary diagnostics
+identify a nonconvex intermediate homotopy and rule out radial projection about
+(0.5,0), or simply deferring relaxation, as valid shortcuts. No acceptance limit, physical
+mesh/default/support tuple or solver setting is changed.
+
+The approved experiment is complete **as a rejection**, not a mesh repair.
+Positive initialization/boundary-path design remains before a subsequent
+candidate. Full exterior/native mesh acceptance and actual bounded flow
+qualification remain open; no physical solve follows this failed geometry.
+
+### Read-only boundary feasibility after the elliptic rejection
+
+`cfd-mesh432-boundary-investigation-20261115-ztono3tr` retains new geometry
+analysis, not another candidate. The fixed first ring admits no visibility
+centre: three edge constraints give an exact rational positive-weight
+contradiction. However, the existing outer seed has a visibility centre near
+(1.75656,0), and the prescribed circle target has the same positive angular
+ordering about it. The old 92 reversed increments were measured about (0.5,0);
+they do not prohibit using this different centre for outer-boundary motion.
+
+The proposed two-stage path expands outward onto the same circle and then
+redistributes nodes monotonically to the same exact target. Stage 1 inherits
+the existing seed's complete focused-box enclosure by nesting. Stage 2 has
+a conservative disk radius 1.396338879 versus the focused box's radius bound
+1.123610253. Independent review in session `ses_e1ea2f5ebffeoLJm76jIx1SRfp`
+recomputes the input identities, exact obstruction and bounds; it finds no
+boundary-level mathematical defect requiring a topology redesign.
+
+The investigation note specifies compatible angle lifts, stage scheduling,
+incremental prediction, metric invalidation, shared budgets and required
+negative controls for owner consideration. No new candidate or replacement
+experiment is approved or executed. Original input/evidence hashes remain
+unchanged; full interior, mesh, native, physical-flow and R0–R12 acceptance
+remain open.
+
+Ordinary native cases2/3/15/16 pass once: actual root127/127/126/127, original
+errno2/13/22/2, reported4/4/4/0bytes. Frozen decoder accepts each prescribed
+boundary; all have consuming wait/ECHILD/adopted0/three EOFs and unchanged pins.
+Parent cross-checks11source/frozen pins,112evidence files and18artifact copies.
+The unit is retired (80ms/46.6MiB/no swap). First contained STOP+ENOENT
+old-source collision red is active; native behavior remains unrepaired.
+
+First actual contained STOP+ENOENT red is retained once: helper0 after actual
+root127, native/outer ECHILD, adopted0 and three EOFs. Release completes1ms
+after STOP. Raw ready+settled(stop,127) without started is rejected by the
+unchanged decoder at the exact root-status rule; owner1 is expected and kept.
+Capture3.804ms; unit retired,11source/frozen pins/18artifacts unchanged. Parent
+cross-checks raw bytes and replays stored receipts without a native repeat.
+Independent evidence review and remaining held/malformed/drain/late controls
+are next; no native behavioral repair has begun.
+
+Independent review clears only the genuine finite case4 old-behavior red.
+External-directory access was denied, then an85-file workspace evidence copy
+enabled source/raw-record/runner inspection without a native repeat. Remaining
+ten old-source cases are active in held, malformed/drain and late-cleanup
+batches. Native main and all test inputs remain unchanged; repair is still
+gated on the remaining results and evidence review.
+
+All16 old-source cases now have retained outcomes:6preservation controls and
+10defect reds, without repetition. Remaining held cases preserve STOP/timeout
+and actual127/126; oversized-first exposes false started, split preserves4/1/
+EOF and actual127, drain control exposes the final transport/drained:false
+invalid tuple despite helper70. Late cleanup retains only cleanup-failed, then
+actual retirement. All new cases have actual consuming waits/ECHILD/adopted0/
+three EOFs/no errors/backstop. Parent raw audit matches11pins/18artifacts; all
+three units retire. Full evidence and the minimal repair/control draft are
+awaiting independent review before any native code edit.
+
+### Owner-approved two-stage replacement result
+
+The owner approves the proposed replacement, recorded in design commit954ab387
+and `docs/plans/2026-11-15-cfd-two-stage-boundary-plan.md`. The user also requests
+switching away from unavailable DeepSeek; the working `performance-review`
+session `ses_e1ea2f5ebffeoLJm76jIx1SRfp` reviews this implementation and subsequent
+fixes. No global agent/plugin configuration is rewritten. The broader dependency
+review attempted through `general` still has no result from its unavailable
+configured model; the scoped mesh review does not close that security gate.
+
+New evidence `cfd-mesh432-two-stage-20261115-i0yjppde` preserves the original
+positive seed and exact target. **17 boundary/shared-budget tests, 15 retained
+kernel tests and six preparation tests pass**, with red baselines and reviewed
+junction-failure/off-centre coverage. Nine independent boundary-only samples
+pass after replacing accumulated angle sums with direct measured-angle lifting.
+The failed comparison and original source/binary remain retained.
+
+The one actual run rejects: **381 iterations, 24 accepted steps**, stopping in
+stage1at **0.687652587890625**. It takes **3.734seconds /28MiB**; stage2 is never
+entered. An outermost lower-cap quad at radial cell63/source edge3242 would fold
+at the minimum permitted damping. Independent residual **2.5047572203e-4** fails
+the unchanged <1e-9 criterion; fixed/source/prepared inputs stay unchanged.
+The inspected actual polygon/grid plot and `grid-assessment.json` retain the
+failure. The owned service is inactive.
+
+This replacement experiment is complete **as a rejection**, not a mesh repair.
+No fourth candidate or parameter retry is authorized by that execution; native
+conversion and physical flow do not follow the rejected interior. The next
+scientific design must address cap/interior deformation rather than treating a
+valid outer boundary as sufficient. Full R0–R12 acceptance remains open.
+
+## 2026-11-16 — cap diagnosis and completed security controls
+
+### Read-only cap/interior assessment (#432)
+
+Saved arrays from the seed and two rejected elliptic runs show the inherited
+cap fan concentrates distortion at the outermost layer. The largest cap-adjacent
+edge-length jump is **59.656** in the seed and **77.136** at the stopped two-stage
+boundary, versus **2.058** at the unchanged final target. Ring63 has already
+redistributed to **2.007**. The stage1 boundary retains its **24.9325° / 28.2427°**
+cap gaps; stage2 redistribution never starts. These are edge/angle diagnostics,
+not replacements for the volume-ratio or affine-error gates.
+
+The four boundary-section labels still share one periodic **3,574×64**
+tensor-product lattice; they do not create independently fitted corner patches.
+The [architecture assessment](../plans/2026-11-16-cfd-cap-interior-assessment.md)
+compares fresh cap/collar patches with injectivity-constrained interior mapping.
+It does not prove either will work or approve a fourth candidate. No new mesh,
+native conversion or physical-flow experiment is run.
+Evidence: `cfd-mesh432-cap-architecture-20261115-gocydkri/cap-spacing.json`.
+
+### Dependency review and two secret-scan triages (R9)
+
+The working reviewer now completes the previously missing independent
+dependency/MCP migration review, session `ses_e1e5c9dd8ffeq05zKWrNT2ZlNO`.
+No newly introduced blocking production defect is confirmed in the six-file
+diff against `954ab387`. Parent probes reproduce the pre-existing nullable/catch
+metadata issue (absent from all current production schemas) and Glob 14's
+unsupported Babel explicit-`root` configuration (not used by the owned
+`resolvePath`-only transform). Fresh dependency audit has zero advisories; Biome
+remains the only blocked lifecycle script. Native behavior and validation
+CPU/allocation deltas are not accepted by that review.
+
+Pinned, redacted Gitleaks covers **1,074 all-ref commits / ~177.19 MB**, and a
+separate **3,138-file / 39,425,168-byte** candidate snapshot. Both exit **1**
+with two candidates each. Exact-source triage disproves all four occurrences:
+the static Help keybinding label or its ledger quotation, not credentials.
+There are **zero untriaged candidates**, with no suppression/allowlist added.
+The candidate manifest is point-in-time before subsequent ledger edits.
+
+Four completely inspected Help/keyboard source/test paths move to
+`reviewed-clean`: `HelpOverlay.tsx`, `useGuardedKeyboard.ts`,
+`help-overlay.test.ts` and `help-overlay-layout.test.tsx` under their existing
+source/test directories. The existing private-home headless controls pass
+**26 tests / 174 assertions / zero failures**. The exact two JUnit file identities,
+four source hashes, infrastructure failures and three inactive service states
+are retained. No passing Help test or CFD experiment is repeated.
+
+| Evidence under `.worktrees/release-evidence/` | Scope |
+|---|---|
+| `dependency-review-20261115-cvk319o7/` | Independent review, parent reachability probes, audit/trust logs and reviewed diff/hash identities |
+| `secret-history-20261116-16fbkwh0/` | All-ref redacted scan, fingerprints and individual disproof |
+| `secret-candidate-20261116-01zybkhq/` | Candidate snapshot/hash manifest, redacted scan and individual disproof |
+| `help-security-audit-20261116-d3hplpih/` | Four-file review, headless controls, JUnit and cleanup receipts |
+
+The [audit ledger](../security/audit-2026-09.md) retains exact scope and limits.
+Inventory is now **872 paths / 838 pending / 18 fixed / 16 reviewed-clean**.
+`appStore.ts` and broader TUI paths remain pending. Public self-hosted runner
+safety, license/source audit, installations/upgrades/soak, five native targets,
+real terminal acceptance, numerical qualification and student trials remain
+open. No merge, push or publication is performed.
+
+Integration verification: **59 documentation/inventory tests pass, zero fail,
+2,274 assertions** in the private-home bounded service. All **36 evidence
+checksums** across the six new evidence directories pass; 12 saved cap arrays
+and ten reviewed source/test file identities remain unchanged. All 3,138 snapshot
+files match their captured hashes; only the three declared ledger/inventory
+paths differ afterward. `git diff --check` passes. Exact receipt and cleanup
+details: `security-ledger-integration-20261116-zpagh7xb/`.
+
+## 2026-11-16 — published-build replacement and Vault reopening
+
+### Actual published input and native lifecycle (R2/R7/R10)
+
+The official `v0.7.2` Linux x64 asset is available: release371082720,
+asset515812261, **148,717,412 bytes**, API SHA-256
+`3466aafc58be707ab87e64913507aebdde0e3c37d8817cad7fa9861d603c8abd`.
+The bounded GitHub CLI download matches that size and digest before execution.
+Its version/help probes pass under a private HOME, empty inherited environment,
+two CPUs /2 GiB /no swap and process deadlines. The locally associated tag points
+to `2b9c335b728f77ddeda1ea1b782e30f959b8c2bc`; the API digest establishes the
+selected asset bytes, not an independently reproduced source-to-binary build.
+
+The unchanged native-installer smoke now runs against those published bytes and
+the current development executable
+`d82083c37c5dade44184c9858c6f8c4d684fcc529411ec08f5abcdaf8aef7dfb`.
+Real install/replacement, idempotency, rollback, catalogue search, checksum
+rejection, repair and uninstall pass with the student-data sentinel preserved.
+This is a **distinct-byte published-build replacement**, not a fabricated version
+increment: both programs report0.7.2. Runtime is2.725seconds, peak526.6MiB in that
+one bounded host run; neither number is a general performance guarantee.
+
+### Published-format Vault data through real activation and rollback
+
+The published binary's actual MCP handler creates a three-point synthetic polar
+fixture, Unicode notes and tags in a private explicitly selected Vault path with
+spaces/apostrophe/Greek characters. Synthetic points exercise serialization only;
+the old handler's stored source label is not evidence of a real solver run.
+
+The six generated Vault files, **33,532 bytes**, are copied and hashed before
+the new executable opens them. The real installer then activates the development
+candidate. Its actual MCP list/get/CSV export returns the same ID, metadata,
+points and exact export content. Real installer rollback restores the published
+binary hash; its MCP handlers reopen/list/export the same saved data. Uninstall
+removes the managed binaries but preserves every Vault file. All **six files
+remain byte-identical** throughout; export SHA-256 is
+`edab479da3e56c2536ba1a197caf5a6e89cab5045e5b4a75b62c0dd95ed5d47d`.
+
+The first protocol driver assumed lazy `execute_tool`, which the published
+binary does not expose by default. Its failed response/driver are retained; no
+save handler ran. The corrected driver discovers `tools/list` before dispatch:
+both actual default catalogues here expose eager tools. No application source
+change or handler bypass is used. All six activation/reopen/rollback/uninstall
+steps then exit zero; each owned service is inactive.
+
+Evidence: `.worktrees/release-evidence/published-upgrade-20261116-qwsvoh2g/`.
+It retains the frozen protocol, asset metadata/download, hashes, startup and
+lifecycle logs, original data backup, exact MCP transcripts, exports and cleanup.
+No published binary is rebuilt or patched.
+
+This accepts the **scoped explicit-Vault published-format reopening and raw
+installer rollback** on the current Linux x64 host, not R7/R10 in full. Default
+legacy-path migration, SQLite/config/chat/notes/saved-CFD migrations, clean
+distro/archive/package routes, interruption/power-loss recovery, full TUI,
+semantic-version increase, non-host native targets, signing and soak remain.
+No actual student trial or scientific qualification is inferred.
+
+### Cap architecture review: design direction, not a new experiment
+
+Independent `performance-review` session `ses_e1e3f2223ffeu5njPcpbUER5vq` supports
+developing fresh fitted cap/collar patches as the next **design specification**.
+It does not prove all annular maps impossible or isolate the operator alone:
+the seed, boundary path, predictor and fixed connectivity all participate.
+Positive-corner backtracking supplies rejection, not objective descent or
+convergence. A constrained optimizer also lacks an exact-target feasible start.
+
+The [assessment](../plans/2026-11-16-cfd-cap-interior-assessment.md) now records the
+required actual connectivity/count ledger, seam ownership, positive initialization,
+global embedding and convergence/resource contracts before another approval.
+Review: `cfd-cap-design-review-20261116-n0uy0wd5/review.md`. No fourth candidate,
+parameter retry, replacement operator or flow run is approved or executed.
+
+Batch verification: the updated documentation/inventory selection passes
+**59 tests /2,274 assertions /zero failures**. **90 evidence checksums** pass
+across the published-upgrade and cap-review directories, including the actual
+downloaded binary, retained driver failure, six-file backup and MCP transcripts.
+All12 owned services are inactive; installer inputs and both executable hashes
+remain unchanged; `git diff --check` passes. Security inventory stays838 pending.
+
+## 2026-11-16 — default-path, SQLite and config compatibility
+
+The published and development executables above are reused without modification.
+This extends the scoped0.7.2 published-build acceptance, not the semantic-version
+or full R7/native matrix.
+
+### Default Vault copy and destination preservation
+
+In a new private HOME with **no AEROTUI_HOME/AEROTUI_VAULT/XDG overrides**, the
+published CLI reads the legacy cwd Vault. The new CLI copies its six files to
+`HOME/.aerotui/workspace`, lists the same record, and leaves the legacy files
+unchanged. The new default MCP reader then retrieves and exports identical
+metadata, points, notes, tags and CSV. All source/destination file hashes match.
+
+Separate controls initialize an existing default workspace and an explicit
+destination. Listing from the legacy cwd preserves each existing destination;
+neither silently acquires the cwd data. Seven actual CLI/MCP processes exit
+zero. This accepts the tested default-path CLI→MCP copy/read behavior, not a
+TUI migration, arbitrary workspace merge or all saved-work recovery policy.
+
+### Published SQLite and resolved configuration
+
+Actual published `get_config` and `list_airfoils` handlers run with only a
+private HOME/cwd/temp and an allowlisted environment. The published program
+creates its real **schema2 SQLite database with31 airfoils**,212,992 bytes.
+An original SQLite backup is retained.
+
+After that process exits, controlled SQL fixtures add a custom airfoil and
+edited catalogue entry, tags and coordinate BLOBs. These model student records;
+they are not claimed as records created through the old UI. The published
+reader sees33 rows. The current executable backfills **1,679 rows** while
+preserving every fixture field, tag and coordinate-byte hash. After deliberate
+deletion of another catalogue row, a second new process retains **1,678 rows**
+without resurrecting it. The published reader then reopens the new state at
+1,678 rows with the same fixtures. SQLite `quick_check` is`ok` at every stage;
+original, fixture and final database backups are retained.
+
+Both executables resolve exactly the same legacy-compatible TOML from
+`HOME/.config/aerotui/config.toml`: analysis defaults, theme/palette, keybindings,
+figure defaults and provider/model fields. The file remains byte-identical;
+no credentials or provider request are used. These are resolved config values,
+not visual/theme or actual key-dispatch acceptance. Schema version remains2:
+this is catalogue-backfill/read compatibility, not a general structural
+migration or arbitrary downgrade guarantee.
+
+Evidence: `.worktrees/release-evidence/published-storage-20261116-agqt87h_/`.
+All work stays in private storage under process/output/file/resource bounds.
+The full default-path TUI journey, session/chat/notes/saved-CFD migrations,
+other semantic versions/platforms, interrupted writes and soak remain open.
+No production source change, user config/database change or publication occurs.
+
+### Cap count ledger and next proposed diagnostic
+
+The reviewer checks actual source-index conventions and identifies a six-window
+partition: **3074/199/2/98/2/199 edges**, with seam anchors
+3542/3042/3241/3243/3341/3343. Equal radial counts still give the original tensor
+connectivity; this is not yet a transition topology. Original cells plus the
+first collar consume177,274 cells, leaving **422,726** for replacement and
+exterior. Counts give no parity obstruction, but provide no positive map.
+
+The [partition assessment](../plans/2026-11-16-cfd-cap-patch-partition.md) proposes
+a bounded, read-only diagnostic: signed turns, six existing-endpoint segments
+against7,148 boundary edges,15 mutual pairs and resulting polygon feasibility.
+It creates no mesh vertices/cells and runs no mesher, smoothing or flow. The
+proposed diagnostic has **not been approved or executed**. A two-edge window
+is bookkeeping, not a selected geometric support width; no wider search or
+fourth candidate follows automatically.
+Review evidence: `cfd-cap-partition-20261116-a7b4rbim/`.
+
+Batch verification: **59 documentation/inventory tests /2,274 assertions /zero
+failures**, **106 evidence checksums**,13 inactive owned services and unchanged
+published/candidate executable hashes. Nine relevant production source files
+remain unchanged; `git diff --check` passes. Security inventory remains838 pending.
+
+## 2026-11-16 — exact analysis identity and transition readout repairs
+
+Security-plan Task13 review identifies two wrong-result cache defects:
+rounding merges distinct alpha/Re/Mach conditions, and model/fallback policy
+changes reuse earlier results. The actual service Mach sweep reproduces
+coefficients0.1001 relabelled as Mach0.1002. Four assertion failures precede
+the exact-key correction; four more precede the policy correction.
+
+Keys now preserve exact numeric requests and dispatch-relevant model/fallback
+settings with actual defaults. Explicit and automatic analytical requests
+still reuse results when only ignored settings differ. The latter control
+first reproduces4calls rather than2. Scoped review and follow-up find no new
+correctness blocker; added controls cover both explicit and auto→XFOIL
+model×fallback intersections. Python model execution is not tested by these
+stubs; allocation/latency deltas are unmeasured.
+
+The CLI/BL-panel transition readout also reports9 instead of the full-surface
+peak15 in a synthetic first-crossing case. A test-first correction preserves
+the first crossing and scans the remaining surface. Model correlations,
+integration and thresholds are unchanged.
+
+The working independent reviewer reads all three routing/cache/service files;
+the parent reads complete validation/stall/transition sources and tests.
+Exactly five finite analysis test paths move to reviewed-clean. Production
+paths remain pending their other boundaries. Current security inventory:
+**872 paths /833 pending /18 fixed /21 reviewed-clean**.
+
+Two additional retained, solver-free resource controls remain red:
+1,001 explicit angles dispatch1,001 calls instead of rejecting before dispatch;
+abort after the first of three points still dispatches all three. The MCP
+Re-list product also lacks a total cap. SEC-2026-010 remains open. Running
+XFOIL has no adapter signal/owned-tree cancellation acceptance; a router-only
+signal addition would not close it. Geometry identity, returned-result
+ownership, permanent bridge degradation, forced-transition forwarding and
+finite arithmetic candidates also remain open.
+
+Evidence and reproduction commands:
+
+```bash
+timeout 120s bun test --isolate --timeout 10000 src/__tests__/analysis/cache.test.ts src/__tests__/analysis/engine-selection.test.ts src/__tests__/analysis/transition.test.ts src/__tests__/analysis/validation.test.ts src/__tests__/analysis/stall-detection.test.ts src/__tests__/analysis/polar-characteristics.test.ts src/__tests__/core/polar.test.ts src/__tests__/core/sweep.test.ts
+timeout 180s bun run typecheck
+timeout 120s bun run lint
+```
+
+Evidence root:
+`.worktrees/release-evidence/analysis-security-20261116-3jalq9lp/`.
+Final bounded verification passes **186 analysis/core tests /478 assertions**
+and **59 documentation/inventory tests /2,274 assertions**, zero failures;
+typecheck, lint (695 files) and `git diff --check` also pass.
+Initial invalid coverage flag and test-stub type error remain retained beside
+corrected results. No native solver, mesh diagnostic or flow runs.
+The existing compiled candidate/full-suite baseline predates these repairs;
+it is not acceptance of the new source. No commit, push, merge or publication.
+The six-cut mesh diagnostic still requires owner approval, and all remaining
+R0–R12 gates retain their original scope.
+
+## 2026-11-16 — bounded polar/batch admission and native lifecycle reproduction
+
+Shared polar and alpha/Re-batch admission now rejects work above the existing
+1,000-point ceiling before coordinate fitting or dispatch, rather than
+truncating uniform requests or accepting unbounded explicit lists/products.
+All accepted angles and Reynolds values are finite; Reynolds values positive.
+Finite legacy nonpositive-step→single and descending positive-step→empty
+behavior remains. Explicit duplicates count as work. CFD's64-point MCP
+preflight and scientific qualification are unchanged.
+
+Independent review finds two await-boundary bypasses after the initial guard:
+an appended Re row produces **1,500 dispatches instead of1,000**, and caller
+range mutation can turn admitted empty polars into later nonempty ones.
+Bounded red regressions precede owned row/angle snapshots and private resolved
+dispatch. The MCP refactor's moved between-row abort gate also fails first
+(2calls instead of1), then is restored. No running-native or intra-polar
+cancellation claim follows. Direct wrapper ASEQ/CSEQ admission remains open.
+
+The real installed `script` transport is exercised once with finite fake
+processes, not an installed solver. At700-ms timeout the caller has returned
+and the job cwd is removed, while both solver fixture and worker remain alive
+in a separate session/group. Owned fixture cleanup stops both. The independent
+review concludes that the current shared group-kill runner alone cannot own
+that PTY session. No wrapper/runner replacement or native supervisor is added.
+The proposed [ownership design](../plans/2026-11-16-xfoil-pty-lifecycle-design.md)
+awaits owner approval; its packaging/platform implications are not accepted.
+
+MCP's ordinary batch now retains O(A×R) point data before metrics, bounded to
+1,000 points and polar containers, rather than former O(A) point retention.
+Allocation/GC impact is unmeasured. Angle snapshots are constant per request,
+not repeated for each Reynolds row.
+
+### Full-source recheck limits
+
+The selected eight-shard union is **4,215 pass /105 optional skips /1 fail**
+across316 files. It is **not an accepted clean full suite**. Shard4's Python
+socket self-test exceeds Linux's108-byte AF_UNIX path limit under the long
+evidence TMPDIR. Its owning file passes under short `/tmp/opencode`; the
+failed shard remains retained rather than rewritten as green. No third shard4
+retry is performed in this batch.
+
+Initial shards1–4 inherited mise launchers into private homes; Python was
+bootstrapped into private XDG data and tests hit startup deadlines. Initial
+shard4's2-GiB test process hit its cgroup memory ceiling. Failed logs and
+available JUnit remain. A single retry per affected shard uses fixed tool
+paths and a4-GiB bounded test-process ceiling: shards1–3 pass; shard4 retains
+the socket-path failure. Shards5–8 first run with short TMPDIR pass.
+No source/test deadline, application memory contract or scientific threshold
+is relaxed. A test-process ceiling is not application memory acceptance.
+
+Evidence:
+`.worktrees/release-evidence/analysis-cancellation-20261116-xvcvuj4d/`.
+Final affected selection passes **270 tests /2,590 assertions** and the
+documentation/inventory selection **59 tests /2,274 assertions**, zero failures.
+Typecheck,695-file lint,1,811-asset consistency, support-manifest and whitespace
+checks pass. The existing live XFOIL suite passes10 source cases; CFD runtime
+and owned-mesh opt-ins remain skipped. Those physical-band checks are separate
+from the single failed lifecycle probe and do not establish cancellation.
+Prior54-checksum analysis evidence remains unchanged. Security inventory stays
+**833 pending**; SEC-2026-010's remaining paths and SEC-2026-011 stay open.
+The compiled candidate predates both analysis batches. New complete source,
+binary, platform, native-cancellation and R0–R12 acceptance remains required.
+No mesh diagnostic, new candidate mesh, CFD flow, commit or publication.
+
+## 2026-11-16 — direct XFOIL admission and development-binary refresh
+
+Direct alpha/CL sweeps used by the TUI now share the 1,000 nominal-point work
+ceiling. Validation precedes command construction/temp input creation;
+explicit lists are fully validated/copied, and uniform ranges snapshotted
+before awaits. Existing signed commands, outward anchors and distinct
+alpha-ceil/CL-floor accounting remain. Twenty-seven controls fail before
+correction; **49 command/admission tests pass** afterward.
+
+Review finds one initial-patch regression: a tiny admitted sweep expands
+timeout recovery from one point to901 identical six-decimal zero angles.
+That control fails before the native work bound is separated from the
+baseline tiny-step reporting/recovery count. Final review disposes of the
+scoped findings. Tiny-grid fidelity/rounding remains open, not equivalent
+sampling acceptance; no precision change or silent deduplication is added.
+Nominal-point limits exclude anchor revisits, retries and native iterations.
+
+The bounded private-home analysis/core/MCP selection passes **502 tests /
+3,244 assertions /0 failures**. Typecheck and695-file lint pass. No new native
+lifecycle fixture, rejected mesh experiment or CFD flow is run.
+SEC-2026-010 remains open for intra-polar/native cancellation; SEC-2026-011
+still awaits its separate approved ownership design. Security inventory stays
+**872 paths /833 pending /18 fixed /21 reviewed-clean**.
+
+### Refreshed Linux x64 development bytes
+
+| Item | Evidence |
+|---|---|
+| Executable | `/tmp/opencode/aerotui-analysis-20261116-ccs7qjme` |
+| SHA-256 | `9aa48cc3c8d15d23eb531f643614ff8b1c4fb9ffe115eb397619e9b21f3b6457` |
+| Size | 129,460,352 bytes |
+| Build inputs | All2,487 recorded input hashes match current files; binary matches inventory |
+| Build | Existing Solid/native transform,2.713s/1GiB peak/0swap; verified native cache |
+| Existing compiled controls | 40 tests /158 assertions /0 failures, including5 CLI and2 eager/lazy production-MCP controls |
+| Actual compiled admission | Eager/lazy oversized explicit and product rejection, ordinary2-point analytical data, and CL CLI rejection before the native marker;3 tests pass |
+| PTY journey | Chooser→Airfoils→CFD→Help→quit, exit0, terminal mode restored |
+
+The chooser first appears at462.92ms in one observation. This is not a
+startup benchmark, four-size/resize/real-window acceptance, complete all-tab
+journey, reproducibility claim, native-process cancellation or numerical
+qualification. The old4178-test baseline executable is preserved unchanged.
+Neither binary is installed, activated or published in this batch.
+
+### Long-path socket reachability
+
+The retained source-gate failure also has an optional production path:
+in a private long TMPDIR the Python helper derives a157-byte pathname and
+fails `prepare_server_socket(default_socket_path())` with `AF_UNIX path too
+long`. The TypeScript optional socket client derives the identical default
+and fails connection with process management disabled. No ML server starts.
+The initial probe's invalid shutdown-export import and corrected run are
+retained separately.
+
+The normal `getNeuralFoil()` factory uses the subprocess bridge, not this
+socket client. SEC-2026-012 records the optional-path availability defect;
+there is no claim that ordinary analysis is disabled. Socket policy/fixture
+repair is unfinished. The earlier full-source union remains **4,215 pass /
+105 skip /1 fail**, not a clean gate. It is not rerun with a shorter path
+and relabelled repaired.
+
+Evidence:
+`.worktrees/release-evidence/xfoil-admission-20261116-ccs7qjme/`.
+All R0–R12 gates, five native targets, scientific qualification, unapproved
+six-cut diagnostic/supervisor, security remainder, soak and student trials
+retain their scope. No commit, push, merge or publication.
+
+## 2026-11-16 — socket repair and clean complete source gate
+
+The optional socket bridge now preserves fitting default paths and uses the
+approved private short-directory fallback for overlong POSIX defaults.
+TypeScript/Python namespace hashes agree for Unicode, trailing separators
+and directory aliases. Exactly0700/current-UID/real-directory checks reject
+unsafe objects without chmod/unlink. Explicit paths are validated before
+stale-file handling and never relocated. Lazy path selection isolates ordinary
+subprocess imports/startup and valid explicit paths from a blocked unused
+fallback.
+
+Red evidence precedes correction:10 initial failures,11 after expanded Python
+controls, then review's3 special-mode mismatches and1 default-error traceback.
+All reviewed findings are corrected. The actual default client/server exchange
+uses fake ML modules, not learned-model analysis. The22-test owning file also
+passes with an external long Unicode TMPDIR. Python fixtures no longer assume
+an unbounded temp path fits AF_UNIX. Two embedded helper descriptors are
+regenerated through the official asset generator; stale-asset failures remain
+retained beside corrected results.
+
+### Fresh source/build evidence
+
+| Gate | Result |
+|---|---|
+| Complete source union | **4,274 pass /105 optional skips /0 fail**,4,379 tests /257,161 assertions |
+| Exact scope | All316 test files, each in the eight-shard union; no retries or unhandled errors |
+| Source identity | Six changed executable/test/generated files stay hash-identical throughout the suite/build |
+| Reported test durations | Sum402.19s; not wall-clock startup/application performance |
+| Socket/bridge controls | 40pass /120assertions |
+| Long-external-TMPDIR owning file | 22pass /77assertions |
+| New Linux executable | `/tmp/opencode/aerotui-socket-20261116-brt`,129,460,352bytes |
+| SHA-256 | `65e802c85057a0ef360dcd84d0e8c9013a4b9c3e7b2e48ecb6326c138574eda2` |
+| Build inputs | All2,487 current input hashes match; binary matches inventory |
+| Compiled controls | 40pass /158assertions, including5 CLI and2 production eager/lazy MCP controls |
+| Compiled PTY | Chooser/Airfoils/unsupported-CFD controls/Help/Ctrl-C, exit0; terminal mode restored |
+
+Every shard uses a240-second process timeout, existing test deadlines and a
+4-GiB/no-swap service, at most two shards concurrently. Global test TMPDIR is
+short; dedicated long-path regressions plus the entire owning-file
+long-TMPDIR run exercise the repaired production and fixture boundaries.
+The earlier4,215/105/1 failed union is retained unchanged, not relabelled.
+
+The new chooser appears at526.58ms in one observation, above the500-ms target.
+This is not a startup benchmark or performance-gate acceptance. Startup/import
+CPU/allocation/GC changes remain unmeasured. Functional PTY success is not
+four-size/resize/real-window, all-tab, soak or classroom acceptance.
+
+SEC-2026-012 is fixed locally for the tested boundary; SEC-2026-010 native/
+intra-polar cancellation and SEC-2026-011 lifecycle remain unfinished.
+Scientific qualification, other native platforms/signing, the security
+remainder and student trials are not promoted by this clean source gate.
+Inventory remains872paths/833pending/18fixed/21reviewed-clean; no whole-file
+security disposition changes.
+
+Evidence: `.worktrees/release-evidence/socket-path-20261116-brt_avyf/`.
+Approved socket design alone is committed as26f0d0ba; production changes remain
+uncommitted. Earlier development binaries/evidence are preserved. Nothing is
+installed, activated or published.
+
+### Execution direction
+
+The owner requests autonomous engineering decisions without routine approval
+questions. Continue bounded repair/design work under the full R0–R12 scope,
+including the selected complete PTY ownership repair and boundary-only
+diagnostic, without stopping for routine choices. Keep independent review,
+resource bounds, scientific gates, user-work preservation and separate
+publication authorization. Actual external platform/student evidence must
+still be obtained rather than simulated as acceptance.
+
+## 2026-11-16 — sealed socket evidence and isolated Greptile environment
+
+The socket/source-refresh receipt now verifies **85 checksums**,13final
+snapshots/11baseline copies, all2,487build inputs,exact316test-file union and
+12inactive owned services. The sealed files and previous failed controls remain
+in `socket-path-20261116-brt_avyf/`; this does not clear any remaining release
+or scientific gate.
+
+The separately requested Greptile environment is active and matches its saved
+configuration. Build `a4706ea1-49d0-47be-bfbc-b8dab066efd9` is READY; all12setup
+checks pass, including compiled TUI/CLI/MCP and terminal restoration. Instructions
+were saved after success and read back;no rebuild is needed. The environment
+uses only the five explicitly approved launcher variable names,private seeded
+SQLite/Vault data,local integration fixtures,limited build downloads and offline
+reviews. It has no configured build variables or secrets. No open PRs or
+environment blockers were reported,so simulations were skipped.
+
+The first setup build failed on **Ctrl-C while the first-run chooser is open**:
+the global overlay guard returns before Ctrl-C handling and the chooser ignores
+control-modified input. Navigating1/Enter into the analytical workspace before
+Ctrl-C passes the environment smoke; this is not a product repair. Retain the
+chooser shortcut issue for R5–R7. A transient status-marker probe also failed;
+the stable `[analysis]` marker passes. No failed observation is relabelled.
+
+Greptile evidence:`.worktrees/release-evidence/greptile-trex-20261116/`;
+local setup plan:`docs/plans/2026-11-16-greptile-trex-setup-plan.md`.
+No commit,push,PR,publication or remote repository write. Greptile built the
+remote checkout,not the uncommitted local production repairs.
+
+## 2026-11-16 — frozen six-cut boundary diagnostic
+
+The selected boundary-only diagnostic completed **once**,after46passing
+predicate/input/CLI controls and independent source review. Evidence:
+`.worktrees/release-evidence/cfd-cap-cuts-20261116-tv_1oxn6/`;contract:
+[`2026-11-16-cfd-cap-cut-diagnostic-plan.md`](../plans/2026-11-16-cfd-cap-cut-diagnostic-plan.md).
+Failed controls remain retained,including the modify/restore memmap defect,
+guarded malformed-NPY header allocation,uncertainty receipts and bounded plan
+read. Assessed coordinates now come from hash-verified private snapshots.
+
+All **42,888** cut/boundary comparisons and **15** mutual pairs pass,with owned
+endpoint contacts only,annular departure and exact-midpoint containment.
+The simple/disjoint/nested parent loops and disjoint interior cuts certify six
+simple patch boundaries. The body patch has3074edges per arc/6150vertices and
+an **empty visibility kernel**;the other five kernels have positive area.
+Source interface column IDs do not weld ring1 and target endpoints.
+The empty kernel excludes a common body-patch visibility centre,not pure-quad
+meshes or smooth mappings. Strict kernels do not prove positive quads or quality.
+
+The retained service exits0 in37.607s,CPU37.509s,peak`36.8M`,swap0B,under the
+unchanged60s/2GiB/two-CPU/no-swap envelope. Stages:parent validation0.219677s,
+cuts/turns0.012953s,conditional patch construction/turns/kernels37.259596s.
+Kernel time was not measured separately. Parent broad phase evaluates38,320,428
+matrix positions;7,148parent/1,746cut bounding survivors. These are individual
+resource observations,not speedup or worst-case guarantees. The two fixed
+synthetic observations retain identical1,043,991-byte semantic output.
+
+The parent receipt audits8post-run input hashes,5frozen diagnostic/control/plan
+hashes,the output's matching `planSha256`,46-control log,exit/resources and all
+3owned services inactive. The1,619,840-byte report records `meshAccepted:false`.
+Interpretation review finds no new certificate defect;no retained run is repeated.
+Fresh documentation checks pass59tests/2,274assertions;`git diff --check` passes.
+Receipt/source/document snapshots are sealed in the diagnostic evidence directory.
+
+Next mesh work remains actual fitted all-quad connectivity,exceptional valences,
+shared seam counts and a positive exact-target initializer accommodating the
+non-star-shaped body. Fixed177,274cells leave422,726for replacement/exterior
+under600,000;affine error<0.2 and adjacent-volume ratio<10 remain unchanged.
+No fourth candidate,mesher,conversion,flow or search follows from this receipt.
+Native cancellation ownership,other platforms/signing,security remainder,
+soak and five student trials remain open. No commit,push,PR or publication.
+
+## 2026-11-16 — reviewed native supervisor contract
+
+The selected Linux owned-subreaper design now has a frozen
+[`implementation contract`](../plans/2026-11-16-xfoil-supervisor-plan.md).
+Independent read-only review identifies6initial,4follow-up and1shutdown-I/O
+blocker;each is corrected in the contract before scoped design clearance.
+The receipt retains the original draft,review history and14production/build
+source identities in `xfoil-supervisor-design-20261116-bt84jeo7/`.
+No native helper,solver or baseline lifecycle probe runs in this design batch.
+
+The contract names private per-job ancestry ownership,pidfd reuse protection,
+no-child cancellation,continued late-adoption reaping,8live-or-retained owner
+slots,mandatory no-fallback failures,and a5s bounded application handoff.
+It distinguishes live quarantine from lost ownership and requires pre-START
+identity persistence rather than shutdown filesystem writes. CLI/TUI controllers
+are currently CFD-only;their XFOIL paths and the CLI abort error policy are part
+of the implementation,not already repaired. All5platform gates remain.
+Fresh documentation checks pass59tests/2,274assertions;runtime acceptance
+still requires the named native/protocol/endpoint/packaging/performance controls.
+
+Separate fitted-mesh notes enumerate a local3-to1quad graph and exact normalized
+embedding:8vertices/11edges/4quads,Euler1,disk charge4,minimum corner crosses
+3/10,1/2,3/10,7/10. This is synthetic local construction only,not a retained
+cap initializer or global transition graph. No fourth candidate/flow is run.
+
+## 2026-11-16 — supervisor ABI prerequisite
+
+The frozen supervisor contract's first implementation adds a pure bounded ABI1
+receipt decoder and actual Bun1.3.14extra-pipe controls. It is not wired into
+the XFOIL wrapper and supplies no native termination/reaping guarantee.
+The corrected initial red is0pass/58fail before implementation;two callback
+reentrancy reds and a real fixture-reader cleanup red are retained and fixed.
+Affected checks pass **121tests/2,424assertions**,including60codec,2fixture and
+59documentation checks;typecheck/lint698files/diff check pass.
+
+The fixed10,000-transcript observations are2.856529µs coalesced and4.472849µs
+byte-fragmented wall time per transcript;CPU4.6741/5.3136µs,process peak
+88,055,808/90,189,824bytes. Allocation volume is unmeasured;these are not native
+job timings,speedup/noise-floor or worst-case guarantees.
+The second process high-water value includes the first mode's execution.
+Scoped review follow-up closes both demonstrated codec/fixture findings,
+not the native process-ownership repair.
+The component receipt checks3source/test hashes,14unchanged production/build
+references,9inactive owned services and147prior checksums. Final separate
+reports total121tests/2,424assertions;the initial receipt assertion-split mismatch
+is retained separately.
+
+All3new source/test paths remain pending in the875-path security inventory:
+836pending/18fixed/21reviewed-clean. The previous full source gate/binary evidence
+is historical for its frozen inputs,not a fresh gate including these files.
+Contract tasks2–6 and SEC010/011 remain open. Receipt/review checkpoint:
+[`2026-11-16-xfoil-supervisor-execution.md`](../plans/2026-11-16-xfoil-supervisor-execution.md).
+No installed solver,new mesh/flow,new executable,commit,push,PR or publication.
+
+## 2026-11-16 — partial native supervisor bootstrap
+
+The frozen supervisor contract advances to a static-musl C bootstrap fixture
+and explicit pinned-Zig preparation. Initial14missing-feature reds are retained.
+An automatic Bun extra-pipe lifecycle failure produces12pass/2fail;helper exit
+does not reliably produce receipt EOF in those controls. The single earlier
+pipe-capability probe was not coverage of this early-exit case.
+
+A separately documented caller-owned Unix-channel correction retains ABI1 and
+the receipt+helper-exit+actual-EOF proof. Its normal bootstrap selection passes
+20controls/141assertions,including no-child STOP/EOF/timeout,root0/7/signal,
+exec failure,final bytes and procfs disappearance. The27.95s batch includes two
+C compilations;728.8M peak/zero swap is not a launch benchmark.
+
+Read-only review leaves pending channel setup cancellation,full fixture failure
+teardown,checked pre-exec error classification,live-job isolation and compiler
+cancellation controls. Descendant registry/adoption/reaping/quarantine,caller
+migration,embedding and all release/platform gates remain open.
+The security inventory expands to882paths/843pending/18fixed/21clean;all7new
+paths stay pending. Execution checkpoint:
+[`2026-11-16-xfoil-supervisor-execution.md`](../plans/2026-11-16-xfoil-supervisor-execution.md).
+No installed solver,application binary,mesh/flow,commit,push,PR or publication.
+
+## 2026-11-16 — channel cancellation and all-five transport investigation
+
+`xfoil-supervisor-channel-cancel-20261116-0as04ob1/` retains deterministic
+late-callback cancellation,prepared-pair failure and pre-bind reds/greens.
+Scoped review clears those preparation defects,not the native lifecycle.
+The broader165-test selection fails164/1 twice on automatic stdout/stderr
+lifetime under collection. Caller-owned Unix pairs now cover all5descriptors,
+including pair5failure/cancellation controls;the original GC test passes.
+
+Expanded selection: **174pass/1fail across175tests/7files**. Large835,596-byte
+input half-close/exact echo/tails passes. The new pause-until-helper-exit control
+loses8stdout bytes. A helper-free printf/Unix-stream probe reproduces paused
+loss under Bun1.3.14;Node preserves/delivers the8bytes. This transport path is
+not qualified. No EOF or byte-count gate is relaxed. Scoped review selects a
+bounded continuous-capture adapter next;its implementation/consumer lifetime and
+independent native stalled-descriptor acceptance remain open.
+Details:`2026-11-16-xfoil-supervisor-execution.md`. AllR0–R12 gates remain;
+SEC010/011,descendant ownership,caller migration and release readiness are open.
+
+## 2026-11-16 — bounded continuous capture component
+
+`sawnp98z` implements the selected private continuous reader path:one stdout
+accumulator,bounded stderr ring,combined32MiB raw cap,UTF-8/BOM/CRLF handling,
+separate counts/actual EOF/receipt/helper-exit checks and consume-once permission.
+No duplicate full raw transcript. The raw-paused failure remains sealed in
+`0as04ob1`,not a passing transport operation.
+
+**206pass/0fail/0skip,2,894assertions/8files** after retained missing-module,
+review,inventory and permission-bypass reds. Consumer permission is held through
+an explicit event-loop turn after all native/EOF proofs;bypassing it fails both
+native and pure controls. Capture references transfer once;native admission
+credit integration remains open. Inventory884/845pending/18fixed/21clean.
+
+Finite32MiB observations give materialized-stage cumulative process VmHWM
+335097856bytes(ASCII/CRLF) and334147584bytes(invalidUTF-8);these are not allocation
+volume,isolated conversion cost or an8-job application bound.
+Native stalled-fd1/2/4,full fixture teardown,pre-exec126,compiler cancellation,
+descendant ownership and production callers remain unfinished. No release gate
+or scientific/platform/student acceptance is promoted.
+
+## 2026-11-16 — first-run chooser Ctrl-C repair
+
+`chooser-ctrl-c-20261116-u_d6epm_/` retains the four-file repair and5baseline
+identities. App's general overlay return preceded its shared Ctrl-C route;
+the chooser itself rejects control chords. The new top-owner-specific route
+runs before that return and delegates to the unchanged interrupt/quit policy.
+Higher Setup ownership,active-work interruption,focused Vim-editor pass-through
+and plain-key isolation remain in force;`ExerciseChooser.tsx` is unchanged.
+
+Valid pre-fix red:**14pass/4fail**,three phases plus missing App routing.
+An earlier missing-`describe` import error is retained,not counted as the red.
+Fresh parent selection:**220pass/0fail/0skip,3,383assertions/10files**;
+typecheck and lint703files pass. The real source PTY matrix passes **12/12**:
+choices/details/setup-preview at80×24,100×30,120×40,160×50,each exit0 with complete
+termios restoration. Scoped four-file baseline review finds no concrete
+regression;tests/PTY were parent-executed,not independently rerun by the reviewer.
+
+All4security inventory dispositions remain pending;counts are unchanged.
+No refreshed compiled binary,all-tab/resize/soak,startup benchmark,other-platform
+or student acceptance follows. The Greptile checkout has not received these
+uncommitted changes. No commit,push,PR,remote repository write or publication.
+
+## 2026-11-16 — actual native pipe-full controls
+
+`xfoil-supervisor-native-stall-20261116-neqs0ult/` retains native C-driver controls
+independent of Bun's paused Socket behavior. Actual4096-byte pipe capacities and
+queued fullness precede STOP;selected data stays unread until helper reaping,
+then all3streams must independently reach actual EOF.
+
+The initial3/0C result is historical:review finds fd4startup exit70 could falsely
+pass without readiness. Its deterministic0/3red precedes the correction.
+`receipts` now obtains actual READY before filling fd4;its test-only writer alias
+closes before STOP/reap/EOF. START remains withheld. Exit70/missing terminal
+receipt proves failed delivery,not settlement success. `receipts-prefilled`
+preserves the original no-child failure control without responsiveness claims.
+
+Fresh affected gate:**211pass/0fail/0skip,2,980assertions/8files**. Two external
+C-source mutants reject missing fullness and helper-exit-without-EOF. Scoped
+follow-up review has no concrete remaining finding;executions are parent's.
+Production helper/build/capture/codec and frozen contract are unchanged.
+SEC010/011,post-fork receipt blocking,full ownership/quarantine/admission/caller
+integration,teardown/preexec126/compiler abort and all broader release gates stay
+open. No new binary,mesh/flow,commit,push,PR or publication.
+
+## 2026-11-16 — analytic fixed-boundary quad-lift investigation
+
+`cfd-fixed-boundary-quad-design-20261116-7pnimlxi/` supports the next mesh design,
+not another retained construction. The proposal preserves both frozen boundaries
+through convex boundary buffers and alternating1/2seams;central triangle
+midpoints are absorbed on free buffer edges,not by splitting fixed edges.
+Its exact-arithmetic construction does not require a common visibility centre.
+
+DeepSeek derives a universal16-corner affine positivity table. The parent exact
+polynomial check verifies all16identities without sampling shapes;a deliberately
+wrong coefficient is rejected. A separate abstract8-boundary-edge annulus checks
+actual opposite incidence,degree/Euler counts and canonical midpoint sharing:
+V60/E116/Q56. This is a synthetic combinatorial control,not retained connectivity.
+The conditional7,148-edge model gives50,036replacement cells/46,462interior
+vertices;fixed+replacement227,310would leave372,690for exterior and refinement.
+
+Architectural review finds a missing coordinate-realization gate:permitted
+`h=2^-60`can round an exact positive square offset onto its original vertex.
+The exact counterexample is reproduced,and the design now requires represented/
+exported-coordinate positivity/embedding checks with not-assessed failure,
+without tuning or welding. Exact positivity is not a quality margin.
+
+Actual robust triangulation/diagonal roster,coordinate-realization margin,
+bounded implementation and quality-phase design remain open. No retained
+geometry is evaluated,no new mesh or flow runs,and no mesh/native/scientific/
+student/release gate is promoted. Existing600,000total/fixed177,274/remaining
+422,726/affine<0.2/adjacent-volume<10and all native/wall/reference/flow gates stand.
+
+## 2026-11-16 — synthetic triangulator parent-certificate checkpoint
+
+`cfd-annulus-triangulator-synthetic-20261116-on1unrj5/` now contains the frozen
+synthetic-only kernel plan and16small geometry/admission methods. The initial
+missing-feature red is7methods/10assertion failures,0errors. The delegated
+implementation remains exclusively worker-owned until its completion notification;
+the parent has not inspected it or run those methods against the implementation.
+
+Parent-owned independent certification has concrete red/green evidence. Review
+finds two driver false-success paths:an unrelated internal edge reported as the
+bridge,and a final audit batch crossing60s. Both reproduce as2/2failures before
+correction. The repaired audit uses original-ID coordinates,positive triangles,
+exact directed-boundary cancellation,duplicate/Euler/connectivity checks,global
+embedding and independent canonical bridge selection. Its15certificate/driver
+controls pass,including valid fixtures and specific negative failure messages.
+Scoped follow-up review reports no concrete remaining parent-certificate finding;
+the review is static,not an independent test execution.
+
+A separate full-size **verifier preflight,not a triangulator execution**, supplies
+a known generated strip roster:7,148vertices/7,148triangles/14,296unique edges,
+204,375,616edge-pair matrix positions and3,499,660bounding candidates. It completes
+in28.436886s with3,659,776Boolean scratch bytes and49,750,016process VmHWM bytes.
+The service reports28.518s/28.442CPU-seconds/32.1Mpeak/0swap. Cumulative process
+VmHWM is not allocation volume or a multi-job memory claim.
+
+The next required milestone remains the **actual7,148-edge triangulator** passing
+its frozen defaults and independent certificate after small controls and review.
+No retained coordinates,offsets,quad lifting,quality optimization,new mesh or flow
+run occur here. Full scientific/native/security/platform/student and R0–R12
+acceptance remains open;no commit,push,PR,remote repository write or publication.
+
+### Synthetic kernel: small geometry green,resource gate still red
+
+The initial58,299-byte kernel arrives and passes all16small geometry/admission
+methods in0.096s. SourceSHA`930e8246a54a9ec8733f1c2af393377b3b015ebffb578323b9300ad3676a9ac2`
+is retained in`on1unrj5/kernel-initial/`.
+
+Specification review finds admission/deadline/batch/work-accounting/scratch
+defects. Four resource failures reproduce before correction:sequence conversion
+before combined admission and deadline,1,274-row orientation batches,and
+post-certificate deadline overrun returning a result. The first parent repairs
+produce37pass/0fail/0error in0.113s across the then-existing tests.
+
+The expanded resource gate subsequently reproduces four remaining defects:
+162-row active bounds,an unmetered162-occurrence alive rescan,129certificate face
+orientations without a deadline checkpoint,and6,144reported scratch bytes below
+the7,552-byte simultaneous-array lower bound. Its latest result is8pass/4fail/
+0error across12methods;the prior37-pass selection is not current acceptance.
+The parent-repaired58,967-byte source is frozen withSHA
+`ce7fa4f6297dac433a40b440902e5ddbda1b704e8f7cbb980963a19719af9410`.
+
+The kernel worker now owns only the remaining bounded accounting/cache repairs;
+parent retains all tests/driver/execution. Fresh all43methods,specification and
+code/performance reviews precede the actual7,148-edge kernel run. That full-size
+milestone remains unachieved. No retained construction or scientific gate change.
+
+### Synthetic kernel:73 current small controls,full-size execution still pending
+
+The second worker's76,092-byte kernel passes62controls,but specification review
+still finds global copy/sort/fromiter turns and incorrect scratch lifetimes.
+The parent adds10regressions;all10fail before correction. Repaired mechanisms
+use charged128-record copy/initialization/roster turns,bounded duplicate masks
+instead of global sort,strong workspace-root identity,complete temporary
+accounting and release of every rejected bridge's candidates. No global-operation
+exemption or numerical/resource threshold change is introduced.
+
+Current82,608-byte sourceSHA
+`cc44cbfb2b882da3cb8d6e6e8e1aebeb14e837bbb3a5d3235723b73cd8e3b156`
+passes**73methods/0fail/0error in0.411s**. These cover geometry/resource,
+kernel certificate negatives,independent parent audit and the full-case launch
+gate. Specification re-review is in progress;code/performance review follows.
+
+The full-size launch wrapper now pins reviewed driver/audit/predicate source,
+checks default-counter metadata and archives stale acceptance before atomic
+attempt publication. Its two reviewed false-success paths and a late publication
+failure reproduce before correction. The kernel pin is intentionally unset
+until review;the actual7,148-edge kernel still has not executed.
+
+One frozen,pre-second-worker512-vertex profile is0.126660s with98,964scalar
+predicates and maximum degree203. It identifies a scaling concern,not current
+or full-size acceptance. The existing28.436886s/7,148-vertex verifier preflight
+remains known-roster certification only. Retained mesh and all R0–R12 gates stay
+open. No solver,commit,push,PR,remote repository write or publication occurs.
+
+### Actual7,148-edge kernel attempts:construction reaches embedding;not accepted
+
+Three pinned,reviewed actual synthetic runs execute under unchanged defaults:
+
+| Source/attempt | Result | Service observations |
+|---|---|---|
+|`cc44cbfb…`/`5af39ed6…`|Scalar cap in vertex containment|9.259s/9.221CPU/23.3M/0swap|
+|`21e4af04…`/`180b2920…`|Scalar cap in diagonal relations|6.722s/6.697CPU/23.7M/0swap|
+|`2ba6419d…`/`98a707eb…`|Scalar cap in global embedding incident-fan|10.533s/10.491CPU/38.3M/0swap|
+
+All exit1/`NotAssessed`;no accepted receipt or partial triangle result. These
+are different failure stages,not comparable completed-runtime measurements.
+The third run reaches the global embedding certificate after construction,
+but neither complete kernel certification nor independent audit passes.
+Full sources,entrypoint/input generator,failed IDs/logs/resources are preserved
+under`on1unrj5/full-{initial,contains,diagonal}/`. Failure counter snapshots and
+input byte hashes were not emitted;no stronger identity/counter claim is made.
+
+Test-first bulk containment and diagonal dispatch repairs retain exact uncertain
+fallback,canonical ownership and all gates. Focused code/performance reviews
+permit each bounded follow-up. Containment controls3red→all79pass;diagonal
+controls2red→all85pass/0fail/0error in0.480s. Current pre-fan source is88,503bytes,
+SHA`2ba6419d1d12a42757d9271bc4f116726da4af271d5d802c5d2bf1e68c090608`.
+
+The latest fan controls are4pass/2fail/0error;repair of that measured scalar loop
+is delegated exclusively to the kernel worker. All91methods,focused review and
+one unchanged full-size follow-up remain required. The launch pin is unset.
+No600,000cell/fixed177,274/remaining422,726/affine<0.2/adjacent-volume<10or native/
+wall/reference/flow gate changes;mesh and fullR0–R12 acceptance remain open.
+
+### Incident repair:actual kernel completes;independent audit times out
+
+The fan worker's change preserves each original incident pair and exact
+collinear fallback. Parent translated-origin,root-ownership and dot-underflow
+controls expose untracked scalar broadcast storage;broadcasting original
+coordinate views fixes it. The intermediate94-method run is93pass/one error,
+not acceptance. Final source`b94a429f1c7ca4c839acd7d7eb11d7a891e8aec4b039f4884f841a2e22ed21c0`
+(91,085bytes)passes95methods/0fail/0error in0.561s. Focused correctness and
+performance review permit one unchanged-input/default-bound full-size run.
+
+Actual fourth attempt`37e114eb2afd4069b83e4f57a03ef9c0` **completes the kernel
+and default-counter gate**,then fails the independent audit's original60s
+deadline inside`audit_embedding`. Service71.963s/CPU71.815s/peak50.8M/0swap,exit1.
+No accepted receipt or final report exists. Exact kernel timing/counters/input
+hashes were not emitted by this failed attempt;source/input generator,failed
+marker and traceback are preserved under`on1unrj5/full-fan/`.
+
+The combined7,148-edge milestone remains unmet. The kernel is now held unchanged;
+the selected next repair bulk-classifies the same independent-audit candidate
+roster,retaining its scalar/exact uncertain-contact fallback and60sdeadline.
+Eight new independent controls first give3pass/5fail/0error,including pure
+Fraction parity,underflow/overflow,unowned/collinear contacts,nonzero dispatch
+and final-turn deadline checks. Only`audit.py`is delegated.
+
+All147historical checksum entries remain verifiable in`pre-audit-bulk/`,with
+mutable latest-marker/wrapper bytes matched to their frozen snapshots. Parent
+adds numeric-only running/failed kernel checkpoints:actual input byte hashes,
+returned validated counters and elapsed time;no triangle array or acceptance
+before independent certification. Those two new controls give10pass/2fail
+before correction,and all12wrapper controls pass afterward. Wrapper review,
+new auditor completion/review,all105methods and one unchanged full-size repeat
+remain required. No retained mesh,scientific,native,security,platform or student
+gate is completed by this progress.
+
+### Actual full-size synthetic triangulator and independent certificate pass
+
+Attempt`1d57e14f90334f7dabfa69146765be9d`is accepted **synthetic-only**:
+7,148original vertices/7,148positive triangles,canonical bridge(0,3,574).
+Kernel11.854242512s;independent complete audit13.474220218s. Service25.416s/
+CPU25.345s/peak53.5M/0swap,exit0. Both original60sdeadlines and all work/exact/
+containment bounds remain unchanged.
+
+The independent audit checks204,375,616edge-pair matrix positions and
+11,881,308bounding candidates. Kernel metadata reports421,250,523pair positions,
+14,226ear attempts,55,597scalar and63,090exact predicates,all within frozen
+limits. These counters are consistency-checked self-reports,not independently
+measured work.8,379,278incident pairs use bulk dispatch;no zero-allocation,
+hardware-SIMD or comparative-speedup claim is established.
+
+Current identities:kernel`b94a429f…`(91,085bytes),independent audit`077f6990…`,
+entrypoint`b8433522…`,triangle bytes`5daaf7c1…`. `on1unrj5/full-audit/`preserves
+complete source identities,input byte hashes,driver/final receipts and accepted
+attempt. All four input byte hashes reproduce without another kernel run.
+The earlier four failed attempts remain preserved,not comparable timing baselines.
+
+Fresh105methods pass/0fail/0error in0.604s. The historical driver late-fault
+injector is updated to stop depending on scalar call count;a private mutant
+removing only the final audit deadline gate is rejected. Independent code and
+performance reviews clear the new auditor before actual execution. The auditor
+imports no kernel and retains exact uncertain-contact fallback and original
+face/coverage/incidence/connectivity/bridge checks.
+
+Explicit NumPy workspace14,964,254bytes is not process/Python allocation volume.
+Kernel-stage process VmHWM69,570,560bytes and service53.5Mpeak have different
+accounting scopes. Auditor scratch fields are array-storage inventories,not
+allocation peaks. This one case does not establish worst-case runtime.
+
+Only the synthetic component milestone completes. Actual retained clearance/
+miter/representation/export margins,diagonal roster,quad connectivity/valences,
+positive initializer and bounded quality phase remain open before another
+retained candidate. Mesh/scientific/native/security/platform/student/R0–R12
+acceptance remains incomplete. No commit,push,PR,remote repository write or
+publication occurs.
+
+### Next fitted-cap gate:frozen read-only buffer-margin diagnostic
+
+`2026-11-16-cfd-buffer-margin-plan.md`freezes exact clearance/miter bounds and
+the existing single dyadic offset prescription. AABB lower bounds prune only
+proven irrelevant pairs;exact surviving distances determine
+`A=min(L²,D²)`. Auxiliary per-vertex rounding queries count collapse without
+materializing offset coordinates,connectivity or a mesh. There is no tuning,
+welding,triangulator,export/native conversion or solver.
+
+Independent mathematical review clears the formula/pruning/ownership design and
+requires explicit exact-oracle,rounding and resource controls. Parent expands
+the missing-feature red from17to18to21methods,all21fail/0error before
+implementation. This establishes no retained bounds or numerical result.
+
+Evidence:`cfd-buffer-margin-20261116-dbkyj_po/`. The worker exclusively owns new
+`margin.py`;parent owns tests/driver/review/source pins/one later bounded
+read-only assessment. The frozen six-cut input loader/plan are copied unchanged.
+No retained coordinate is loaded by this work yet. All completed synthetic and
+prior evidence remains unchanged;the full release goal stays active/incomplete.
+
+### Buffer implementation review and test-first repairs
+
+The completed worker source is frozen before parent review. Its first combined
+selection passes29methods in0.040s with three AABB overflow warnings.
+Independent arithmetic,resource and parent-wrapper reviews then identify
+implementation-only defects:unchecked rational ordering products,ambient NumPy
+error handling,whole-cycle traversal,candidate backing omitted from scratch,
+upward override ceilings,dyadic bit bounds,final deadline timing,and missing
+gate formula/counter/witness/startup checks.
+
+Parent retains four rounding faults,nine resource assertion failures,and twenty
+gate assertion failures plus one injected startup error before repair.
+A subsequent invalid circular test fixture is corrected separately;its
+intersection is not a kernel defect. Both implementation-agent launches fail
+before editing with`Model unavailable:opencode-go/deepseek-v4-flash`;parent
+implements the repairs.
+
+The expanded selection passes**47methods in0.255s,no errors or warnings**;
+service457ms/CPU438ms/35.5Mpeak/0swap. Resource limits remain60s,4096bits,
+32B²sharedwork,128Bexactpairs,B≤8192,2GiB/no swap. Scratch counts explicit
+array backing,including bounded candidate-index owners,not Python/Fraction
+allocations or process memory. No performance speedup claim follows.
+
+The parent gate now independently checks the prescribed dyadic step/strict
+inequality,production counters and canonical collapse witnesses,and rejects
+startup/publication/receipt/source/input failures. Follow-up independent reviews
+remain pending;the approval pin is unset. No retained coordinates,offset arrays,
+triangulation,mesh,native conversion or solver are run by this checkpoint.
+The accepted synthetic triangulator and every broader release gate are unchanged.
+
+### Retained scalar buffer-margin diagnostic completed
+
+Independent arithmetic/specification,resource/performance and parent-gate
+follow-ups find no remaining concrete blocker for the scoped diagnostic.
+The reviewed margin source`0c410361…`is pinned;final47methods pass0.272s.
+The one actual attempt`fc79dc7a403c47a89c0833e8c7543141`returns
+**`boundary-step-only`**,not initializer/mesh/scientific acceptance.
+
+ExactA=L2=
+`4263539488894643540793071769/20769187434139310514121985316880384`
+(≈2.052819592684911e-7),S=2,h=2^-27. All7,148auxiliary per-vertex queries
+have zero full binary64 collapses. The minimum edge is inner2913→2914,
+original source-column IDs150296→150295. No offset coordinates are retained.
+
+Diagnostic2.607719220s,wrapper2.700768777s;service2.762s/CPU2.732s/51Mpeak/
+0swap. Metadata102266437pair-record positions,one exact distance call and
+25332520maximum explicit array bytes remain within unchanged bounds.
+The counters are not independent measurements;array backing is not process or
+Python/Fraction allocation. An exhausted-exact-budget single-position tail
+remains a nonblocking,unmeasured performance issue.
+
+The parent receipt audit verifies attempt/completion/digest,source/coordinate
+hashes,eight input identities,the exact selected edge length and h inequalities,
+13archived parent+244accepted synthetic checksums and13inactive services.
+It does not repeat the kernel's exhaustive separation/miter/collapse scans.
+The result hashes to`a69cacb9…`;all exact bytes/receipts are in
+`cfd-buffer-margin-20261116-dbkyj_po/`.
+
+The next unfinished gate is represented/exported strict margin and the actual
+retained triangulation/quad connectivity/valence/positive-initializer design,
+followed by unchanged quality/resource requirements. No fourth retained mesh
+candidate,triangulator,native conversion,solver or scientific support promotion
+occurs. FullR0–R12 remains active/incomplete.
+
+### Next fitted-cap component:canonical buffer constructor,synthetic only
+
+`2026-11-16-cfd-buffer-representation-plan.md`freezes canonical identities,
+direct exact recipes/single binary64 rounding,17-digit synthetic round-trip,
+independent represented proof obligations and a shared60spipeline budget.
+The design review requires exact recipe bit identity and explicit four-cycle
+nesting;resource review adds input-bound conditional premise bytes,stage receipt
+separation,pre-operation exact guards,sort accounting and peak-lifetime bounds.
+These are implementation requirements,not new retained geometry evidence.
+
+Evidence:`cfd-buffer-representation-20261116-rwz14hwy/`. Parent verifies all81
+prior scalar-margin checksums before starting;that completed result remains
+unchanged. Production conversion source invokes external Gmsh/native converters.
+Both OpenFOAM templates request binary output withwritePrecision10;actual native
+formatter/parser bit preservation is unmeasured,not inferred from that setting.
+
+The synthetic constructor emits the specified11B/2canonical vertices and4Bquads
+using88Bcoordinate+64Bconnectivity+16Bmacro-owner backing,plus a128-byte finite
+workspace. Bdenotes combined boundary vertices. Input frozen prefixes share the
+coordinate backing;Fraction/Python memory is outside this array metric.
+Output is read-only **`constructed-unassessed`**,not a representation certificate.
+
+Test-first receipts:12missing-API assertion failures;initial12methods pass0.043s;
+review-driven expansion reproduces one assertion and three exception failures
+for synthetic dyadic admission,exact allocation refusal and upward helper bit
+limits. Repaired21methods pass0.043s;service208ms/CPU195ms/25Mpeak/0swap.
+Independent constructor correctness follow-up clears its narrow scope;
+resource/quality review remains pending here.
+
+That review then reproduces a hash byte-bound mismatch and requires terminal
+failed-budget disposal. Parent retains six assertion reds,then corrects hashing
+to≤1024bytes/≤128rows and prevents failed-budget reuse. Added controls cover
+allocation failures2–5,post-allocation expiry,intermediate exact-bit refusal,
+recipe expiry and the final return deadline. Final28methods pass0.051s;
+service212ms/CPU197ms/26.3Mpeak/0swap,no warnings.
+
+Constructor`613fc141…`is now frozen after scoped correctness and targeted
+resource clearance. Exact successful inventories168B+128bytes and33Brecord/
+row work are tested;the constructor aliases original prefixes rather than
+allocating another16Bsnapshot. Full-size fit remains unmeasured;largest
+constructed small fixtureB=134. No zero-allocation,SIMD or speedup claim follows.
+
+Independent checker,false-success/embedding controls,decimal/parser/pipeline
+certification and a full-size synthetic measurement remain unfinished.
+No retained coordinate is loaded,no retained constructor is run,and no fourth
+mesh candidate,triangulator,quality optimizer,native converter or solver starts.
+All full scientific/native/security/platform/installation/student gates remain.
+
+### Independent synthetic buffer representation and decimal progress
+
+Continuation of`cfd-buffer-representation-20261116-rwz14hwy/`retains51matching
+constructor checkpoint bytes in`constructor-checkpoint-archive/`. Constructor
+`613fc141…`and exact source`0c410361…`are unchanged.
+
+New checker`9074d0f…`independently reconstructs exact recipes→binary64 bits and
+canonical graph,strict turns,opposite incidence/boundary roster,conditional
+macro-tube separation,actual bounded local contacts and four-cycle nesting.
+It shares no constructor geometry helpers and ignores constructor-supplied
+hashes. Typed/pinned synthetic premises bind its private original snapshots;
+their clearanceAis still an external conditional precondition.
+
+Review-driven reds reproduce caller-alias digest drift and final-report expiry,
+then a weak-reference stale-z lifetime. Private represented snapshots and final
+post-report deadline checks resolve them. Downstream contact/incidence/winding
+controls run separately from early recipe rejection. Both scoped correctness
+and resource follow-ups clear the checker. B=8valid geometry may exhaust the
+unchanged32B²work cap;this is an explicit resource refusal,not relaxed admission.
+
+New decimal`34f94875…`uses bounded canonical ASCII rows,private source and
+encoded snapshots,bitwise round-trip/signed-zero/subnormal controls,and bounded
+stream parsing. Review reds reproduce source aliasing and resource-versus-input
+classification;repairs retain private88Bsource identity and treat insufficient
+downward byte allowance as resource refusal. Final scoped correctness and
+targeted resource follow-ups clear these repairs;cross-stage digest binding is
+still a parent obligation.
+
+Fresh combined evidence:`decimal-repaired.log`,**79pass/0fail/0error**,0.791s;
+service906ms/CPU874ms/30.3Mpeak/0swap,no warnings. B=64literal integration
+completes constructor,binary checker,decimal round-trip and parsed checker using
+one sharedBudgetand matching coordinate/graph digests. This is not a completed
+terminal receipt or a full-size run. No retained input is loaded.
+
+Next:atomic stage/terminal receipt consumption and kill/partial-output controls,
+parent-gate review,then the one frozen7,148-boundary synthetic pipeline under
+unchanged limits. Retained realization,actual quad roster/initializer/quality,
+mesh/native/scientific and all fullR0–R12acceptance remain incomplete.
+
+### Receipt parent contract and bounded wire/I/O dependency
+
+`2026-11-17-cfd-buffer-pipeline-receipts-plan.md`freezes the remaining worker/
+parent state machine and trusted supervision requirements. Metadata validity
+may only produce`receiptAccepted`;actual`pipelineAccepted`requires externally
+pinned orchestration,an owned settled process/control group,matching request/
+directory identity,actual exit0and an enforced bounded parent audit.
+Publication expiry must fail even when completed-looking bytes already exist.
+Kernel/scientific/resource limits are unchanged.
+
+The168-entry prior representation checkpoint is verified/archived before work.
+16pipeline API assertion reds are retained;worker/consumer/supervisor remain
+unimplemented. The first necessary dependency,`receipt_gate.py`wire/I/O,has
+10missing-API reds,then review-driven13assertion/1exception reds and3final
+assertion reds. Fixes cover predecode structural limits,temporary/final
+descriptor identity through fsync,SHA-allocation FD closure,streaming artifact
+audit,stable chunk write/hash identity,ASCII encoding and charged zero-copy
+short-write suffixes/key visits.
+
+Final wire source`429aa9e3…`:24controls pass0.034s,service140ms/CPU122ms/
+27.3Mpeak/0swap. This layer does not issue receipt/pipeline acceptance.
+Actual kill/surviving-writer/blocked-audit tests and grouped source/metadata
+reservation/cumulative counters remain required before full-size execution.
+No retained geometry/native converter/solver or fourth mesh candidate runs.
+
+### Receipt worker and metadata consumer: implemented, integrated fit refused
+
+New evidence stage`cfd-buffer-pipeline-20261117-4u32wv20`preserves all382prior
+wire-checkpoint entries and unchanged constructor/checker/decimal/wire sources.
+Worker`3cdd9298…`and metadata consumer`d3cbf77a…`now exist;the earlier16missing-API
+reds are historical,not the current failure class. Scoped correctness/resource
+reviews close reproduced source-expectation,full-root backing,post-audit swap
+and cumulative-accounting defects. Metadata validity still never implies
+`pipelineAccepted`;trusted supervision remains unimplemented.
+
+Actual no-descendant fixture SIGKILL after stage1produces-9/reaped/no terminal/
+refusal. This is not empty-cgroup/writer-settlement acceptance.
+Final-source B64probe refuses a128-record charge at131,025/131,072during the
+parsed checker;source admission alone consumes33,802records. FailedBudgetis
+terminal,returncode2. Initial failed probe and source identities are retained.
+
+Fresh complete affected union:143tests,130pass/13assertion failures/0errors,
+2.747s. All13integrated positive controls remain blocked by the work refusal;
+positive producer guards prevent vacuous negative-control passes.
+Separate19metadata/owner/late-expiry/SIGKILLcontrols pass0.230s.
+No limit increase/reset,source-accounting exemption,larger substitute fixture
+or full-size/retained/native/solver run. Integrated feasibility,terminal
+success-path faults,trusted service settlement/audit and full R0–R12remain open.
+
+### Integrated B64 work-budget repair without changing limits
+
+`cfd-buffer-early-contact-20261117-_uzcqhu8`verifies all142prior pipeline
+checkpoint entries. Checker`b05adeb7…`moves the existing strict AABBdisjoint
+test before pair-queue insertion. Worker`55906d1c…`changes only that dependency
+pin;constructor/exact/decimal/wire/consumer and the B64fixture/limits remain.
+
+Queue11168→2592removes8576sort+8576scan charges per checker. Eight old/new
+differential cases preserve exact predicate rosters/order,all representation/
+graph hashes,certificate bounds and verdicts. Two assertion reds precede the
+repair;83initial component and147initial complete affected controls pass.
+All13previously blocked integrated positives now pass.
+
+Actual B64worker work108319of131072/exact3840of8192/explicit peak5248624bytes;
+all four stages/terminal complete. Both scoped reviews clear this code change.
+More duplicate box tests/scalar allocation churn remain unmeasured;no runtime
+speedup/zero-allocation/SIMD claim. Fixed pair backing did not shrink.
+
+Six actual-process terminal expiry controls return2and refuse. The link/
+directory-fsync/post-publication cases retain completed-looking terminal bytes.
+These no-descendant fixtures are not trusted cgroup settlement. Parent
+supervision,writer/audit controls,full-size and retained/scientific/native/
+security/platform/install/soak/student acceptance remain unfinished.
+
+### Owned synthetic supervision: source and adversarial controls
+
+`cfd-buffer-supervisor-20261117-1c33ov1w` verifies all267 prior sealed entries;
+the seven worker/consumer/component sources remain byte-identical. No goal
+wrapper, commit, push, PR, remote write or solver/retained-mesh run is used.
+
+New `owned_service.py`, `trusted_launcher.py`, `bounded_channel.py` and
+`supervisor.py` implement fresh nonce/invocation-bound services, retained
+MainPID pidfds/cgroup descriptors, a pre-geometry directory ownership barrier,
+actual exit/elapsed/writer settlement, then a separately owned ≤5s auditor.
+The auditor response is limited to4096 bytes during socket collection;
+worker/auditor stdout/stderr are disabled. Both leases consume one absolute
+parent deadline and its internal cleanup reserve. Metadata-only receipt
+acceptance remains separate from supervised conditional pipeline acceptance;
+`meshAccepted:false` remains mandatory.
+
+Installed systemd262 removes the cgroup after normal MainPID exit even with
+`RemainAfterExit=yes`. A distinct `kernel-unlinked-owned-cgroup` witness uses
+the previously retained descriptor's device/inode, kernel unlink and dead
+bound pidfd; it retains `populated:null`, not a fabricated events reading.
+Path disappearance alone, wrong inode/path, changed manager cgroup association,
+and unlink while MainPID lives refuse. Ordinary empty events retain their own
+`events-populated-zero` witness.
+
+Retained reds and independent source reviews drove repairs for losing-creator
+adoption, policy-drift cleanup, exhausted cleanup reserve, early MainPID exit,
+lagging manager status, forgotten surviving writers, wrong exit integers and
+Boolean/integer aliases. Early capture failure still attempts proven owned
+termination, but keeps unsupported settlement unresolved and private paths
+retained. A post-exit writer observation is sticky even after later termination.
+
+Complete affected controls: **216 pass, 0 fail, 32.588s** (149 unchanged prior
+controls plus67 new). Test-service runtime32.746s, peak106.7M, swap0; this is
+test-envelope evidence, not a worker allocation or speedup benchmark.
+Actual service controls cover killed/nonzero workers with valid-looking
+receipts, surviving writers, blocked/completed-looking/overflowing auditors,
+wrong peers/invocations, request/source/input/directory swaps, shared-deadline
+exhaustion and unresolved cleanup propagation.
+
+Scoped source review clears the final candidate, not external launch or release
+qualification. Reviewed11-source manifest SHA256:
+`1f3752d7d2e1f0f1e133c6ab9256827b00a5ec2c2e49991f8298c7d181c45767`.
+External pinned-bootstrap B64 qualification is the next gate. Full-size,
+retained mesh/scientific/native/security/platform/install/soak/student and
+R0–R12 acceptance remain unfinished.
+
+Administrative cleanup rechecked288 explicitly retained unit/invocation IDs;
+all288 are inactive after89 targeted failed-state resets. Every reset's actual
+terminal properties were journalled first. No manager-wide reset or private
+path deletion was performed.
+
+Bootstrap follow-up adds original outer-deadline propagation through setup and
+bounded recovery/publication. Recovery records the complete creation nonce,
+invocation and captured process/cgroup identity before targeted termination or
+explicit unresolved handoff. Actual cleanup-failure/live-writer and expired
+execution-window controls pass. Final union: **220 pass, 0 fail, 34.110s**;
+parent test service34.293s/101.6M/0swap. Docs:60pass/2,291assertions.
+
+Final V3 manifest SHA256:
+`ee3b0d3c6d6be520c7fdc297772e40fc792fa42676caa25fddf3d49ac6d7a591`.
+Supervisor`8714ca3e…`, owner`b25cff18…`, channel`d8b0b3b…`,
+launcher/auditor`dc5e6871…`; all seven worker/component pins remain unchanged.
+An externally hash-checked verifier executes the exact reviewed bootstrap bytes,
+which verify that external manifest and the exact supervisor bytes before launch.
+Its monotonic deadline is anchored before the qualification service is created.
+
+V3 B64 qualification `reviewed-b64-r4svn0n9` is conditional-pipeline accepted,
+with `meshAccepted:false`. Request SHA:
+`8187d552756ed5b64c0562123035ca07ba1106ffcae8b40be7e856ee3c1b2ec5`.
+Supervisor384.946ms; actual worker254.617ms and auditor50.438ms, both exit0.
+Both services retain the kernel-unlinked owned-cgroup witness, no observed
+post-exit writers, confirmed cleanup and independent inactive-unit rechecks.
+The actual canonical282-byte auditor response and its hash are retained.
+Terminal snapshot before publication: work106841, exact3840,
+maximum explicit backing5248624bytes; this is not a final-publication counter.
+
+V2's earlier successful process chain lacked retained audit-response bytes;
+it remains partial-retention evidence, not the final checkpoint.
+No full-size/retained mesh/native/scientific or broader release gate is promoted.
+
+Final supervision checkpoint: **3,686 sealed files**,
+`SUPERVISION_CHECKPOINT_SHA256SUMS` SHA256
+`77e64a2dc9b400c9c770c6398558ea24f90291c944726bd6b67d1f0719ce04b9`.
+All267 prior entries and18 copied source/test/fixture files reverify. A final
+owned-unit sweep rechecks401 explicitly retained unit/invocation IDs inactive;
+40 additional targeted failed-state resets retain their pre-state journal.
+Failed logs, prior manifests/sources, unsupported-capture outcomes and private
+paths remain. The next unfinished component phase is the separately frozen/
+reviewed7,148-boundary synthetic pipeline; retained admission stays disabled.
+
+### Single frozen full-size synthetic pipeline
+
+`cfd-buffer-full-synthetic-20261117-19rtnufc` rechecks all3,686 supervision
+checkpoint entries and copies the eleven reviewed sources unchanged.
+The independently reviewed literal is an inner clockwise square with432vertices
+and outer counterclockwise square with6,716vertices: total7,148. Exacth=2^-27
+and conditionalA=2^-20 are frozen before generation and execution. No retained
+geometry or old rejected mesh construction is used.
+
+The immutable SoA generator and independent axis/corner/directed-gap preflight
+have12 controls. Input bytes are generated once through reviewed source
+`d427d9d9…`, totaling114,368coordinate bytes. Input manifest SHA256:
+`54af89004292cc0fcb2ca546e119756fdcc7d3414a0bbbc6c4bd5176e72b0c01`.
+Request SHA256:
+`bfb87d5366de5144cdd44cbfce2cdce695d838ee3bb20a2f42e179bd2584ecf9`;
+attempt`12bb1592ac9240cc9efe82e62775cc74`.
+
+A bootstrap preflight stray-file omission and publication-deadline gap are
+reproduced before repair. Success-looking stored result bytes are now explicitly
+provisional; original deadline checks after durable publication and actual zero
+bootstrap/controller exit are mandatory. No full worker runs in those controls.
+Final bounded union: **242pass/0fail,34.440s**, including the unchanged220 plus
+12generator and10bootstrap controls. All frozen bytes and exact launch/controller
+sources pass independent pre-execution review.
+
+Exactly one actual full-size run executes under every unchanged limit:
+
+| Observation | Actual |
+| --- | ---: |
+| Worker service elapsed/exit |14.420969s /0|
+| Auditor service elapsed/exit |0.056863s /0|
+| Completion including durable result publication |14.566641112s|
+| Controller through manager completion |14.636722207s|
+| Vertices/quads/edges/boundary edges/Euler |39,314 /28,592 /67,906 /21,444 /0|
+| Artifact payload |3,492,611bytes|
+| Terminal pre-publication work/limit |8,891,386 /1,635,004,928|
+| Terminal exact contacts/limit |428,880 /914,944|
+| Terminal maximum explicit backing/limit |20,958,809 /67,108,864bytes|
+
+Both owned services have actual exit0, no observed post-exit writer, held
+kernel-unlinked cgroup emptiness witnesses, confirmed cleanup and independent
+inactive-unit rechecks. All14 output files, actual artifact/stage hashes/sizes,
+binary/parsed agreement and every frozen original vertex byte—including signed
+zeros—pass retained-evidence checks. The actual282-byte metadata auditor response
+is retained, SHA256
+`463ecc07dfe25f5d3e9f971565219866480229c7b8128aeb0df1d422917b4e5f`.
+
+The terminal counters precede their own publication; they are not unretained
+final counter values. Explicit backing is not Python allocator activity or
+worker RSS. Parent-monitor peak17M is not worker peak. One observed run is not a
+speedup, SIMD, zero-allocation or worst-case runtime claim.
+
+Actual owned supervision grants conditional full-size synthetic pipeline
+acceptance only. Independent actual-result review clears this component scope:
+request/source/deadline linkage, actual worker/auditor status, both cleanup
+records and all stage/terminal records are consistent. Digest checks remain
+retained auditor/parent execution evidence; no commands ran in review.
+Final evidence seal:1,924 entries in `FULL_SIZE_CHECKPOINT_SHA256SUMS`,
+SHA256 `9dc937d21ab66297fd8e0cba069cc3a255c9f20e6484d3b594c9739463297929`.
+All3,686 prerequisite entries and35 copied files reverify, as do the frozen
+input and actual artifact/stage hashes. Four review snapshots are archived.
+All158 explicitly recorded owned unit/invocation IDs are inactive;57 targeted
+terminal failed-state resets retain their pre-state journal. No service restart,
+manager-wide reset or private-path deletion. Docs60pass/2,291assertions and
+`git diff --check` pass. The single full-size attempt must not be repeated.
+`meshAccepted:false`; retained admission, central fitted graph/initializer,
+quality/native/scientific/security/platform/install/soak/student and fullR0–R12
+gates remain open. No commit, push, PR or remote write occurs.
+
+### Next native checkpoint: checked child setup error reporting
+
+Read-only investigation confirms setup `dup2`, writer relocation/CLOEXEC,
+fallback `getrlimit` and signal-mask failures currently close the private pipe
+without an errno record and exit126. Empty EOF can therefore emit `started`
+and report ordinary exit126. The bounded plan reuses the existing ABI1 private
+integer record; it does not classify every exit126 as bootstrap failure.
+
+Plan: `docs/plans/2026-11-17-xfoil-preexec-reporting-plan.md`.
+Thirteen relevant before files and pins are retained in
+`xfoil-preexec-report-20261117-j8vwwxv0/before/`; the frozen native contract
+digest remains unchanged. Native implementation/build/runtime controls have
+not yet begun. Test-only compile-time fault identities, instrumented-old reds
+and exact errno/write controls are required before closure. Production
+migration, native ownership and SEC-2026-010/011 remain open.
+
+The checked reporting repair is now implemented and independently reviewed:
+setup126 uses the original error writer before relocation and fd3 afterward;
+failed exec127 shares the captured-errno reporter. SIGPIPE suppression is confined
+to that nonreturning path; normal executable signal semantics remain unchanged.
+Gate125, first-stop precedence, wait-status ownership and the frozen ABI/decoder
+are unchanged. No production migration or real XFOIL run occurs.
+
+Seven retained old-source reds become explicit `exec`126 settlements with no
+`started`, no execution marker/output, reaped1, actual helper exit0 and all EOF.
+Five direct modes preserve original errno across EINTR/one-byte writes and cover
+zero/partial refusal plus real readerless pipes for126/127. Removing suppression
+in a disposable copied source yields signal13 in both cases.
+
+Affected controls: **219pass/0fail/3,096assertions,8files,20.63s**.
+Docs60pass/2,293assertions; TypeScript no-emit and `git diff --check` pass.
+Three added test/fixture paths stay pending; inventory
+887/848pending/18fixed/21reviewed-clean. Full descendants, failure teardown,
+compiler abort, admission credits, STOP/error collisions, SEC-2026-010/011 and
+native-platform release gates remain open.
+
+Native reporting evidence is sealed in `xfoil-preexec-report-20261117-j8vwwxv0`:
+57,292 entries including the retained private compiler cache, checkpoint SHA256
+`e53a8540488fae5a2ce49b9220de5ca4265de4cab01a610e4e481639873df098`.
+Before/after bytes, eight old and fifteen qualified static x64 artifacts,
+SIGPIPE mutant and failed/success logs remain. Ten recorded test services are
+inactive/MainPID0/no cgroup; no restart/reset. Actual compiler cancellation and
+staging/lock settlement remain the next bounded native obligation.
+
+## 2026-11-17 — compiler cancellation and committed Greptile reviews
+
+Evidence: `xfoil-compiler-cancel-20261117-gr_pvr5h/` (not sealed). Actual pinned
+Zig executable controls use private test caches, verified cached archives and
+an observed SIGSTOP barrier; no substitute compiler or student-runtime change.
+Retained reds reproduce lost cancellation reason, unproved-cleanup path deletion
+and observer/cancellation first-cause ordering. Typed command/build cleanup
+errors retain staging/lock when settlement proof is unavailable. Ordinary
+proved cancellation preserves the identical reason object.
+
+Compiler/runner checks: **19pass/148assertions/3files/27.24s**.
+Packaging/docs: **69pass/2,330assertions**. TypeScript no-emit passed at that
+checkpoint. Independent scoped review found no newly introduced compiler
+cancellation regression. Denied signal delivery, filesystem-removal failures
+and late-abort/publication races remain unqualified; the withheld group-empty
+probe does not prove continued maintenance of a live escaped process group.
+Compiler affected qualification/evidence closeout remains unfinished.
+
+Two Greptile Plus static reviews returned confidence5 with no comments:
+committed CI/integration changes from `c02c6c1f`, then committed dependency
+overrides/XFOIL fallback fixtures from `096d9235`, both through
+`26f0d0babd9fc2b951c35a5eeddbb60177c53f25`. The CLI excluded89/90 uncommitted
+files, including the current native repairs. Neither review ran tests, builds
+or solvers. Exact JSON, warnings and scopes:
+`greptile-review-20261117-gvm3djif/`. Additional credits consumed were not measured.
+Disposable fixture-only restrictions remain; no production service, variable/
+secret addition, commit, push, PR, remote repository write or publication.
+
+### Native descendant ownership: first integrated control
+
+Evidence: `xfoil-descendant-owner-20261117-gb0g126p/` (not sealed). The reviewed
+plan is `2026-11-17-xfoil-descendant-ownership-plan.md`; the frozen ABI contract
+and decoder remain unchanged. Before bytes and root-only-red artifacts are
+retained. Old helper: adopted separate-session worker receives no TERM and
+expires on its own8s watchdog; timeout/root7/reaped2 follows.
+
+Integrated C kernel uses fixed256-entry PID/fd/flag arrays, two transient handles
+and a4KiB advancing scanner. Consuming waits discard all scan/token state before
+another PID lookup; dormant borrowed identities retain escalation state.
+Root identity is registered before gate release. Cleanup-failed publication
+does not permit owner exit before ECHILD/root accounting and final drainage.
+
+Initial actual adopted-worker control: **1pass/14assertions/1.03s**. TERM
+acknowledgement, root7, reaped2, no watchdog expiry, actual helper exit/all EOF/
+retired identities and unrelated sentinel survival are recorded. This does not
+prove exactly one signal syscall or broader family/retained-owner acceptance.
+Internal compile-time syscall-substituted scanner controls: **2tests pass**,
+10 C controls, including split tokens, consuming reset, advancing-pass fairness,
+signal-call counts, dormant escalation, failed borrowing, overflow and counter
+saturation. They never fork/signal a real process and are not kernel-family
+qualification. Independent source review found no concrete C finding but holds
+acceptance for adversarial evidence/baseline comparison.
+
+Bootstrap/pre-exec/channel regressions, family/quarantine/failure-driver controls,
+real257/1025 limits, admission-credit lifetime, production migration and
+SEC-2026-010/011 remain open. No retained mesh/scientific/native-platform/
+installation/soak/student or full R0–R12 acceptance follows.
+
+The complete current bootstrap/pre-exec/channel file passes **56tests,
+506assertions,134.07s**, including actual full data/receipt pipe controls.
+This precedes the later scheduler extraction and is not final-source acceptance.
+Review found two vacuous internal assertions: manual scan scheduling and an
+end-of-batch reset masking missing per-status reset. The real main-loop stopping
+scheduler is now shared with the invariant control; substituted waits inspect
+reset/identity retirement before the next consuming wait. Descriptor liveness,
+reuse and root-alias closure are checked. Three disposable mutants fail their
+specific assertions: reap-before-EOF, missing immediate reset, duplicate root
+alias close. Matching source/result bytes and earlier failed fixture setup
+attempts remain in evidence. No production algorithm change was required.
+
+Initial double-fork and nested-subreaper cases finish1046/1027ms with root7,
+reaped3 and no outer-driver adoption. Review then identified a watchdog-based
+false-pass: eventual reaping alone could admit the old helper after8s. Positive
+tests now require elapsed<5000ms and no worker-expiry marker. Both old-helper
+family cases are retained as negatives:8043/8052ms, expiry marker present,
+acceptance false despite exit/root7/reaped3. The separate abandoned-helper
+negative is rejected after the outer subreaper adopts/reaps the escaped family.
+Do not rerun these completed old-helper negatives as routine qualification.
+
+A fixed test-only KILL-refusal build now exercises actual retained ownership:
+one cleanup-failed/resource/reaped1/remainingDirect:null is delivered, helper
+and live nested intermediate/worker remain through another1100ms, then an
+independent release permits KILL/adoption/reaping. Total4236ms; actual helper
+exit0, outer ECHILD/adopted0, all EOF and all recorded identities absent.
+No second terminal receipt is emitted. This initial candidate passes1test/
+11assertions; source/driver follow-up review, cadence and post-fork blocked/
+broken receipt controls remain required. It is not final quarantine, admission
+manager, shutdown, platform or security closure.
+
+Receipt-fault follow-up adds two retained driver-mode assertion reds, then real
+post-fork reader closure and actual4096-byte kernel-full receipts with control
+EOF. Each case keeps both nested identities live until independent release;
+helper exit70 follows retirement/outer ECHILD/adopted0/all data EOF. Reader
+closure explicitly records receiptEof:false; the blocked pipe verifies/strips
+known filler and records actual receipt EOF. Ready/started without terminal
+remains decoder failure. The delivered cleanup-failed case traces the late
+adoptee's single successful KILL with no TERM. Raw bounded traces are retained.
+Current8-test/82-assertion batch passes50.49s before the next repair below.
+Quarantine fresh-pass cadence is tested with a substituted clock, not measured
+on the live kernel. Scoped review clears these controls, not full ownership.
+
+The same review confirms a new kernel regression: normal-running adopted zombies
+were not consumed while the root stayed live. An actual32-worker barrier retains
+the red:4578ms/fallback release/progressfalse, despite later root7/reaped34/EOF.
+The root and every factory/worker own independent8s alarms; the failure retires
+without generic live-helper killing or evidence deletion.
+
+Centralized running-phase reaping is restored. A running batch ends on first
+stop and defers all stopping work to the next turn, preserving the shared
+64-status budget and fresh-scan requirement. Actual repaired control:62ms,
+32worker identities absent while root lives, then root7/reaped34/outer ECHILD/
+adopted0/all EOF. Internal controls now cover16 cases, including root exit
+mid-running batch,65 ready statuses over two turns, WNOWAIT/noncommitted status,
+missing-root ECHILD refusal, malformed tokens and quarantine cadence.
+Three selected tests pass47assertions/25.49s including compilation. Current
+source/bootstrap/pre-exec affected regressions and independent running-reap
+review are still pending. No release/security disposition is promoted.
+
+The running-reap follow-up finds no C regression. A test-only helper-exit
+false-pass is corrected by requiring helper0; an actual disposable mutant
+emits the valid terminal then exits70 and is rejected. The current complete
+bootstrap/pre-exec/channel file passes **56tests/506assertions/121.95s**.
+
+Production-limit fixture APIs first retain two assertion reds. Fixed257 live,
+TERM-resistant workers then trigger the unchanged256-slot resource gate:
+1202ms/root7/reaped259, helper0, outer ECHILD/adopted0/allEOF and every worker
+identity absent before8s expiry. The33 fixed cumulative waves use at most32
+workers at once; the root reaps its own factories while the helper consumes
+exactly1025 adopted worker statuses. Actual76ms/resource/root7/reaped1026
+includes the root, not those33 factories. Each process owns an8s alarm.
+Both run under TasksMax320 without raising limits; **2tests/2,576assertions**
+pass15.52s including compilation. These elapsed observations are controls,
+not comparative performance measurements.
+
+Independent review clears the bounded resource/running-reap slices. Current
+audit inventory895paths/856pending/18fixed/21reviewed-clean adds seven ownership
+fixture/test paths without disposition promotion. Complete current native
+affected checks, compiler/packaging/docs/TypeScript evidence closeout, general
+procfs/pidfd/signal failures, production integration/admission/shutdown and all
+native-platform/security/scientific/install/soak/student gates remain unfinished.
+
+The first combined native affected unit
+`aerotui-owner-affected-current-gb0g` times out124/180s in the old automatic-pipe
+capability reader-failure fixture, before the native cases. It is failed evidence,
+not a full affected pass. Two isolated diagnostic copies pass the second case
+alone; the two-case sequence plus GC reproduces open fd3/fd4 wrappers after
+SIGKILL and requires its1500ms rescue. Exact underlying Bun close behavior
+remains unlocated; this matches the earlier unsupported automatic-wrapper path.
+
+The capability fixture now follows the existing caller-owned all-five transport
+amendment, with continuous4KiB readers, separate retirement, explicit parent
+writer closure and bounded exit/reader/disposal waits. Child inherited sockets
+are nonblocking: initial EAGAIN reds precede bounded readSync handling. Exact
+positive bytes/EOF assertions remain. Prompt failure is independently timed:
+child closes0.514ms and reaches removal17.284ms after the injected data failure.
+A disposable mutation deferring rejection until EOF fails at4985.68ms, not an
+accepted watchdog-driven completion. Native generic family-fixture teardown
+is still a separate open obligation.
+
+Final bounded native selection: **165pass/0fail/3,483assertions/9files/35.04s**;
+service35.082s/506.9Mpeak/0swap. Current compiler/build/packaging/docs:
+**88pass/0fail/2,478assertions/6files/31.16s**. TypeScript no-emit and diff checks
+pass. Scoped review clears the demonstrated kernel/resource/finite-probe slices.
+Final native logs retain worker identity/start records and signal traces; no
+general allocation, speedup, platform, security or full release claim follows.
+
+Bounded checkpoints are sealed and rehashed:
+compiler135 entries (directories included), SHA256
+`d8c651fa60661926791aa7717bbdd902f871b3c0556c9e7eb22e5cf99f826377`;
+owner170,770 entries, SHA256
+`b5a46fa744b37b198cfb84cce6e34f126a566584e294d8e8fe0a003aa01bab85`.
+The owner audit matches40 source/contract inputs and18 static x64 artifacts/
+manifests to exact recipe, source, hash and ELF identities without compiling.
+Thirty-seven owner and seven compiler recorded services are inactive/MainPID0/
+no cgroup, with no reset/restart. Before bytes, original reviewed compiler
+candidate, all failed tests/timeout/diagnostics/mutants and raw final identity/
+signal evidence remain. Future builds must use a fresh private HOME/TMPDIR.
+General native discovery/pidfd/signal failures are the next unfinished controls;
+the overall R0–R12 objective and all previously listed release gates remain.
+
+## 2026-11-17 — fixed ownership primitive-failure qualification
+
+Plan:`2026-11-17-xfoil-primitive-failure-plan.md`; fresh evidence:
+`xfoil-primitive-faults-20261117-9duhfgx9/` (not yet sealed). Fourteen code/
+contract inputs match the sealed bounded-owner packet before modification;
+its private HOME/TMPDIR stay unused. The only production C addition is a
+default-erased first-stop observer supplying the exact original timestamp.
+The default helper stays byte-identical:39,720bytes, SHA256
+`4d201cd56b5fb460267cd9ec60e23767a864751da5cbcaf2a6f5586195290ab1`.
+ABI1, receipt decoder, resource limits and scientific gates are unchanged.
+
+Six fixed compile-time controls exercise actual native ancestry/pidfds/waits:
+persistent proc-open EACCES, proc-read EIO and non-root pidfd-open EACCES;
+one-shot non-root ESRCH/EINTR; denied TERM with real KILL. Persistent faults
+retain both live nested identities through cleanup-failed until independent
+release, then retire with helper0/outer ECHILD/adopted0/allEOF. Transients require
+same-PID lookup success after exactly one injection. TERM denial requires real
+intermediate KILL1000≤delta<1500ms from the original stop and the late worker's
+first successful KILL/no TERM within250ms. Deterministic unrelated-descriptor
+reuse detects a stale scanner alias. No actual kernel permission loss is claimed.
+
+Trace rows have contiguous sequence numbers, nondecreasing timestamps and one
+last successful completion record; sticky trace refusal is reported only after
+the real helper returns. Retained reds:6pass/9missing-API failures, missing-stop
+observer3pass/1failure and valid-positive/backward-clock rejection. The corrected
+cohort passes16tests/1,891assertions/18.83s.
+
+All11 fixed mutants reject at their intended assertions, not compile/import/
+watchdog failures: six disabled injections, missing scanner invalidation,
+immediate KILL, renewed late grace, trace refusal after recovery and truncated
+completion. The trace-refusal mutant completes ownership retirement before
+wrapper exit71. Raw sources, manifests, consumer copies, driver observations
+and failed workspaces remain. Independent source/evidence review grants scoped
+clearance; complete affected/build/docs/TypeScript and sealing are still pending.
+General fixture failure teardown, STOP/exec collisions, compiler denied signals/
+filesystem/publication races, admission/storage lifetime, shutdown/production
+migration and all platform/security/scientific/install/soak/student gates remain.
+
+Current affected qualification passes **172tests/5,316assertions/10native
+files/54.71s**, plus **91tests/2,498assertions/6build/packaging/docs files/26.35s**.
+TypeScript no-emit and diff checks pass. The read-only audit matches44 current
+inputs and24 static x64 artifacts/manifests; eleven recorded services are
+inactive/MainPID0/no cgroup. Inventory898paths/859pending/18fixed/
+21reviewed-clean adds three primitive fixture/test paths without promotion.
+
+Primitive checkpoint sealed/rehashed with106,471 entries (directories included),
+manifest SHA256
+`7c9e4a945f9610656ef711f56c43c59786fc5d870f5c12b108a7319d150f218d`.
+No sealed private HOME/TMPDIR is reused. The next shared-fixture teardown design
+addresses the generic `runCase` live-helper SIGKILL/unconditional deletion path;
+its implementation/acceptance has not begun. Broader release work continues
+without creating another goal wrapper or publishing/committing changes.
+
+## 2026-11-17 — generic native fixture failure teardown in progress
+
+Fresh evidence:`xfoil-fixture-teardown-20261117-txxp6sbm`; fourteen code/contract
+inputs match the sealed primitive checkpoint. Task1 extracts the generic
+runner into a test-only module without changing its body:58tests/510assertions
+pass; independent source normalization and review find no extraction regression.
+The existing helper-SIGKILL/unconditional workspace deletion remains deliberately
+unrepaired pending a safely contained behavioral red.
+
+Two GPT-6.1 Sol subagent work streams handle extraction/driver implementation
+and read-only design/source review. The selected test-only outer subreaper has
+a fixed six-record handshake, two-reservation fixture scope,9s drain/10s backstop,
+and independently outer-anchored8s descendant timers. This is not the production
+eight-slot admission manager or a runtime migration.
+
+Missing observer/timer/builder APIs retain reds before implementation.
+Pre-START and serial receipt-consumer hooks plus existing native controls pass
+62tests/528assertions. A timer control exposes Bun's process-relative `hrtime`;
+the test-only native CLOCK_MONOTONIC binding fixes the origin without changing
+timing gates. Seven timer/refusal controls pass32assertions. No-fork outer
+parser/semantic controls now pass101internal cases plus2Bun tests/13assertions
+after review rejects early outer return without ECHILD and a wrong budget
+injection flag. These controls do not establish runtime containment.
+
+The first real child-Bun attempt fails before the prepared/injected handshake
+(protocolValid:false, outer ECHILD, zero adoption). It is failed setup evidence,
+not the desired destructive-teardown red. Original sources/logs/workspaces
+remain; setup diagnosis and the independently observed injection barrier are
+unfinished. No teardown fix, current full native qualification or release/
+security gate completion is claimed.
+
+### Fixture-teardown continuation
+
+- Actual old cleanup red: supervisor SIGKILL9, workspace deleted, two adopted
+  descendants, outer ECHILD at8003ms. Eight matching sources/three artifacts
+  retained. Delayed-start negative:1533ms observed delay, two adopted/reaped,
+  ECHILD at8001ms, no external backstop.
+- Real deadline control: owned until9101ms, ECHILD at9103ms/adopted0.
+  Early-return mutant:9001ms; independent guard reaps its escape by9102ms.
+- Replacement initially passes67tests/574assertions; outer cleanup/budget
+  controls retire in3071/5517ms with no escape and failed evidence retained.
+- Diagnostic conversion/output escape has three retained reds, then14tests/
+  85assertions pass. Six strengthened live-family ordinary/null-prototype/
+  throwing-toString controls pass3060–3062ms/5505–5508ms, including actual typed
+  records, mandatory retirement promises and retained admission.
+- Missing receipt and reader-error/EOF controls pass. Destroyed stdout remains
+  a blocker: Bun synthesizes `end` after explicit destruction, and the current
+  runner incorrectly admits it as EOF. Trace/source/log remain; fixture-only
+  repair and remaining adversarial/affected qualification are unfinished.
+
+The reader-loss repair now passes18controls/157assertions: explicit destruction
+records end6/premature1, while a reader error followed by genuine EOF records
+end7/error1. Natural EOF compatibility remains intact. Lease QA retains a
+5000.464ms late-disposal credit-upgrade red; the clarified fixture policy keeps
+published retained credit permanently. A second boundary red completes disposal
+at5010.035ms before its delayed timer callback. The corrected actual-completion
+accounting passes22controls/206assertions, including5010.019ms retained credit.
+
+Four private-copy mutations on runner`86f3b66a…67187e6` reject with full valid
+handshakes and actual outer ECHILD: helper-kill(8003ms/adopted2), failed-evidence
+deletion(3061ms/adopted0), admission-drop(5351ms/adopted0) and diagnostic escape
+(5515ms/adopted0). All identities absent; no external backstop. A zero-launch
+preparation failure caused by a source-generation change remains separate
+evidence. No compiler invocation or live source mutation was used.
+
+Final handoff-source checkpoint candidate`6353dd97…582af17d`:221native tests/
+5770assertions, two expected child-only skips,124.37s/795.8MiB/no swap;92build/
+packaging/docs tests/2501assertions; TypeScript and diff checks pass. A bounded
+child-end release now propagates existing reader failure while its gate remains
+held (1.545ms) and refuses silent handoff stalls at5000.460ms. Holding actual
+duplicate endpoints until after the preparation/failure budgets yields retained
+transport failure at10004.204ms, not fabricated EOF; all ten wrappers close.
+
+Three current-source mutants reject: failed-evidence deletion3066ms, admission
+drop5509ms and diagnostic escape5506ms. Current helper-kill rejects lost/SIGKILL9
+at3061ms but has adopted0 because the native helper retired its family just
+before that injected kill. Its two-escape expectation is unmet, not rerun;
+earlier two-escape evidence remains. Source/artifact/service audit and seal are
+pending. Production migration, other native targets, scientific mesh admission,
+full source/compiled acceptance, installation/soak and student trials stay open.
+
+**Fixture checkpoint sealed:**123,590 entries, SHA256
+`6b0fec6b659fe98ebd8e604c63685f5d37066b76a8e85db34acbcfd191186b53`
+(`xfoil-fixture-teardown-20261117-txxp6sbm/FIXTURE_TEARDOWN_CHECKPOINT.jsonl`).
+Full manifest verification passes;56source inputs/25static x64 artifacts match;
+57owned services retired. Independent GPT-6.1 Sol source/evidence review clears
+the scoped checkpoint. Sealed HOME/TMPDIR must not be reused. This backlink is
+post-seal documentation only; code/test/helper pins remain unchanged.
+Next: STOP/reported-exec-error collisions, remaining compiler edges, production
+ownership/storage/shutdown integration. No full-release or SEC-2026-010/011
+completion follows from this fixture checkpoint.
+
+The next design-only slice is
+`docs/plans/2026-11-18-xfoil-stop-exec-collision-plan.md`. Scoped review confirms
+that refusing an ABI1-unrepresentable settlement with exit70 **after** native
+retirement fits the existing contract; exit70 supplies no caller ownership
+proof. Decoder/ABI/first-stop/root-status semantics stay frozen. Concrete
+test-witness grammar and schedules are being specified before any new harness,
+native main change, build or runtime experiment.
+
+### STOP / exec-error collision — harness freeze and first API batch
+
+Independent GPT-6.1 Sol follow-up review clears the pre-report TERM/expiry/
+release-reader barrier and exact per-kind PID/start identities. Immediate STOP
+must follow a complete report-ready witness; root release acknowledgment and
+actual unchanged wait status are required. Wrong-subject RELEASE/EXEC_READ/
+OUTPUT frames are explicit negative controls.
+
+Source review rejects the proposed natural drain-expiry schedule: non-exit
+relay discard prevents a blocked outer stderr pipe from retaining the finite
+payload. Case12 instead uses a fixed test-only stderr EOF-unavailability hook,
+with separate kernel EOF/injected EAGAIN witness, unchanged deadlines and no
+backpressure/overflow qualification claim. That contract is reviewed and frozen.
+
+Fresh private stage:`xfoil-stop-exec-collision-20261118-2p1xv3rf/`. Before code
+changes,13required predecessor inputs match;57snapshots and the exact default
+39,720-byte helper/manifest are preserved. Sealed predecessor HOME/TMPDIR remain
+unused. Pure fixed-purpose builder/API reds are the first active task. No native
+behavioral repair, harness run or passive-seam equivalence build has begun.
+
+Fixed build API batch retains11passes/24missing-API reds, then passes35pure
+tests/175assertions. Separate helper/owner purposes pin included main/fixture
+hashes and fixed16 selectors; pre-abort preserves exact Error/null-prototype
+reasons before input validation or I/O. Builder`c6a55ee3…a4f08e` and test/source
+pins are retained in the fresh stage. Spec/quality review is active; native
+compile/cache branches and collision behavior remain unqualified.
+
+Typecheck's test-only TS2769 selector mismatch has a retained red and a literal
+[name,selector]table correction;35tests/175assertions and fresh TypeScript pass.
+Independent spec/quality and narrow correction reviews clear the API-only
+batch (`API_SCOPE.json`). Passive-seam/source-normalization qualification is
+active next; native collision behavior and compile/cache paths remain open.
+
+Passive-hook batch:`main.c` now has four guarded hook definitions/call sites;
+all other bytes normalize exactly to original`cf6e04a4…ca16c7d`. Missing-hook
+red3pass/4fail precedes green7pass/16assertions. One cold default compile
+(15.017s,847.2MiB) produces a byte-identical39,720-byte static ELF,
+SHA256`4d201cd56b5fb460267cd9ec60e23767a864751da5cbcaf2a6f5586195290ab1`.
+Passive source is`6f28d38f…a5b32e2`; independent spec/quality review clears
+only that instrumentation/default-equivalence scope. Five build inputs match;
+six recorded API/passive units are retired (`PASSIVE_SCOPE.json`).
+
+The next task is the fixed helper wrapper and its explicitly approved no-fork
+parser controls. The exact `exec-collision-self-test` entry exists only in the
+two planned test binaries; it cannot change a compiled case or launch a native
+job. Overridden-hook execution, the independent collision owner, actual
+old-source collision reds and behavioral repair remain unqualified.
+
+The helper task's initial setup attempt launches nothing: wrong derived stage
+path, then version-only lookup selects Bun1.3.5. Its failed-setup log remains;
+it is not a missing-source or collision red. Parent confirms the exact Mise
+Bun1.3.14 executable and approved private stage, records unchanged inputs and
+authorizes the original still-unlaunched unit IDs. Only a pending TS scaffold
+exists so far; its binary-execution group must also exclude non-Linux/x64 hosts.
+
+Corrected helper foundation: missing-source red0pass/8skip/1fail; four sequential
+cold fixed-case builds (1/4/12/13)51.455s/843.4MiB; green9tests/205assertions.
+Four no-fork parser self-tests each pass59checks;32invalid-argument invocations
+leave empty working directories. Source/helper artifacts and7inputs match;
+TypeScript passes. A final aggregation assertion misreads no-index diff exit1;
+the retained failure is followed by a read-only whitespace audit (empty Git
+outputs/no trailing whitespace/final newlines/tracked diff clean), not a test or
+build retry. Source review is active. No live collision/native job has run;
+the independent owner, remaining12variants and behavioral repair remain open.
+
+Helper C source review clears the frozen instrumentation scope. TS integration
+is held for an ordinary-test cache prerequisite regression: an exact disposable
+7-input/empty-cache copy reproduces1pass/8ENOENT failures without binary
+execution. A strict private request-file qualification mode is being added:
+ordinary tests skip only the explicitly prepared controls; matching mode runs
+all controls, while stale recipes/malformed requests must fail. No new
+environment variable or native/production case selector is introduced.
+
+Qualification-mode controls now produce ordinary1pass/8explicit skips with the
+cache still empty; matched explicit mode9pass/205assertions; stale recipe7pass/
+2intended failures; malformed request1intended failure before binary/cache work.
+TS`27df110d…2203fa3` changes only the mode gate; C/main/builder are unchanged.
+TypeScript and whitespace pass. Narrow review remains before owner work;
+none of these component results is collision/retirement evidence.
+
+Follow-up review resolves the ordinary-cache finding. A separate source-derived
+race amends helper clearance for oversized cases9/10: native overflow stop can
+send TERM before post-write/exit witnesses finish. Case8 is distinct (partial
+classification occurs only at EOF). The next helper generation must arm the
+same absolute expiry and ignore TERM before9/10 write any bytes, without FIFO
+holding or release acknowledgment. Focused source-order reds/new artifacts are
+being prepared; actual contained witness/status proof still awaits the owner.
+
+New helper`71f7c8a7…a8795e9` extracts unchanged absolute-expiry/TERM setup and
+selects it before9/10 wire output, without FIFO/hold/ack; case8 remains unchanged.
+Source-order red1pass/2fail precedes green3pass/18assertions. Six sequential
+artifacts(1/4/9/10/12/13)78.528s/754.8MiB/no swap match7inputs and static ELF/
+recipe hashes. Explicit controls13pass/307assertions; ordinary cold1pass/
+12qualification skips; stale/malformed controls reject. TypeScript/whitespace
+pass. Follow-up review is active; no live protection/status/retirement proof.
+
+The9/10 source/component correction is review-cleared. Independent-owner
+foundation is now active with fixed C parser/self-test and explicit private
+`owner-self-test` qualification mode; ordinary tests must remain cache-independent.
+This batch cannot launch normal owner/helper jobs. Live containment and
+old-source collision/provenance reds still precede any production behavioral fix.
+
+Owner missing-source red:1pass/1expected failure/14qualification skips. The first
+owner compile fails on duplicate`_GNU_SOURCE` against the existing builder flag;
+owner`3fdb4e21…88dc05`/42,190bytes and TS`202f55fb…496d7` are preserved with
+`OWNER_FOUNDATION_BLOCKED.json`. No owner binary or parser/native job ran.
+Authorization permits only that redundant line's removal and one new GNU-suffixed
+preparation unit, then planned no-fork controls if it succeeds. The original
+failed unit retains its failure state with no PID/cgroup/tasks; failed cache
+and lock are absent. Owner C is registered pending. Source review, live
+containment and contained old-source collision reds remain open.
+
+Authorized macro-only delta is20bytes; owner`dacf33d2…43267f` compiles once in
+11.953s/643.5MiB to73,080-byte static x64 ELF`f3ceca63…d7714b`. Nine source
+pins, recipe/key and saved/cached bytes match. Owner synthetic controls3,594/0;
+ordinary cold2pass/14skips; explicit owner4pass/12skips; explicit helper14pass/
+2skips/308assertions. Stale/malformed requests reject. Recorded TypeScript and
+whitespace checks pass. Three owner units have no remaining resources; original
+failed state/log/cache absence are retained. Full owner SPEC review is active;
+QUALITY and live containment qualification remain pending. No normal jobs ran.
+
+Full owner SPEC review is held: timeout transcripts can stop before entry+
+timeout; OUTPUT relay bounds/drained consistency and cleanup flags are not
+validated. Focused synthetic rejection controls and minimal owner-only validator
+corrections are next. Preserve the current3594-check source/artifact generation;
+normal jobs and QUALITY clearance remain blocked.
+
+Owner-only correction retains tests-only RED3,605pass/10named failures, then
+minimal validator GREEN3,615pass/0fail. Early deadline, relay bounds/drained
+and cleanup-flag controls use the real owner parser/finalizer; runtime loop/TS
+are unchanged. Owner`1aa3f50b…3eaf8e`, ELF77,016B`5d19f779…6ebdb8`;
+9inputs and red/green ELF/recipe hashes match. Recorded cold-cache, explicit
+owner/helper, stale/malformed branches and TypeScript/whitespace pass their
+expected outcomes. Three units have no remaining resources. SPEC re-review
+is active; QUALITY and normal collision jobs remain pending.
+
+SPEC re-review clears the two owner-validator corrections. A fresh independent
+QUALITY review now covers the entire current owner runtime/parser and TS, not
+only that diff. No normal owner/helper job is authorized pending its result;
+source/component clearance cannot substitute for live containment evidence.
+
+Full QUALITY review holds on three owner defects: case11 need not receive a
+final exec-EOF read after an already-terminal cleanup-failed path; release
+deadline proof samples too early; SIGCHLD disposition/flags are inherited.
+Owner-only correction/control design is under review. Normal jobs remain held;
+no live qualification or production behavioral repair follows from SPEC clear.
+
+Focused QUALITY correction design is cleared: case11-only optional exec-EOF
+observation; release completion measured after FIFO writer closure, with the
+cleanup baseline captured at receipt observation; explicit pre-fork SIGCHLD
+reset. No-fork signal-disposition controls are counted separately from synthetic
+parser checks. Source re-review and later live scheduling/child-wait gates
+remain required; no normal jobs are authorized in this correction batch.
+
+Owner QUALITY corrections retain RED15synthetic/2signal/4wiring failures, then
+GREEN3,661synthetic+2real no-fork signal checks and4wiring tests/32assertions.
+Owner`5e473567…82c50f`, static ELF83,064B`e0003699…4973d9`;9inputs,
+red/green recipes/artifacts and identical focused controls match. Three units
+have no remaining resources. Other8inputs/TS are unchanged; recorded cold-cache,
+explicit owner/helper, stale/malformed, TypeScript and whitespace checks retain
+expected outcomes. SPEC re-review is active before QUALITY re-review. These
+controls establish neither live scheduling nor inherited-child wait/containment
+proof; normal jobs and native behavioral repair remain held.
+
+SPEC re-review clears the three QUALITY corrections at source/component scope.
+Independent QUALITY re-review is now active. Actual scheduling, inherited
+SIGCHLD child waits, containment and old-source behavioral reds remain pending.
+
+Owner QUALITY re-review is clear at source/component scope; all five prior
+SPEC/QUALITY findings are resolved there. Next: prepare the remaining ten fixed
+helper variants in two sequential five-case batches, then the finite fixture,
+and audit all16 helpers/current owner/fixture before timed native launch.
+Preparation runs no binaries and changes no repository source. Live scheduling,
+inherited-child waits, consuming waits/ECHILD, containment and behavioral reds
+remain unqualified.
+
+All16 collision helpers, reviewed owner and finite fixture are now prepared:
+18static ELF/recipe/saved/cache identities match,9sources unchanged. New
+preparations61.940s/61.399s/11.927s use no swap; three units retired.
+One isolated clean-exit7 baseline passes: owner/helper0, actual root7, actual
+outer ECHILD/adopted0/three EOFs, frozen decoder accepts ready/started/settled.
+Caller capture2.357ms;49ms service/22.1MiB, no repeat or post-wait PID lookup.
+Raw workspace/receipts/status and audit are retained. Ordinary cases2/3/15/16
+are next; held collisions, live scheduling/signal controls and native repair
+remain open.
+
+Full old-matrix evidence review now clears its finite-fixture scope:
+6preservation controls and10defect reds. The minimal refusal/state-control
+design also clears for implementation review, not GREEN acceptance. Next is
+the fixed no-fork state purpose and retained old-source component reds; native
+main remains unchanged until that foundation's SPEC/QUALITY review. Explicit
+exec requires complete unpoisoned provenance. Repaired matrix, caller identity,
+mutations and controlled inheritance/scheduling remain pending.
+
+State foundation: API RED25pass/7missing-API failures→GREEN32pass; ordinary
+cold3pass/16skips, cache empty. State ELF47,224B`18028c76…7f088d` compiles,
+then the preparation audit fails on unrelated shared-cache lock/staging names.
+Parent artifact-specific audit matches11inputs/ELF/recipe/cache and its own lock
+absence; three units retired. Original failure is retained. Only the first
+remaining no-fork controls are authorized now—no recompile, failed-unit retry,
+unrelated-cache cleanup or native main edit.
+
+State foundation continuation retains18passes/8targeted old-source failures
+(child70); clean/full-report positives and8invalid argv vectors pass. Permanent
+TS4pass/1expected fail/14skips; stale-main/bad-hash and malformed requests reject.
+TypeScript0/empty output; whitespace passes. Controls unit145ms/50MiB/no swap,
+retired. Parent matches11current/9protected pins and raw outcomes; failed
+preparation history unchanged. Foundation SPEC review is active before QUALITY;
+no native repair or ownership qualification from synthetic controls.
+
+Foundation SPEC clears with no concrete findings. Separate QUALITY review is
+active for the full four-file fixture/build/test foundation. Native edits remain
+gated; old-source18pass/8fail evidence does not establish a repaired GREEN.
+
+Foundation QUALITY clears with no actionable findings. The minimal native
+main repair is now active: truthful started enqueue, sticky malformed provenance,
+final-reason refusal and existing protocol_exit completion. Unchanged state
+controls must turn26checks GREEN; production ELF identity will be measured anew.
+Repaired-source review precedes any repaired live matrix.
+
+Minimal native repair implemented in main`d94d7064…43295bb`; unchanged state
+controls go18pass/8fail→26pass/0fail. Recorded API32pass, ordinary3pass/16skip,
+state TS5pass/14skip, invalid argv/negative guards and TypeScript retain expected
+outcomes. New production static ELF39,992B(+272),`7ac7afc0…55d3e6`, unexecuted.
+Parent matches13inputs/99retained files/full recipes/artifacts; three units
+retired. Repaired-source SPEC review is active before QUALITY/live matrix.
+
+Repaired-source SPEC clears with no deviations. Independent native QUALITY
+review is active. Matching-generation helper/owner/fixture preparation and all
+repaired live cases remain gated on that result.
+
+Native QUALITY clears at source/component scope with no concrete findings.
+Matching repaired-generation preparation is active:16fixed helpers, then owner/
+fixture, with the already-measured state/default artifacts in a new20-artifact
+index. Preparation runs no native jobs. Live matrix, mutations, caller identity
+and controlled inheritance/scheduling remain pending.
+
+Matching preparation complete:18cold builds+2prepared copies,20static artifacts/
+full recipes/13pins match; five units retired, no swap. New index
+`6dfd4824…c49df1`; old index unchanged. Parent audit clears the generation for
+the planned repaired16-case matrix, now active in six sequential finite units.
+Refusal acceptance requires ready-only/helper70 plus actual retirement facts,
+not helper exit70 alone.
+
+Repaired matrix retained16/16 expected outcomes once:10ready-only/helper70
+refusals and6preserved valid transcripts/helper0, with actual root waits/
+native+outer ECHILD/adopted0/three EOFs. Parent raw audit matches13pins/
+20artifacts and six retired units; stored-byte decoder replay matches all16
+without native repetition. Independent matrix evidence review is active.
+Mutations, caller identity and controlled inheritance/scheduling remain open.
+
+Independent review clears the repaired16-class finite-fixture matrix with no
+concrete findings. Pure affected checks pass126tests/2,281assertions; unit
+166ms/78MiB/no swap, retired, no native artifact/compiler execution.
+Mutation and caller-cause-identity controls are now under parallel read-only
+design investigation. No new execution is authorized yet; sealed escape/
+helper-kill/adopted2 experiments are not repeated.
+
+Mutation design proposes private exact-copy mirrors, six no-fork component
+mutants and additive deterministic cause/timestamp controls. Review is pending;
+production source/fixture generation and repaired matrix remain unchanged.
+Premature-owner-exit runtime qualification stays open: source-wiring checks and
+retained predecessor escapes cannot be relabelled as a fresh runtime mutant.
+
+Caller design proposes a distinct fixed no-fork ready-only responder through
+the unchanged fixture caller, testing exact first-cause identity plus retained
+credit/evidence/admission after exit70 and parent-resource retirement. It does
+not claim actual native STOP/exec timing or production cancellation integration.
+Both mutation and caller designs are in independent review before execution.
+
+Both bounded designs clear independent review. Six component mutants plus a
+31-check private baseline are now authorized, with no repository source changes
+or native jobs. Caller implementation will observe already-closed child lease
+wrappers correctly; that work follows mutation review and is not executed yet.
+Premature-exit runtime and controlled inheritance/scheduling remain open.
+
+Mutation construction stopped before execution:29-name inventory wrongly
+included four stop-reason strings. Parent confirms25actual check names and
+authorizes a separate corrected generation with identical C/mutation bytes.
+Generation1 remains preserved;0builds/units/native runs occurred. No mutation
+acceptance or premature-exit runtime proof is claimed.
+
+Mutation generation2 retains baseline31/31 GREEN and six targeted behavioral
+reds: old settlement24/7, false started29/2, first cause26/5, renewed grace28/3,
+unchecked started30/1, size-only exception30/1. Eight invalid argv pass; seven
+units retired. Parent audit matches successor/transforms/artifacts/raw outcomes;
+13repository pins,20artifacts,583references, git index and generation1 unchanged.
+Independent implementation/evidence review is next before caller-builder edits.
+Premature-exit runtime remains open; quiet-gate wiring is not a runtime kill.
+
+Independent review clears all six private component mutation checks with no
+concrete findings. Caller foundation is active: missing-API RED first, then the
+fixed responder/build purpose and opt-in tests with pure checks only.
+Compilation and valid caller jobs await separate foundation source review.
+Premature-exit runtime, inheritance/scheduling and broader release gates remain
+open; no production caller migration is included.
+
+Caller API RED0pass/8expected missing-function failures retained. UnitA's
+post-test aggregate rejects Bun's undefined no-signal field; builder unchanged,
+no compilation/native invocation. Parent matches raw RED/13pins/106copies and
+retired unit. Continuation authorizes only remaining source/pure work, with
+signal-disposition correction in new runners; original failure is preserved
+and RED is not repeated.
+
+Caller four-file source implemented; pure checks not yet run. Mirror regex
+misreads generated adapter text as an import. Parent syntax-aware scan resolves
+the ten actual runtime files and authorizes corrected private construction only,
+then first pure-GREEN UnitB. Source hashes fixed; both prior evidence failures
+retained. No compiler/preparation/native execution has occurred.
+
+Caller pure checks pass50tests/254assertions; cold1pass/3skips and four guards
+reject as expected. UnitB retired. Typecheck stops at one optional-exit TS2769;
+parent authorizes an explicit missing-exit guard and new-generation verification,
+not a cast or weaker oracle. Failed typecheck retained; no native operations.
+
+Corrected typecheck exits0/empty logs; cold1pass/3skips, four guard rejections
+and whitespace pass. Parent matches four current pins/12historical pins/
+106copies/20artifacts/git index; new pure unit retired. Caller foundation SPEC
+clears with no findings; independent QUALITY is active. Responder preparation,
+parser/deadline controls, actual caller identities and negatives remain pending.
+
+Caller foundation QUALITY clears with no concrete findings at source/pure
+scope. Single fixed-responder preparation is active; no runtime execution is
+included. Parser/deadline/error controls and two caller identity jobs follow
+prepared-artifact and harness audit under separate bounds.
+
+Standalone responder prepared cold:8,400-byte static ELF`791f8228…e2ce2c`,
+full recipe/cache/manifest match. Unit13.810s/853.1MiB/no swap, retired; parent
+matches2,673protected files. No executable invocation. Finite control harness
+construction is next, with parent audit before runtime controls.
+
+Fixed15-control harness constructed but unexecuted. Parent flags unnecessary
+environment enumeration for removal; independent pre-execution harness review
+is active. No responder runtime, invalid argv or caller job has run.
+
+Harness review holds only the environment guard. Parent removes it in a
+separate preserved generation; all other gates/catalog/pins unchanged. The
+fixed15controls are now authorized once in a35s/30s bounded unit. Stop on any
+unexpected result; actual caller-identity jobs are not part of that unit.
+
+Responder controls stop at13: first12 judged passing, then STOP-held-open exits70
+at10.808ms with both sentinels instead of expiry73. Receipt EOF/close missing;
+5s safety backstop, no signal. Last2controls and all caller jobs unlaunched.
+Failed unit retired; raw evidence/source/artifact generation retained. Parent
+audit matches13outcomes/20pins/2,673references. Descriptor-lifetime diagnosis
+is read-only; no retry or C/Bun defect attribution yet.
+
+Bun tag-source diagnosis invalidates persistent-pause/extra-pipe child-close
+assumptions, but physical fd3/fd4 cause is unresolved. One single-case syscall
+trace probe is under evidence-only construction; no transport/source change,
+forced GC,15-case replay or new execution is authorized yet.
+
+Single-probe source/command audit clears: exact original capture function,
+20pins/2,870references/six installed tool hashes match. One new syscall-traced
+held-STOP observation is authorized under20s/15s and8MiB cap. It is not a failed
+unit retry or qualification; remaining controls/caller jobs stay blocked.
+
+Traced held-STOP does not reproduce: STOP5→EAGAIN→expiry73 at3.008s, actual
+receipt EOF/wait73; trace175,213B, unit retired. Parent confirms wrapper-close
+before JS-exit is not pre-native-exit closure (kernel close follows native exit).
+Original70/missing-EOF cause stays open. Owned-transport direct qualification
+is proposed for review, using unchanged caller channels plus kernel lifetime
+oracles; no new generation or caller execution authorized yet.
+
+Independent review confirms the callback-order defect and clears owned-channel
+design for construction only. New seven-direct-control source will use the
+unchanged factory; kernel trace/cap/EOF/wait/resource gates remain mandatory.
+Original extra-pipe cause remains open; no new execution or caller jobs yet.
+
+Owned-channel seven-control draft constructed and syntax-scanned only.
+Independent implementation review is active in`ses_e1238d444ffe6Gvm7hscO9CBpR`.
+Parent matches packet/draft,20source pins/2,930references/six tool binaries and
+prepared artifact/recipe; runtime prefix absent. No factory/native execution;
+first-use authorization and complete runtime/kernel audits remain pending.
+
+Owned-control implementation review clears SOURCE scope with no findings.
+Seven fixed controls are authorized once under35s/30s and8MiB trace bounds,
+with unchanged factory/caller/responder. No invalid-argv replay or caller jobs.
+Local results stay unqualified until complete external kernel/resource audit.
+
+Seven owned-channel controls match locally70/72/72/72/73/73/71; unit0,
+6.167s/22.1MiB/no swap, retired. Trace994,828B retained. Kernel review holds:
+positive stdout/stderr deliver34B each then close without zero-return reads.
+JavaScript end is not kernel EOF proof. Parent matches20pins/2,930references/
+21artifacts/six tools/index and rejects exactly those two missing observations.
+Other endpoint/held-reader/receipt-EOF/wait/absent-fd4 facts clear within scope.
+Read-only diagnosis continues; no retry or caller jobs authorized.
+
+User approves the evidence-only EOF observer successor and continued release
+execution. New witness plan retains the missing-zero regression, one read per
+output with live identity checks, source/pure review before one positive-only
+trace, then existing caller identities if accepted. No whole-seven replay or
+routine approval stops; production/release acceptance criteria are unchanged.
+
+EOF observer pure RED0/34→GREEN34/0,161assertions; source review clears.
+One positive-only traced observation is authorized under20s/15s/8MiB bounds.
+Owner now permits local commits, Greptile review of actual work and TREX setup.
+No push/PR/merge/publication. Current evidence batch keeps its index generation;
+coherent commits follow retirement rather than invalidating active pins.
+
+Positive EOF observation now supplies both exact-socket count1 read0 witnesses.
+Independent combined control review and parent audit clear old six negatives+
+new positive; old missing-EOF trace and extra-pipe anomaly stay retained.
+Two unchanged actual-caller identity tests are authorized once, without invalid
+argv replay. Fresh commit checks:141tests/490assertions and TypeScript exit0.
+TREX current metadata confirms active/config-matched/no rebuild; no open PRs,
+so simulations remain skipped rather than creating a PR.
+
+Actual caller identity batch passes2/0,114assertions, two filtered tests not
+executed; no invalid-argv replay. Original/secondary identities and retained
+credit/admission/workspace assertions pass after resource retirement.
+Parent accepts raw results without rerunning despite the launcher's `(pass)`
+parser mismatch; failed aggregate retained. Security commit gate finds one
+misordered inventory row; lexical correction yields24pass/1,929assertions.
+All pinned native batches are retired, permitting the authorized scoped commit.
+
+Local checkpoint committed: `e1c8fabce529162ddd2788dc6c7b116eda6142a9`,
+53 native-foundation files; parent `26f0d0ba`. No push. Unrelated dependency/UI/
+inventory-disposition edits remain uncommitted and working-tree bytes preserved.
+The retired evidence batch's index `9d20ef5d…1cab7` is archived as
+`/tmp/opencode/aerotui-native-foundation-commit-20261118/index.before`;
+the authorized new index generation is `1947ba7b…705103`.
+
+One Greptile review of exactly this commit fails remotely after10.582s, exit1,
+no findings: `d0c8a619-6aec-42c2-aa78-cf5a6f9fd7e1`. Read-only review-show
+returns the same generic error, no additional IDs. No retry/resume is performed;
+owner confirmation is required for a retry. TREX is active/config-matched, not
+evidence that local repairs passed remote tests; no PR exists to simulate.
+Four disposable caller negatives remain next, then remaining native gates and
+production XFOIL ownership/admission/storage/shutdown integration. SEC-2026-010/
+011, five-platform/full-workflow/install/soak/scientific/student gates stay open.
+
+Caller-negative source generation1 is constructed but unexecuted. SPEC review
+holds its assertion-only kill classifier: a setup error at test180 or exit71 at
+test187 can masquerade as the intended regression. A separate generation with
+bounded prerequisite observations and data-only judge reds is proposed. Existing
+tests/decoder/native responder/transport stay frozen; no native job is launched.
+
+Correction design clears source/pure work only: the private observer must latch
+the actual outgoing rejection, track secondary values actually received by
+`fail()`, and report exact native ingress plus injection/retirement prerequisites.
+Generation2 construction includes synthetic judge RED/GREEN controls; native
+runtime remains held for exact source reviews and separate authorization.
+
+Next compiler gate has an identified source boundary:
+`scripts/native-opentui.ts:63–78,110–115` invokes TERM/KILL from abort, timer and
+observer callbacks outside `finish()`'s cleanup catch. Denied-signal controls must
+exercise those callbacks before any repair; current compiler greens cover
+successful signals and missing-probe proof only. No compiler is launched here.
+
+Caller-negative generation2 source/pure checkpoint: old-judge RED0/2 expected
+false-kill demonstrations, corrected judge GREEN12/0/193assertions. Source/pure
+SPEC clears; parent audit matches212sealed files and143,621historical/gen1
+paths, unchanged tests, observer/mutation diffs and both retired pure units.
+Independent QUALITY review is active. Native runtime remains unlaunched.
+
+Generation2 QUALITY clears source/pure scope. Parent's retained Bun1.3.14 log
+inspection then identifies a presentation mismatch: decorated constructor names
+and multiline received Error source/stacks are not accepted by the proposed
+judge. Native launch stays held. One separate four-assertion pure Bun formatting
+calibration is authorized; it imports no fixture or native integration code.
+
+Pure formatting calibration completes0/4expected failures/4assertions. Parser
+generation3 retains RED1/3expected failures and GREEN20/0/407assertions; parent
+matches242sealed files,143,857protected paths and unchanged65mirror files.
+SPEC holds its all-application-stack restriction: legitimate helper-exit Errors
+can carry the retained Bun runtime frames. A minimal generation4 allowlist
+correction and pure regression are authorized. No native negative is launched.
+
+Generation4 pure RED2/1expected failure, GREEN25/0/413assertions; SPEC clears.
+Parent matches245sealed files/144,101protected paths and unchanged65mirrors/
+observer/four mutations/full artifact records. Both pure units are retired.
+Final QUALITY review is active; native baseline/four-mutant execution is held.
+
+Generation4 QUALITY holds an ignored-frame counterexample: unparenthesized
+unknown stack frames bypass the diagnostic-parser allowlist. No native job has
+run. Stop incremental parser changes for an architecture decision: prefer
+structured observed caller values/provenance plus unchanged assertion anchors
+over using Bun's pretty Error rendering as a value oracle. All prior source/
+pure generations and failures remain retained; production/release gates stay open.
+
+Owner chooses to retain both structured evidence and an evolving deterministic
+parser as the non-LLM validation path. The judge itself has no LLM dependency.
+Generation5 will replace selective stack extraction with complete supported-frame
+parsing and strict unknown-frame rejection, retaining all structured proof
+gates. Source/pure construction only; native execution remains unauthorized.
+
+Generation5 complete-parser checkpoint: RED1/4expected ignored-frame failures,
+GREEN36/0/522assertions. SPEC clears; parent matches248sealed files/
+144,347protected paths and unchanged65mirrors/observer/four mutation diffs.
+Both pure units retired. QUALITY review is active; native tests are unlaunched.
+
+Generation5 QUALITY clears, and the authorized native caller batch starts once.
+Observed baseline passes2/0/114assertions. Cause-overwrite fails at immutable
+test187 with the expected native70/ready/sentinel/retirement/reference facts,
+but the aggregate rejects it: a source excerpt contains the literal
+`caller closure/retirement deadline`, mistaken for a live deadline error.
+Bun bail output also omits numeric summaries. No mutation kill is accepted by
+the parent yet; remaining three cases are unlaunched. Both attempted units
+retire normally. All248sealed source files/144,347historical pins and index
+match. Raw partial batch is retained under`caller-disposable-negatives-launch-v5/`
+and`caller-disposable-negatives-executor-v5/`; no retry or correction.
+
+Owner steers priority to a source-checkout "Python API: Not found" warning.
+Read-only diagnosis finds the default OpenVSP resolver selects mise Python
+3.11.17, which cannot discover openvsp/numpy/pandas. Existing NeuralFoil venv
+points to removed mise3.11.14; its packages and the local OpenVSP files remain.
+A new headless import/version-only diagnostic uses current3.11.17 with those
+existing package paths and successfully imports OpenVSP3.46.0:267ms/105.1MiB,
+no swap, normal exit0, retired unit. No model/solver operation, install,
+environment repair or user configuration change is performed.
+Evidence:`/tmp/opencode/aerotui-python-api-warning-20261118/`.
+
+The latest native foundation commit changes no OpenVSP status/detection files.
+The current VSP status layer also collapses interrupted/broken inspections into
+"Not found", so the generic label cannot establish missing installation by itself.
+Python environment/discovery repair is the immediate next issue; the stopped
+caller batch and its pending parent/evidence review remain preserved.
+
+### Python reconnect completed — actual source app-home context
+
+Owner authorizes reconnecting the existing packages without installation or an
+OpenVSP rebuild. The three existing NeuralFoil venv Python links now resolve
+through mise's stable `3.11` alias (currently3.11.17); `pyvenv.cfg` home,
+executable and version match. Original metadata and link targets are backed up.
+Two path-only `.pth` files expose the existing local OpenVSP modules and app
+packages. Current managed Python pip/setuptools retain priority over the reused
+app packages. All17,152 pre-existing package files match their saved SHA256;
+no downloads, package installation or package deletion.
+
+Source `checkVSPAvailability()` changes from API:false to API:true,
+OpenVSP3.46.0/VSPAERO:true (326ms/51.1MiB/no swap, retired). The restored app
+venv imports NeuralFoil, OpenVSP3.46.0, NumPy2.4.6 and pandas3.0.4.
+The first dependency report deliberately used a private `AEROTUI_HOME`, hiding
+the actual managed venv; its NeuralFoil `not-checked` result is retained as
+isolation-context evidence, not a broken-environment diagnosis.
+
+A new actual-app-home source check, with no `AEROTUI_HOME` override, selects
+`~/.aerotui/neuralfoil-venv/bin/python`, imports NeuralFoil successfully, and
+reports all three dependencies detected. VSP status reports API:true,
+VSPAERO:true/version3.46.0/error:null. Unit exits0 in1.038s/117MiB/no swap;
+MainPID0, empty cgroup, tasks unset. No model or solver operation runs.
+Evidence and backup:`/tmp/opencode/aerotui-python-reconnect-20261118/`,
+including `actual-home/`. Existing running VSP views may require `r` to refresh.
+No application source changes are needed for this environment repair.
+
+Fixture-backed regression selection after reconnect:50pass/0fail/
+154assertions across dependency host probing, OpenVSP probing and NeuralFoil
+import side effects. One bounded unit,4.231s/306.5MiB/no swap, exit0,
+MainPID0/empty cgroup/tasks unset. These use private fixture environments and
+do not run the native supervisor or a scientific solver.
+Raw evidence:`/tmp/opencode/aerotui-python-reconnect-20261118/regression/`.
+
+### Caller judge continuation — retained result recovered without native replay
+
+Independent retained-log review confirms the generation5 cause-overwrite
+failure is the immutable test187 identity mismatch, with helper-exit secondary
+reference provenance and the required native/ingress/closure facts. The stopped
+judge misclassifies the numbered source183 deadline literal, then would reject
+Bun bail's absent numeric summaries. Original rejected aggregate stays sealed.
+
+New pure-only generation6 retains RED1pass/2expected failures and
+GREEN47pass/0fail; SPEC holds malformed numeric-summary candidates that are
+silently ignored. Generation6 remains sealed. Separate generation7 adds strict
+candidate grammar/summary-region checking, retaining another RED1pass/
+2expected failures and GREEN50pass/0fail. Prior522 assertions,120generation6
+helper checks and187new checks are separate counters. Native invocations0.
+Both generation7 pure units retire; GREEN149ms/13.8MiB/no swap.
+
+Exact generation7 source/pure SPEC and independent QUALITY clear. Parent audit
+matches144,347historical paths,248generation5 files,40generation6 files and
+43generation7 source/archive files, with HEAD/index unchanged. A separate
+authorized data-only successor evaluation accepts the retained baseline and
+cause-overwrite targeted mutation kill. Cause-overwrite's absent reported
+pass/fail/assertion/filtered counts remain null; derived markers are separate.
+No baseline or completed mutant is rerun. Both structured observations and the
+complete deterministic parser remain mandatory, with no LLM runtime dependency.
+
+Source seal:`4c10284cbe3dea5bb4a50c6c7093f961b87d723753a728a7c4fcf87ed5728bbf`.
+Evidence stage prefixes:`caller-negative-judge-source-v7/`,
+`caller-negative-judge-parent-v7/`; matching in-repo review copies are retained.
+The three remaining caller negatives are unlaunched. Their exact continuation
+launcher/authorization and all broader native/production/R0–R12 gates remain.
+
+### Three remaining caller negatives — first-use continuation completed
+
+A separate sealed continuation selects only `exit70-proof`, `released-credit`
+and `wrong-transcript`; baseline/cause-overwrite remain untouched. Eight bounded
+source/JSON/AST checks pass; exact source/configuration SPEC and QUALITY clear.
+Separate0600 authorization binds continuation/launcher/templates/GEN5 source/
+GEN7 judge/retained result/preservation hashes. Every case has fresh private
+directories/new unit IDs. Separate preflight logs persist before interpretation.
+
+One authorized continuation completes all three planned mutation judgments:
+exit70-proof test180, released-credit test229 and wrong-transcript test208.
+Unit runtime/peak:66ms/20.3MiB,59ms/19.6MiB,61ms/20MiB; all normal exit1,
+no timeout/resource failure and retired. Each preserves required actual
+native70/ready-only/sentinels/closure observations. Numeric bail summaries remain
+absent/null, not inferred. Parent executor6.551s/112.5MiB/no swap, normal exit0,
+retired. No completed case or sealed failed experiment is repeated.
+
+Parent post-audit matches144,347historical paths,62preservation pins,
+248GEN5/43judge/12continuation files and current three unit retirement states.
+HEAD/index unchanged. Source-bound maximum3 is not a traced native count.
+Independent raw-result review remains active before narrow caller-control
+acceptance; production integration and all broader native/R0–R12 gates stay open.
+
+Evidence prefixes:`caller-negative-continuation-source-v7/`,
+`caller-negative-continuation-launch-v7/`,
+`caller-negative-continuation-preflight-v7/`,
+`caller-negative-continuation-parent-v7/`.
+
+Independent raw-result review now clears the narrow four-mutant caller-control
+prerequisite, combining these three first-use results with retained baseline and
+cause-overwrite evidence. Exact proof record:
+`caller-negative-continuation-parent-v7/CALLER_MUTATION_QUALIFICATION.json`.
+Structured prerequisites and deterministic parsing both remain mandatory;
+original rejected evidence stays unchanged. No native descendant/kernel-EOF,
+production, security, platform or full-release gate is promoted.
+
+### Next bounded slice — partial channel-factory cleanup, source only
+
+The next design targets the documented pre-lease cleanup gap, not a replay of
+post-spawn disposal or sealed native controls. Current source can propagate a
+secondary listener-close rejection before later resource waits while the fixture
+owner releases preparation credit. This remains a source-backed hypothesis.
+
+A new two-case no-helper diagnostic is constructed: ordinary cleanup baseline
+and held-real-listener cleanup rejection, with test-owned final retirement before
+the credit-lifetime assertion. It observes current error identities without
+approving a new error API. All process-creation entry points are trapped before
+caller import; production/caller/native/decoder/builder bytes remain unchanged.
+
+Text/JSON and pinned Bun syntax/import scans pass in separate bounded retired
+units. Exact source/safety SPEC clears; source seal
+`9e1a4f0b746ff8a3f3eabbfe0c1e2c2cfa914da734eb52bee8731875753af7e7`
+is preserved under `channel-partial-cleanup-20261118-v1/diagnostic-source-v1/`.
+Pure deterministic result-judge tests, independent QUALITY and separate exact
+runtime authorization are pending. Factory/helper invocation counts remain0;
+no defect reproduction or cleanup qualification is claimed.
+
+### Partial factory cleanup — single injected defect reproduced
+
+The no-helper diagnostic now runs once under separately reviewed/pinned
+controller v2. Baseline passes; the only fault failure is the frozen preparation
+credit assertion at335, expected1/received0. Bun reports1pass/1fail/
+75assertions. Captured fault state has a real listening server,0of2sockets
+closed, exact secondary callback-error identity at factory/caller and active
+reservation0. Admission is closed, but no record retains this preparation.
+All seven child-creation counters stay0; no helper/compiler is selected.
+
+Both real listener/socket sets are subsequently retired by test-owned saved
+methods before assertions. This does not qualify factory cleanup. Unit49ms/
+16.6MiB/no swap, normal exit1, MainPID0/empty cgroup/tasks unset. Parent
+executor4.604s/163.1MiB/no swap, normal exit0 and retired. No timeout, setup,
+unhandled-rejection or test-retirement failure. Both deterministic parsing and
+structured gates accept only the expected RED; `safeCleanupQualified:false`.
+
+Controller v1 is preserved/held after source-review findings. V2 adds bytecode
+suppression and complete initial/final auditing, retaining six stubbed RED
+failures then five GREEN methods. The25pure-judge methods remain unchanged.
+Current diagnostic/judge/controller archive/input/index and144,347historical
+path pins all match in fresh parent audit. No production/caller/native/decoder/
+builder change, native experiment replay or evidence cleanup.
+
+Evidence stage:`channel-partial-cleanup-20261118-v1/`, including
+`runtime-evidence-v1/`, `preflight-v1/`, `parent-v1/`; matching review copy:
+`.review/channel-partial-cleanup-runtime-v1/`. Independent raw-result review
+is pending. Repair/error-representation design and partial-factory qualification
+remain open; no production/security/platform/full-release gate is promoted.
+
+Independent result QUALITY `ses_e1094339affem6CO7YjKoK60Jp` now accepts this
+narrow defect reproduction. Record:
+`channel-partial-cleanup-20261118-v1/parent-v1/DIAGNOSTIC_REPRODUCTION.json`.
+The diagnostic is complete; partial-factory cleanup remains held for repair.
+
+### Retained preparation repair — implementation and fresh regression cohort
+
+Owner directs continued work through repair and remaining gates, without
+milestone-completion stops. The repair now separates physical listener/socket
+closure from failed cleanup operations. A typed partial owner carries exact
+original/cleanup identities; the fixture publishes a distinct preparation
+record, retains credit/admission and workspace, and invents no helper/PID proof.
+Fixed1s preparation-retirement passes share concurrent requests and allow only
+explicit retry of completed failed close requests.
+
+Fresh no-helper cohort retains RED6pass/11expected failures/117assertions,
+then GREEN17pass/0fail/580assertions in2.106s/21.8MiB/no swap with retirement.
+It covers Error/null-prototype/throwing-toString/undefined/null setup identities,
+opaque cleanup throws, live held listeners, bounded withheld callbacks,
+concurrent failed/successful retirement passes, retained credit after physical
+closure, independent destroy attempts and paused/nonconsuming five-pair success.
+All child-creation exports are trapped before caller import. No helper/compiler
+or solver executes; no sealed diagnostic/matrix/caller case is repeated.
+
+Local TS7 initially identifies two test-only async Boolean narrowing issues;
+erased type annotations correct those assertions with identical emitted JS.
+The next bounded TypeScript check passes. Parent source/history audit records
+only two declared current factory/caller deltas,144,345other historical paths and
+all143core/native/artifact/index pins unchanged.
+
+SPEC and independent QUALITY hold the first repair for an in-flight directory
+removal race; SPEC also identifies the new preparation deadline affecting
+successful full-lease disposal. Neither is waived by the17passes. Three fresh
+race/compatibility regressions are being constructed before correction.
+First repair source/raw evidence:
+`.review/channel-preparation-owner-repair-v1/`. No preparation gate is promoted.
+
+In parallel, inherited-SIGCHLD consuming-wait source qualification is being
+prepared under `2026-11-18-inherited-sigchld-waits-plan.md`. It keeps exec-entry
+inheritance distinct from live reset semantics, with a neutral outer launcher.
+This is source preparation only, not a native build/runtime authorization.
+
+### Retained preparation repair — scoped acceptance and collection isolation
+
+Both disposal review blockers are corrected: successful leases keep their prior
+physical-closure disposal lifetime; all partial retirement passes retain the
+same in-flight directory-removal operation and its failure. Live directory
+state distinguishes retained evidence from removal still in progress.
+Corrected20-case SPEC and independent QUALITY are clear.
+
+Late-accept coverage uses a real accepted socket with deferred delivery after
+closing and parent destruction. The one-guard private mutant fails at the escaped
+handler-error assertion; repaired source passes52assertions with actual closure,
+no fallback or process calls, and permanently retained credit/evidence.
+Late-accept source/result review is clear.
+
+A subsequent collection check finds the three standalone cohorts' mocks and
+TMPDIR validation were unconditional. Collection RED expects0/receives3 import
+failures. An opt-in guard now precedes all mocks, SUT imports and validation;
+collection GREEN passes1test/9assertions with all seven child-process function
+references and filesystem `rm` unchanged. Its scoped review is clear.
+
+Fresh guarded cohorts pass17/580,3/75 and1/52 tests/assertions—21functional
+repair tests/707assertions total. Collection safety adds1/9; inventory parity
+adds1/2. Local TypeScript-v7 passes. All bounded units retire; no swap, helper,
+solver, native experiment replay, download, commit or publication.
+
+Final scoped source/evidence audit:
+`.review/channel-preparation-owner-repair-guarded/parent/GUARDED_AUDIT.json`.
+It compares144,347historical paths with exactly the declared factory/caller
+deltas;144,345others and native/artifact/index pins remain unchanged. The source
+inventory has exactly four additional pending rows, not a completed security audit.
+Prior failures and all pre-guard evidence remain immutable.
+
+The preparation-resource slice is accepted; broader release gates are not.
+Next: inherited-SIGCHLD combined judge, exact bindings and bounded controller.
+The19-file source packet has source/safety SPEC and QUALITY clearance. Local
+Zig0.16.0 archive55,478,392bytes and compiler ELF172,641,672bytes are identified
+from retained bytes; two existing helper/fixture ELF pins match. No compiler
+has executed and no inherited-wait case has run.
+
+### Inherited-wait deterministic judge and unchanged-decoder replay
+
+The pure combined judge now validates ordered bounded IWR1/IWA1/IWB1/IWC1/IWD1/
+IWT1 data, exact integer masks, three retained recipe forms, independent raw
+XEC consuming root status7/ECHILD, owner/helper waits and EOFs, exact fd4
+whitelist and separately bound decoder replay. Trust is authenticated by the
+parent outside captured data; the judge performs no process/file/service work.
+
+Initial always-rejecting RED retains16methods/ten intended positive failures.
+The first implementation run exposes two negative-test defects: the mutation
+helper restores the report digest it was meant to corrupt. Corrected tests
+preserve the corrupted controller and rebind only its decoder digest. A source
+preflight rejects an incorrectly indented successor before test execution.
+Review then identifies omitted Python keywords escaping the rejection contract;
+six omission RED failures precede the defaults-only fix. Current GREEN is
+17methods in1.996s/13.7MiB/no swap, retired, with scoped review clearance.
+All failed generations are preserved in the judge v1/v2/v3 packets.
+
+The unchanged-ABI1 decoder replay core retains22tests/50assertions; its scoped
+review is clear. A standalone stdin wrapper retains9CLItests/58assertions,
+including both signal modes, PID1/2147483647, bytewise chunks, full IWD1 key order,
+canonical refusal cases and actual source/runner hashes. Its local TypeScript
+check and scoped wrapper review pass. Private build-controller preparation is
+ongoing under `2026-11-18-inherited-sigchld-execution.md`; preflight and actual
+replay-process waits remain independent controller obligations.
+
+No C compiler or inherited-wait native binary has run. These synthetic checks
+qualify data handling, not actual consuming waits or public release readiness.
+
+The one-build pure authority/command planner retains13methods passing after
+four intended positive RED failures (1.086s/14.4MiB/no swap, retired), with scoped
+review clearance. Six installed tool hashes/modes and CPU0/1 affinity are read
+and retained. A short PrivateNetwork capability service executes only
+`/usr/bin/true` and exits0; it is not a compiler or qualification run.
+
+Post-unload inspection returns LoadState=not-found, empty InvocationID/cgroup
+and default resource properties. Therefore the actual build executor must bind
+live unit/driver identity behind a pre-compiler ready/GO barrier and later check
+the captured kernel cgroup. Test-first executor construction is active; no actual
+build authority, compiler invocation or inherited-wait case exists yet.
+
+### Private-build executor and driver components
+
+The corrected executor's first GREEN passes16methods. Review identifies a
+collection request bound141000ms versus its earlier driver-response bound121100ms.
+A successor retains two expected RED failures, then applies one minimum to
+both request and validation:18methods pass in0.389s/14.7MiB/no swap, retired;
+scoped review is clear.
+
+The injected TS driver core passes98tests/757assertions after its96pass/
+2positive-failure RED. Current test-source GREEN is49ms/37.6MiB/no swap;
+local TypeScript passes. Test trap/matcher type failures and a rejected
+emitted-JavaScript-equivalence check remain retained. Driver-core review is
+pending; no real main, builder import, compiler or output ELF ran.
+
+Real private filesystem helpers pass14methods and component review. Tests
+include nofollow ancestry, exclusive copies/writes, source changes and uncertain
+close ownership. Three close-fault REDs reproduce descriptor abandonment;
+the successor closes independent descriptors once and retains primary causes.
+The corrected attempt counter excludes earlier lifetimes of the same integer fd.
+Evidence packaging records special-node metadata instead of opening named pipes;
+the failed partial copy stays retained.
+
+Next work is actual bounded process capture and real adapter/main wiring under
+`2026-11-18-inherited-sigchld-execution.md`. No component acceptance grants build,
+native execution, security or public-release acceptance.
+
+The injected driver core's scoped review is now clear. Real service text/
+procfs/cgroup primitives pass9methods with scoped review; they do not execute
+systemd commands or establish a build service's retirement by themselves.
+Real bootstrap staging passes9methods, but its dependency loader is held:
+regular-file/nofollow/nonblocking and pre-hash byte bounds need a test-first
+repair before integration.
+
+The physical-driver18-test RED attempt encounters errno122/EDQUOT while retaining
+output; its verdict is unavailable, not an accepted RED. The test unit exits1
+with MainPID0. Partial files and all earlier evidence remain preserved. `/tmp`
+is usrquota-enabled despite9.5GiB filesystem free; the worktree filesystem has
+297GiB free. The failed attempt remains unaccepted. After quota relief and a
+successful non-root 128 MiB allocation, the requested fresh run with unchanged
+test sources produced the intended RED: **13 pass, 5 expected failures,
+34 assertions**, exit 1 without timeout, MainPID 0 and empty ControlGroup.
+Raw output and pins are retained in
+`/tmp/opencode/aerotui-inherited-sigchld-driver-real-20261118/red-post-quota-v1/`.
+Physical driver I/O is implemented as a separate successor. Its first candidate
+exposed early disposal of the root directory handle during the asynchronous
+walk. That failed run is retained. The corrected `green-v3` passes
+**18 tests / 243 assertions**, exit 0, 1.101 s, with MainPID 0 and an empty
+ControlGroup. Both RED attempts and the test sources were preserved. The
+adapter-only TypeScript check passes; the wider check found three diagnostics
+in unchanged test/fixture sources. There is no driver main or builder import;
+shared clock, real parent wiring and native qualification remain open.
+
+Review found missing root-inode binding during artifact reads and missing
+READY/GO receipt revalidation. The v4 cohort adds three regressions that
+fail on v3, then passes **21 tests / 248 assertions** with both checks in place.
+Exit 0, 1.393 s, MainPID 0, empty ControlGroup. Targeted TypeScript checking
+passes for the adapter and fixtures, and scoped follow-up review confirms both
+fixes. The test evidence and source pins are in
+`/tmp/opencode/aerotui-inherited-sigchld-driver-real-20261118/{red-v4,green-v4}/`.
+
+The test-only bootstrap binds READY and GO on Linux `CLOCK_MONOTONIC`;
+`green-2` passes both original handshake tests. Review held v1 because a
+successful GO rename could still be reported as a refusal. V2 RED reproduces
+that outcome for post-rename directory sync failure and a simulated parent
+deadline crossing at the real rename. GREEN passes **4 tests in 0.881 s** and
+targeted TypeScript exits 0. Both faults report committed GO, refuse a second
+publication and retire the live inert service: stop and wrapper wait return 0,
+and both cached kernel cgroup paths return ENOENT. Evidence:
+`/tmp/opencode/aerotui-inherited-sigchld-bootstrap-20261118/{red-commit-v2,green-commit-v2}/`.
+Scoped follow-up review found no material issue in the v2 changes. The parent
+cutoff is not enforced by the child. Production parent wiring, build authority
+and native qualification remain open.
+
+Staging v2 rejects a FIFO without waiting for a writer and enforces a
+65,536-byte dependency limit with at most one overflow byte read. The old
+loader hit the FIFO watchdog, read 73,729 bytes after growth, and accepted a
+same-byte replacement. The successor checks the opened file and its named
+identity before verifying the existing content pin. **15 staging tests pass
+in 0.037 s**; the three expected RED failures and all 26 sealed v1 files are
+preserved. Scoped review found no remaining loader issue. Evidence:
+`/tmp/opencode/aerotui-inherited-sigchld-stage-20261118/{red-dependency-v2,green-dependency-v2}/`.
+No owner build or native qualification ran.
+
+Bounded process capture passes **11 tests in 0.638 s** in a fresh user
+service. The normal-output test forwards real syscalls and observes exactly
+one zero-byte read on each pipe and one consuming `waitpid(child_pid,
+WNOHANG)` with raw status 0. The initial RED and unchanged tests are
+retained. Evidence:
+`/tmp/opencode/aerotui-inherited-sigchld-capture-20261118/{red,green}/`.
+Only benign Python children ran; this is not production-launch or
+cached-kernel cgroup retirement evidence.
+
+The inert parent adapter connects exclusive staging, bounded capture and
+READY/GO. **3 tests pass in 3.578 s**: one fresh probe reaches the blocked
+import before the shared 3 s monotonic cutoff, one rejects at the cutoff
+without GO, and a wrong authority digest leaves no staging effects. Both
+live cgroup paths return kernel ENOENT after the consuming wrapper wait
+and EOF on both streams. Targeted TypeScript checking passes.
+Evidence: `/tmp/opencode/aerotui-inherited-parent-inert-20261118/{red,green}/`.
+No builder import, compiler invocation or native owner run follows.
+
+Inert adapter v2 also applies the shared cutoff to child preflight and
+post-GO recheck. Two retained deadline-crossing REDs verify the previous
+gap. **5 tests pass in 9.946 s**, with both boundary delays refusing
+before the import trap and all four cached cgroup queries returning
+kernel ENOENT. This is a logical cutoff, not kernel I/O preemption.
+Scoped follow-up review cleared the inert deadline behavior.
+Reports are under
+`/tmp/opencode/aerotui-inherited-parent-inert-20261118/green-child-cutoff-v2/`.
+
+Inert adapter v3 exercises an injected sync error before and after GO
+publication. Both v2-style REDs lack structured retirement proof. The
+after-GO GREEN preserves the committed error and records stop exit 0, one
+consuming wrapper wait with raw 0, both EOFs, and cached kernel ENOENT.
+The before-GO GREEN hit `/tmp` user quota during staging, before launch.
+The aggregate status could not be written; the attempt is not accepted.
+No production build was enabled.
+
+V4 separates capture descriptor retirement from logical closure and refuses
+to verify cleanup if a close is uncertain. Disk-backed certificate tests
+pass **2/2**, and unchanged capture regressions pass **11/11**. After quota
+relief, the live before-GO check passed **1/1 in 0.318 s** on the original
+tmpfs registry layout. It preserves the refusal with no GO, and verifies stop,
+one consuming wrapper wait, both EOFs, resource retirement and cached kernel
+ENOENT. The failed Btrfs-registry attempt and earlier EDQUOT attempt are
+retained. The completed after-GO v3 case was not replayed. Live evidence:
+`/tmp/opencode/aerotui-inherited-parent-inert-20261118/live-before-go-v4/`.
+Production launch and native qualification remain open.
+
+Production parent read-only preflight now measures the actual 20 input/tool
+files and observes namespace, identity-registry and systemd unit absence.
+The pinned compiler archive member is read and hashed as data only. **19
+combined tests pass in 4.301 s** from hashed snapshots. The versioned planner
+accepts the two exact retained no-final-LF source records without altering
+raw digest binding (**14 tests**). The versioned executor checks staging
+before publishing INTENT (**19 tests**). These tests confer no build
+authority; combined timing, real effect-port integration and execution
+qualification are still open.
+Evidence: `$HOME/.cache/aerotui-parent-preflight-20261118/`.
+
+Physical stage recheck binds eight nofollow readbacks to exclusive-copy
+receipts and source identities. Same-byte replacement and prelaunch
+output presence refuse; a failed recheck writes neither bootstrap
+documents nor INTENT. The combined cohort passes **25 tests in 3.984 s**;
+only fixture INTENT is published, with no launch.
+
+Stage v3 carries the caller's absolute deadline through bootstrap writes
+and INTENT. An early write that crosses the deadline leaves only the
+observed partial documents and no INTENT. Expiry after INTENT returns a
+refusal with its publication receipt. **27 combined tests pass in
+4.018 s**; production launch remains disabled.
+
+The parent and inert child now use a single `BOOTSTRAP.json` cutoff, bound
+to both raw document digests and the Linux time namespace. Stage v4 writes
+it before INTENT. Executor v5 retains the exact cutoff at launch (**23
+tests**), without shortening the separate 120 s driver lifecycle.
+Three fresh inert services covered on-time GO, expiry before GO and expiry
+after the final recheck. Each had two observed EOFs, one consuming raw wait
+status 0, retired capture resources and cached cgroup `ENOENT`. Builder
+import, the authenticated production port and native qualification are
+still open.
+
+OpenVSP status now distinguishes a missing Python package, a failed import,
+and an interrupted inspection. The setup view retains independently
+discovered GUI and vspscript actions; the CLI reports the Python outcome
+instead of treating it as absence. **65 focused tests / 259 assertions**
+and package TypeScript passed. No package installation or OpenVSP rebuild
+was involved.
+
+The read-only parent authentication receipt now checks the external
+authority digest, the exact derived plan, and the controller-pinned
+planner. Its six fixture tests passed, including expiry during observation
+and at receipt acceptance. It does not establish production approval or
+independently enforce the full authentication budget. Two network observer
+tests passed, including a real isolated namespace bound to the process's
+PID and start tick. A separate sentinel-only service verified that
+`ReadOnlyPaths` prevents writes on this host. The fixed build command
+does not request that guard, so production cache isolation remains open.
+
+The approved `IWBUILDPLAN2` successor now requests a read-only shared
+cache and one writable private root. The guarded inert handoff measured
+both mount views and a loopback-only network for the live READY PID
+before GO. It reached the import refusal with no prepare call, two EOFs,
+one consuming raw wait status 0, retired capture, and cached cgroup
+`ENOENT`. The production effect port and exact native build remain open.
+Evidence: `$HOME/.cache/aerotui-guard-20261118/`.
+
+The guarded executor now accepts real authentication and preflight
+receipts and can stage all eight pinned inputs up to exclusive INTENT,
+using an owner-only persistent first-use registry. The Btrfs registry
+tests cover name replacement, duplicate use and file-sync failure.
+The full staging run stopped at the deliberately disabled launch effect.
+No compiler was invoked.
+
+Follow-up tests confirm that preflight rejects a replaced cache directory
+even if the archive inode is unchanged. The inert executable entry sets
+umask `077`, locks fetch out, and refuses invocation outside its fixed
+path. Two entry tests and targeted TypeScript passed. Builder import and
+production launch remain disabled.
+
+The guarded staging port now authenticates through one pinned, bounded
+worker. The full local cohort passed 20 tests, including a stalled-child
+consuming wait and a complete stage through INTENT with launch disabled.
+Evidence: `$HOME/.cache/aerotui-auth-stage-green.AnyLYR/`.
+
+The successor closes the pre-exec authentication timeout gap. The sole child
+owns pathname setup and same-descriptor interpreter verification and exec.
+The full staging cohort passed **24 tests in 7.521 s**, including a stalled
+interpreter read that refused before preflight or reservation, with both
+EOFs and one consuming wait. The normal case still stopped at disabled
+launch. Source review cleared this scope; production launch, retirement
+and independent artifact checks remain open.
+Evidence: `$HOME/.cache/aerotui-auth-supervised-stage.JVNxwn/`.
+
+For #432, the [synthetic central assembly contract](../plans/2026-11-18-cfd-central-assembly-contract.md)
+now identifies the pinned buffer and triangulator inputs, the inner/outer
+ID mapping, reused free-edge midpoint ownership, and the independent
+represented-coordinate checks. This is a source-only design checkpoint.
+Retained admission is disabled and no geometry, conversion or solver ran.
+
+The private native-build output observer and pinned executor artifact check
+passed **12 local file-fixture tests**. They check the artifact/manifest pair,
+lock and staging residue, and refuse replacement or incomplete observations.
+They do not prove service retirement or shared-cache lifetime cleanliness.
+Evidence: `$HOME/.cache/aerotui-artifact-cohort.CztDgA/`. Production launch
+and publication remain disabled.
+
+The bootstrap v6 gate returns READY bytes and inode metadata from one
+stable read and permits capture pumping only up to the original cutoff.
+Its 24 local tests include exact-cutoff refusal and same-byte READY
+replacement before GO. The guarded staging port has not been repinned.
+Evidence: `$HOME/.cache/aerotui-ready-receipt-final.amLSch/`.
+
+Bootstrap v7 adds descriptor-bound GO receipts and refuses any retry after
+an ambiguous rename result. The pinned executor consumed the READY and GO
+receipts with fixture service observations. An independent inert-child
+case used the real raw capture and observed both EOFs, one consuming wait,
+and retired descriptors. **32 tests passed**; no service or builder ran.
+The live path is held on this host because the fixed `/tmp/opencode`
+anchor is root-owned and not writable by the test account. The fixture
+used an isolated test anchor; the production contract is unchanged.
+Evidence: `$HOME/.cache/aerotui-ready-capture-green.OscgZz/`.
+
+The outer cleanup coordinator passed **13 tests**, including unchanged
+executor abort/fallback sharing one stop, an interrupt before a capture
+handle was returned, preservation of the first failure, and real EOF/wait
+on a benign child. Synthetic scope records do not qualify live service
+retirement. The actual stop/retirement backend, guarded entry, fixed-anchor
+compatibility and lifetime cache evidence remain open. No service, builder
+or native owner ran.
+Evidence: `$HOME/.cache/aerotui-outer-clean-final.c7p0rx/`.
+
+The launch-disabled guarded port binds the reviewed cleanup coordinator
+and writes exclusive first-failure records. **9 tests passed** with fixture
+staging and real file I/O. They preserve the primary failure, reject unsafe
+replacement, and withhold a durable receipt when file or directory sync
+fails. Live launch, stop and retirement remain unqualified; no host
+permissions changed.
+Evidence: `$HOME/.cache/aerotui-guarded-failure-bound.4sll9B/`.
+
+The bounded stop/cached-retirement backend passed **20 fixture tests**.
+The composed case uses real benign child captures and a real cached-path
+kernel `ENOENT`, with synthetic manager replies. It does not qualify live
+systemd retirement, enable guarded launch, or grant native authority.
+Loaded manager replies missing the cached cgroup remain unproved under
+the fixed executor contract. No service was stopped.
+Evidence: `$HOME/.cache/aerotui-retirement-final.iVaia5/`.
+
+The launch-disabled guarded retirement port now shares one cleanup
+coordinator across executor abort and outer fallback. The 38-test local
+cohort confirms one stop in the composed fixture, independent scope and
+wrapper evidence, and retirement refusal on missing proof. It does not
+enable a service launcher or qualify real systemd retirement.
+Evidence: `$HOME/.cache/aerotui-guard-retire-composed.fXNm2I/`.
+
+Authenticated inert launch-to-capture handoff: **47 local fixture tests
+passed (9 new)**. The pinned executor reached deliberate `wait_ready`
+refusal, with real wrapper EOF/wait and a durable first-failure record.
+No systemd launch, builder, READY/GO, or live retirement was exercised.
+Evidence: `$HOME/.cache/aerotui-inert-handoff.NIxLNO/`.
+
+The [#432 bounded assembly checker](../plans/2026-11-18-cfd-central-assembly-contract.md)
+passed **12 local tests**. One pre-certified B=64 square strip produced
+480 vertices, 928 edges and 448 quads, with 64 original boundary edges on
+both binary and decimal-parsed coordinates. Resource exhaustion returns no
+partial output. An input-binding regression confirms that an authenticated
+prefix cannot change when the caller replaces a dictionary entry after
+admission. The receipt is synthetic-only (`meshAccepted:false`).
+No retained admission, full-size rerun, conversion, or solver ran.
+Evidence: `$HOME/.cache/aerotui-central-bound.eSeOPo/`.
+
+#432 now also has a [pre-certified unequal-loop fixture](../plans/2026-11-18-cfd-central-assembly-contract.md#unequal-loop-fixture-increment).
+The 16-inner/32-outer annulus passed the same bounded checker on binary and
+decimal-parsed coordinates: **14 tests passed**, with 360 vertices, 696
+edges, 336 quads, and 48 original boundary edges for the new fixture.
+Both reversed stored loops keep their original wrap midpoint IDs and
+opposing incidences; the signed-zero seam survives. Retained admission
+remains disabled (`meshAccepted:false`).
+Evidence: `$HOME/.cache/aerotui-unequal-check.bPgGiA/`.
+
+The [#432 non-star synthetic fixture](../plans/2026-11-18-cfd-central-assembly-contract.md#non-star-fixture-increment)
+passed the unchanged bounded checker: **17 tests passed**. Both C-shaped
+cycles have provably empty visibility kernels. Binary and parsed assemblies
+preserved the hole and open notch at independent coverage witnesses, with
+360 vertices, 696 edges, 336 quads, and 48 original boundary edges.
+Retained admission remains disabled (`meshAccepted:false`).
+Evidence: `$HOME/.cache/aerotui-nonstar-check.IKuEFr/`.
+
+The authenticated inert fixture advanced through the pinned READY read:
+**57 tests passed**, including ten new cases. The executor accepted the
+file receipt, then refused at `inspect_live`. Both wrapper EOFs and one
+consuming wait were observed; no live service scope retired. READY
+identity facts and the stop acknowledgement were synthetic. GO and builder
+execution remain disabled.
+Evidence: `$HOME/.cache/aerotui-inert-ready-final.j6JbV1/`.
+
+The inert inspection fixture passed the pinned manager parser and
+unchanged executor validators: **72 tests passed**, including 15 new
+cases. The matching synthetic packet stopped at disabled `write_go`; all
+scope, mount and network mismatches stopped at `inspect_live`. Neither
+the pending nor final GO file was created, and no synthetic scope granted
+service retirement. Evidence: `$HOME/.cache/aerotui-inert-inspect-final.yR2teq/`.
+
+The [XFOIL wrapper/pool cancellation contract tests](../plans/2026-11-16-xfoil-supervisor-plan.md#task4--wrapperrouterservice-cancellation)
+now reproduce two failures without a subprocess: the wrapper retries an
+abort and the pool dispatches an already canceled queued job. The default
+fixture control passes; the two cancellation tests are opt-in until the
+production wiring exists. TypeScript and inventory coverage passed. The
+exec trace saw only Bun. Evidence:
+`$HOME/.cache/aerotui-xfoil-cancel-final-red.Qdvdzp/`.
+
+XFOIL point wrapper and pool cancellation wiring passes all **6 fake-worker
+tests** by default, plus **96 affected tests** (the six are included in
+that total). Pre-abort never enters transport; after fake transport
+settlement, abort retains its original reason without retrying; a
+canceled queued job rejects without dispatch. TypeScript passed and the
+exec traces show only Bun. No live STOP, descendant cleanup, or
+release-gate closure is implied.
+Evidence: `$HOME/.cache/aerotui-xfoil-cancel-green.miBNXj/`.
+
+The [active ASEQ cancellation RED](../plans/2026-11-16-xfoil-supervisor-plan.md#active-aseq-cancellation-red)
+reproduces a separate gap. After fake transport settlement, a
+timeout-shaped abort reason causes two per-point runs and a fulfilled
+polar. The six point/pool controls pass; only the new polar case fails
+when opted in. No solver or native helper ran.
+Evidence: `$HOME/.cache/aerotui-xfoil-polar-red.ESZdOK/`.
+
+[XFOIL alpha-sweep cancellation](../plans/2026-11-16-xfoil-supervisor-plan.md#alpha-sweep-signal-wiring)
+passes **95 affected tests** and TypeScript. The fake transport cases
+cover rejection with the exact reason after cleanup, no fallback on
+abort, no late progress or polar, and no next point after cancellation.
+Unaborted timeout recovery still passes. The exec trace contains only
+Bun; live cleanup and downstream signal propagation remain unqualified.
+Evidence: `$HOME/.cache/aerotui-xfoil-alpha-green.EPBI6h/`.
+
+[XFOIL CL-sweep cancellation](../plans/2026-11-16-xfoil-supervisor-plan.md#cl-sweep-signal-wiring)
+passes **98 affected tests** and TypeScript. The three CSEQ cases cover
+pre-abort, the identical reason after late successful transport settlement,
+and preservation of a distinct transport failure. The trace records only
+Bun; the evidence is wrapper-only, not live cleanup or endpoint acceptance.
+Evidence: `$HOME/.cache/aerotui-xfoil-cl-green.zgAbIM/`.
+
+The [CL-sweep convenience helper](../plans/2026-11-16-xfoil-supervisor-plan.md#cl-sweep-convenience-helper)
+now forwards the request signal. The bounded regression changed from a
+fulfilled polar to rejection with the identical reason after fake CSEQ
+transport settlement and workspace removal. **99 affected tests** and
+TypeScript passed. Endpoint cancellation and native cleanup remain open.
+Evidence: `$HOME/.cache/aerotui-xfoil-cl-helper-green.e9pvLW/`.
+
+The [CLI `clpolar` route](../plans/2026-11-16-xfoil-supervisor-plan.md#cli-cl-sweep-terminal-cancellation)
+now forwards SIGINT/SIGTERM. Three real CLI invocations with a controlled
+fake transport reported only after settlement and workspace removal,
+exited 130/143, and wrote no result. The failure case reported the
+transport diagnostic, not a clean interruption. **102 affected tests**
+and TypeScript passed; live XFOIL cleanup remains unqualified.
+Evidence: `$HOME/.cache/aerotui-clpolar-cli-green.VfG2Z9/`.
+
+[MCP CL-sweep cancellation](../plans/2026-11-16-xfoil-supervisor-plan.md#mcp-cl-sweep-request-cancellation)
+now forwards the request signal in eager and lazy mode. Actual stdio
+cancellation notifications reached the fake CSEQ transport, and both
+wrappers rejected after workspace removal without a polar reply.
+**101 affected tests** and TypeScript passed. Live cleanup remains open.
+Evidence: `$HOME/.cache/aerotui-mcp-clpolar-green.h9503X/`.
+
+[TUI CL-sweep cancellation](../plans/2026-11-16-xfoil-supervisor-plan.md#tui-cl-sweep-cancellation-and-replacement)
+now forwards Ctrl+C to XFOIL and preserves loading and cancellation
+ownership for one replacement waiting on the old transport. Fake-worker
+cases confirm no late polar, no early replacement dispatch, and no
+replacement after queued cancellation or transport failure. **187
+affected tests** and TypeScript passed; no live solver ran.
+Evidence: `$HOME/.cache/aerotui-tui-cl-final.6FZi01/`.
+
+[TUI XFOIL alpha-sweep cancellation](../plans/2026-11-16-xfoil-supervisor-plan.md#tui-xfoil-alpha-sweep-cancellation)
+now forwards Ctrl+C. The fake transport cases prove cancellation blocks
+late progress, polar publication and per-point recovery. An unaborted
+timeout still recovers both points. **190 affected tests** and TypeScript
+passed; live solver stop and descendant cleanup remain unqualified.
+Evidence: `$HOME/.cache/aerotui-tui-alpha-green.lSWdt6/`.
+
+[MCP explicit XFOIL alpha-polar cancellation](../plans/2026-11-16-xfoil-supervisor-plan.md#mcp-explicit-xfoil-alpha-polar-cancellation)
+now reaches the point transport in eager and lazy mode. Actual stdio
+cancellation stopped after one fake attempt without a polar reply.
+Router controls also exclude numerical retry and engine fallback after
+abort. **137 affected tests** and TypeScript passed. No live solver ran.
+Evidence: `$HOME/.cache/aerotui-mcp-xfoil-polar-final.pq5QsS/`.
+
+[CLI explicit XFOIL alpha-polar cancellation](../plans/2026-11-16-xfoil-supervisor-plan.md#cli-explicit-xfoil-alpha-polar-cancellation)
+now forwards SIGINT/SIGTERM through the router. Fake first-point
+settlement preceded the diagnostic and exit 130/143; no retry, fallback,
+later point, or export followed. **149 affected tests** and TypeScript
+passed. Live cleanup remains unqualified.
+Evidence: `$HOME/.cache/aerotui-cli-xfoil-alpha-green.P48PZZ/`.
+
+[CLI explicit XFOIL point cancellation](../plans/2026-11-16-xfoil-supervisor-plan.md#cli-explicit-xfoil-point-cancellation)
+now forwards SIGINT/SIGTERM through the router. The three fake-transport
+cases waited for settlement before reporting and exit 130/143, without
+retry, fallback, or result output. **152 affected tests** and TypeScript
+passed. Live descendant cleanup remains unqualified.
+Evidence: `$HOME/.cache/aerotui-cli-xfoil-analyze-green.WDTvyr/`.
+
+[MCP explicit XFOIL point cancellation](../plans/2026-11-16-xfoil-supervisor-plan.md#mcp-explicit-xfoil-point-cancellation)
+is covered in eager and lazy mode through actual stdio notifications.
+Both canceled calls settled after one fake transport attempt with no
+retry, fallback, or reply; uncanceled controls exercised retries and
+fallback. **141 affected tests** and TypeScript passed. No live solver ran.
+Evidence: `$HOME/.cache/aerotui-mcp-xfoil-point.oToHFe/`.
+
+[TUI explicit XFOIL point cancellation](../plans/2026-11-16-xfoil-supervisor-plan.md#tui-explicit-xfoil-point-cancellation)
+now keeps the analysis busy until fake transport settlement. Ctrl+C
+suppressed exit, retry, fallback, and late publication; a distinct error
+kept its diagnostic. **195 affected tests** and TypeScript passed.
+Live descendant cleanup remains unqualified.
+Evidence: `$HOME/.cache/aerotui-tui-xfoil-point-final.0B5Xfp/`.
+
+[CLI explicit XFOIL Reynolds and Mach sweep cancellation](../plans/2026-11-16-xfoil-supervisor-plan.md#cli-explicit-xfoil-reynolds-and-mach-sweep-cancellation)
+stops either sweep after the held first point settles. Six new
+fake-transport cases produced no subsequent point, fallback, or result
+output. **15 CLI signal tests** and TypeScript passed; no native solver ran.
+Evidence: `$HOME/.cache/aerotui-cli-xfoil-parametric-final.mb3m8S/`.
+
+[TUI explicit XFOIL Reynolds and Mach sweep cancellation](../plans/2026-11-16-xfoil-supervisor-plan.md#tui-explicit-xfoil-reynolds-and-mach-sweep-cancellation)
+keeps the analysis slot busy through fake transport settlement. Ctrl+C
+stopped both sweeps at one attempt without publishing a result; an
+injected failure kept its diagnostic. **199 affected tests** and
+TypeScript passed. Live cleanup remains unqualified.
+Evidence: `$HOME/.cache/aerotui-tui-xfoil-parametric-green.jo4mOO/`.
+
+[AnalysisService pre-abort with a warm XFOIL cache](../plans/2026-11-16-xfoil-supervisor-plan.md#analysisservice-explicit-xfoil-pre-abort-with-a-warm-cache)
+now rejects with the original reason before cache lookup, without
+dispatching transport or disturbing the valid warm entry. **171
+affected tests** and TypeScript passed.
+Evidence: `$HOME/.cache/aerotui-xfoil-cache-abort-green.V06mcD/`.
+
+[AnalysisService abort before XFOIL cache insertion](../plans/2026-11-16-xfoil-supervisor-plan.md#analysisservice-explicit-xfoil-abort-before-cache-insertion)
+now rejects with the original reason if cancellation arrives after
+the routed result resolves, with no cache write or returned result.
+**172 affected tests** and TypeScript passed; no live solver ran.
+Evidence: `$HOME/.cache/aerotui-xfoil-cache-write-final.2bvcmS/`.
+
+[AnalysisService cache cancellation with auto routed to XFOIL](../plans/2026-11-16-xfoil-supervisor-plan.md#analysisservice-cache-cancellation-with-auto-routed-to-xfoil)
+now preserves the original abort reason before warm-cache lookup
+and after router fulfillment, with no lookup or write respectively.
+**174 affected tests** and TypeScript passed; no live solver ran.
+Evidence: `$HOME/.cache/aerotui-auto-xfoil-cache-green.d3P98o/`.
+
+[TUI viscous Auto-to-XFOIL quick analysis cancellation](../plans/2026-11-16-xfoil-supervisor-plan.md#tui-viscous-auto-to-xfoil-quick-analysis-cancellation)
+keeps the TUI open and busy through fake transport settlement.
+Canceled requests stopped at one attempt and published no result;
+a distinct error kept its diagnostic. **206 affected tests** and
+TypeScript passed. No live solver ran.
+Evidence: `$HOME/.cache/aerotui-tui-auto-xfoil-point-green.Gd1kP6/`.
+
+[TUI Auto-to-XFOIL alpha sweep cancellation](../plans/2026-11-16-xfoil-supervisor-plan.md#tui-auto-to-xfoil-alpha-sweep-cancellation)
+keeps the TUI open and busy until the first fake `ALFA` settles. Both
+canceled cases stopped at one attempt and published no polar; a
+distinct error kept its diagnostic. **209 affected tests** and
+TypeScript passed. No live solver ran.
+Evidence: `$HOME/.cache/aerotui-tui-auto-xfoil-alpha-green.8kxSEO/`.
+
+[TUI Auto-to-XFOIL Reynolds sweep cancellation](../plans/2026-11-16-xfoil-supervisor-plan.md#tui-auto-to-xfoil-reynolds-sweep-cancellation)
+keeps the TUI open and busy through settlement. Both canceled cases
+stopped at the first fake point with no retry or polar. The uncanceled
+control published both points. **212 affected tests** and TypeScript
+passed; no live solver ran.
+Evidence: `$HOME/.cache/aerotui-tui-auto-xfoil-re-green.Yf7ITl/`.
+
+[TUI Auto-to-XFOIL Mach sweep cancellation](../plans/2026-11-16-xfoil-supervisor-plan.md#tui-auto-to-xfoil-mach-sweep-cancellation)
+keeps the TUI open and busy until the first fake point settles.
+Both canceled cases stopped after one attempt without publishing
+a polar. **215 affected tests** and TypeScript passed; no live solver ran.
+Evidence: `$HOME/.cache/aerotui-tui-auto-xfoil-mach-green.n1Ou7Y/`.
+
+[XFOIL ownership failure without caller cancellation](../plans/2026-11-16-xfoil-supervisor-plan.md#xfoil-ownership-failure-without-caller-cancellation)
+now reaches the caller unchanged without retry, fallback, later points,
+or result publication in four fake-transport point and polar cases.
+**190 affected tests** and TypeScript passed. Live ownership detection
+and retirement were not exercised.
+Evidence: `$HOME/.cache/aerotui-xfoil-ownership-green.3NFtE8/`.
+
+[XFOIL supervisor protocol failure without caller cancellation](../plans/2026-11-16-xfoil-supervisor-plan.md#xfoil-supervisor-protocol-failure-without-caller-cancellation)
+now propagates unchanged in four fake-transport cases, with no retry,
+fallback, later point, or result publication. **194 affected tests**
+and TypeScript passed. No native supervisor ran.
+Evidence: `$HOME/.cache/aerotui-xfoil-protocol-green.LG8XUx/`.
+
+[XFOIL supervisor stream-capture transport failure](../plans/2026-11-16-xfoil-supervisor-plan.md#xfoil-supervisor-stream-capture-transport-failure)
+now propagates unchanged in four fake-transport cases, with no retry,
+fallback, later point, or result publication. **198 affected tests**
+and TypeScript passed. Live stream capture was not exercised.
+Evidence: `$HOME/.cache/aerotui-xfoil-capture-green.HIqFEq/`.
+
+[XFOIL supervisor output-limit failure](../plans/2026-11-16-xfoil-supervisor-plan.md#xfoil-supervisor-output-limit-failure)
+now propagates unchanged in four fake-transport cases, with no
+retry, fallback, later points, or result publication. **202 affected
+tests** and TypeScript passed. The live output cap was not exercised.
+Evidence: `$HOME/.cache/aerotui-xfoil-output-limit-green.GRaIFy/`.
+
+[XFOIL supervisor output-consumer failure](../plans/2026-11-16-xfoil-supervisor-plan.md#xfoil-supervisor-output-consumer-failure)
+now propagates unchanged in four fake-transport cases without retry,
+fallback, later points, or result publication. **206 affected tests**
+and TypeScript passed. No live supervisor ran.
+Evidence: `$HOME/.cache/aerotui-xfoil-output-consumer-green.SeCT6n/`.
+
+[XFOIL supervisor outcome without quiescence or drain proof](../plans/2026-11-16-xfoil-supervisor-plan.md#xfoil-supervisor-outcome-without-quiescence-or-drain-proof)
+now rejects unchanged in all eight fake-transport cases, with no
+retry, fallback, later points, or result publication. **214 affected
+tests** and TypeScript passed. No live supervisor ran.
+Evidence: `$HOME/.cache/aerotui-xfoil-outcome-green.o0oGZH/`.
+
+[XFOIL retained supervisor channel-preparation failure](../plans/2026-11-16-xfoil-supervisor-plan.md#xfoil-retained-supervisor-channel-preparation-failure)
+now propagates unchanged in four fake-transport cases with no retry,
+fallback, result publication, or implicit retirement. **218 affected
+tests** and TypeScript passed. No live supervisor ran.
+Evidence: `$HOME/.cache/aerotui-xfoil-channel-prep-green.md3HsU/`.
+
+[CLI XFOIL retained channel-preparation failure](../plans/2026-11-16-xfoil-supervisor-plan.md#cli-xfoil-retained-channel-preparation-failure)
+is covered through real `analyze` and `polar` dispatch with fake
+transport. All four cases reported the failure after settlement,
+without retry, fallback, or result output. **19 CLI fixture tests**
+and TypeScript passed. No live supervisor ran.
+Evidence: `$HOME/.cache/aerotui-cli-channel-prep-final.xZ58IM/`.
+
+[TUI XFOIL retained channel-preparation failure after Ctrl+C](../plans/2026-11-16-xfoil-supervisor-plan.md#tui-xfoil-retained-channel-preparation-failure-after-ctrlc)
+is covered for explicit and Auto-to-XFOIL points. Both stayed busy
+until fake transport settlement and reported the failure without
+publishing a result or attempting retirement. **8 point fixture tests**,
+136 controls, and TypeScript passed. No live supervisor ran.
+Evidence: `$HOME/.cache/aerotui-tui-channel-prep.XCoGhn/`.
+
+[MCP XFOIL retained channel-preparation failure](../plans/2026-11-16-xfoil-supervisor-plan.md#mcp-xfoil-retained-channel-preparation-failure)
+is covered for eager and lazy `analyze_airfoil`. Each call produced
+one error reply after fake transport settlement, with one attempt
+and no successful result, fallback, or retirement. **10 fixture
+tests**, 75 controls, and TypeScript passed. No live supervisor ran.
+Evidence: `$HOME/.cache/aerotui-mcp-channel-prep.TMmix3/`.
+
+[MCP XFOIL alpha polar with a retained channel-preparation failure](../plans/2026-11-16-xfoil-supervisor-plan.md#mcp-xfoil-alpha-polar-with-a-retained-channel-preparation-failure)
+is covered for eager and lazy `generate_polar`. Each call sent one
+error reply after one fake point attempt, with no retry, fallback,
+later point, or partial polar. **12 fixture tests**, 75 controls,
+and TypeScript passed. No live supervisor ran.
+Evidence: `$HOME/.cache/aerotui-mcp-polar-channel-prep.mfJHxd/`.
+
+[MCP XFOIL CL polar with a retained channel-preparation failure](../plans/2026-11-16-xfoil-supervisor-plan.md#mcp-xfoil-cl-polar-with-a-retained-channel-preparation-failure)
+is covered for eager and lazy `generate_cl_polar`. Both made one
+`CSEQ` attempt and sent one error reply after settlement with no
+retry, partial polar, or retirement call. **14 fixture tests**, 66
+controls, and TypeScript passed. No live supervisor ran.
+Evidence: `$HOME/.cache/aerotui-mcp-clpolar-channel-prep.YOdjpD/`.
+
+[MCP XFOIL batch with a retained channel-preparation failure](../plans/2026-11-16-xfoil-supervisor-plan.md#mcp-xfoil-batch-with-a-retained-channel-preparation-failure)
+is covered for eager and lazy `batch_analyze`. Both sent one error
+reply after one fake attempt on the first Reynolds row, with no
+retry, later row, partial result, or retirement. **16 fixture tests**,
+75 controls, and TypeScript passed. No live supervisor ran.
+Evidence: `$HOME/.cache/aerotui-mcp-batch-channel-prep.Lvs3ne/`.
+
+[XFOIL workspace and command-input retention on ownership failure](../plans/2026-11-16-xfoil-supervisor-plan.md#xfoil-workspace-and-command-input-retention-on-ownership-failure)
+keeps both input copies and staged Cp output intact without publishing
+a result. Ordinary failure and caller cancellation still clean up
+the fixture files. **229 affected tests** and TypeScript passed.
+No live supervisor ran.
+Evidence: `$HOME/.cache/aerotui-xfoil-retained-workspace-final.oZjegN/`.
+
+[Launch-disabled XFOIL workspace completion gate](../plans/2026-11-16-xfoil-supervisor-plan.md#launch-disabled-xfoil-workspace-completion-gate)
+requires successful quiescence and drain proof before publishing or
+cleaning up staged files. Both incomplete-proof cases kept the existing
+destination and staging intact. **232 affected tests** and TypeScript
+passed. No native process ran and the legacy default is unchanged.
+Evidence: `$HOME/.cache/aerotui-xfoil-workspace-proof-green.hWI1GP/`.
+
+[Launch-disabled cleanup after a proved nonzero XFOIL exit](../plans/2026-11-16-xfoil-supervisor-plan.md#launch-disabled-cleanup-after-a-proved-nonzero-xfoil-exit)
+now removes staging without publishing output when solver exit 7 has
+complete proof. Wrong byte counts and failed helper exit still retain
+staging. **235 affected tests**, six capture controls, and TypeScript
+passed. No native process ran.
+Evidence: `$HOME/.cache/aerotui-xfoil-proved-exit-green.33mbyW/`.
+
+[Launch-disabled cleanup after a proved XFOIL STOP](../plans/2026-11-16-xfoil-supervisor-plan.md#launch-disabled-cleanup-after-a-proved-xfoil-stop)
+now discards output and removes staging only after complete proof.
+Caller STOP preserves the original abort reason; an earlier owner
+STOP cannot be relabeled by a late abort. **239 affected tests**,
+six capture controls, and TypeScript passed. No native process ran.
+Evidence: `$HOME/.cache/aerotui-xfoil-proved-stop-green.1pBpZK/`.
+
+[Launch-disabled cleanup after a proved XFOIL timeout](../plans/2026-11-16-xfoil-supervisor-plan.md#launch-disabled-cleanup-after-a-proved-xfoil-timeout)
+discards timeout output and removes staging after complete proof.
+Missing quiescence, missing EOF, or mismatched byte counts retain
+staging; mismatched counts block ASEQ recovery. A proved timeout
+allows the existing recovery only after cleanup. **278 affected
+tests** and TypeScript passed. No native supervisor ran.
+Evidence: `$HOME/.cache/aerotui-xfoil-proved-timeout-green.vyKVzz/`.
+
+[Launch-disabled shared XFOIL admission](../plans/2026-11-16-xfoil-supervisor-plan.md#launch-disabled-shared-xfoil-admission)
+blocks owned and legacy peer batches while an owner is retained. The
+two-wrapper fixtures refused before retirement, while it was pending,
+after acknowledgement, and after a rejected proof. A fresh peer ran
+only after a successful explicit retry removed staging. **280
+affected tests** and TypeScript passed. No native helper ran.
+Evidence: `$HOME/.cache/aerotui-xfoil-shared-admission-green.QR666F/`
+and `$HOME/.cache/aerotui-xfoil-shared-admission-trace.rOzrqB/`.
+
+[Launch-disabled XFOIL ownership slots and queue rejection](../plans/2026-11-16-xfoil-supervisor-plan.md#launch-disabled-xfoil-ownership-slots-and-queue-rejection)
+holds eight owned jobs and rejects the queued ninth and a fresh batch
+on quarantine, without creating either workspace. A new batch starts
+after explicit proved retirement. A separate fixture checks queued
+cancellation and normal slot reuse. **282 affected tests** and
+TypeScript passed; no native helper ran.
+Evidence: `$HOME/.cache/aerotui-xfoil-owner-slots-green.q8jvy8/`
+and `$HOME/.cache/aerotui-xfoil-owner-slots-trace.deUWII/`.
+
+[Launch-disabled XFOIL 128-waiter queue boundary](../plans/2026-11-16-xfoil-supervisor-plan.md#launch-disabled-xfoil-128-waiter-queue-boundary)
+rejects request 129 before workspace creation or transport entry while
+all eight owners and 128 waiters are held. The focused trace shows
+only eight workspace creations. **283 affected tests** and TypeScript
+passed. No production code changed or native helper ran.
+Evidence: `$HOME/.cache/aerotui-xfoil-waiter-cap-green.c8UeLf/`
+and `$HOME/.cache/aerotui-xfoil-waiter-cap-trace.kEjJUa/`.
+
+[Launch-disabled XFOIL peer STOP on quarantine](../plans/2026-11-16-xfoil-supervisor-plan.md#launch-disabled-xfoil-peer-stop-on-quarantine)
+requests STOP once from each of seven peers. A waiting probe does
+not enter a transport on acknowledgement, receipt, or helper exit
+alone; it enters after complete settlement proof and cleanup.
+**284 affected tests** and TypeScript passed. No native helper ran.
+Evidence: `$HOME/.cache/aerotui-xfoil-peer-stop-green.Y1FXtC/`
+and `$HOME/.cache/aerotui-xfoil-peer-stop-trace.kXh5Or/`.
+
+[Launch-disabled XFOIL shutdown deadline](../plans/2026-11-16-xfoil-supervisor-plan.md#launch-disabled-xfoil-shutdown-deadline)
+requests STOP for three injected owners. One proved STOP cleans up;
+two unproved requests detach and invoke handoff together at one
+controlled 5000 ms deadline. Staging and caller destinations survive
+late completion. **285 affected tests** and TypeScript passed.
+No native helper or CLI/TUI shutdown path ran.
+Evidence: `$HOME/.cache/aerotui-xfoil-shutdown-green.U7B8OI/`
+and `$HOME/.cache/aerotui-xfoil-shutdown-trace.n5k39a/`.
+
+[Launch-disabled XFOIL prelaunch persistence during shutdown](../plans/2026-11-16-xfoil-supervisor-plan.md#launch-disabled-xfoil-prelaunch-persistence-during-shutdown)
+finishes at the shared deadline while identity persistence is
+pending. Persistence returning during shutdown or after handoff
+cannot authorize START or publish output. The handed-off job keeps
+its record and staging. **286 affected tests** and TypeScript passed;
+no native helper or CLI/TUI shutdown path ran.
+Evidence: `$HOME/.cache/aerotui-xfoil-prelaunch-green.OJTvp6/`
+and `$HOME/.cache/aerotui-xfoil-prelaunch-trace.fRnDuF/`.
+
+[CLI shutdown with stalled XFOIL prelaunch persistence](../plans/2026-11-16-xfoil-supervisor-plan.md#cli-shutdown-with-stalled-xfoil-prelaunch-persistence)
+verified real `analyze` exits 130 and 143 after the shared five-second
+deadline with a fake owner. Neither case issued START, published
+output, or removed its job record and staging. **2 endpoint
+fixtures**, **321 affected controls**, and TypeScript passed.
+Evidence: `$HOME/.cache/aerotui-cli-xfoil-shutdown-green.9bfEyO/`.
+
+[TUI shutdown with stalled XFOIL prelaunch persistence](../plans/2026-11-16-xfoil-supervisor-plan.md#tui-shutdown-with-stalled-xfoil-prelaunch-persistence)
+verified real Linux PTY termios restoration and alternate-screen exit
+after the shared deadline. The fake owner did not START or publish;
+its job record and staging survived natural exit 143. **1 PTY
+endpoint fixture**, **343 affected controls**, and TypeScript passed.
+Evidence: `$HOME/.cache/aerotui-tui-xfoil-shutdown-green.SYTrHk/`.
+
+[TUI shutdown with a blocked XFOIL persistence syscall](../plans/2026-11-16-xfoil-supervisor-plan.md#tui-shutdown-with-a-blocked-xfoil-persistence-syscall)
+verified natural exit 143 and Linux PTY restoration **5.035 s after
+SIGTERM**, while an injected persistence worker's FIFO open was still
+blocked. No START or publication; the job record and staging survived.
+**2 PTY fixtures**, **343 affected tests**, and TypeScript passed.
+Evidence: `$HOME/.cache/aerotui-tui-xfoil-persistence-io-green.wH9sxM/`.
+
+[Launch-disabled durable private XFOIL job records](../plans/2026-11-16-xfoil-supervisor-plan.md#launch-disabled-durable-private-xfoil-job-records)
+checks file, workspace, and pre-spawn parent sync. The injected owner
+starts only after complete proof; partial write or failed sync
+requests STOP and preserves staging without returning output.
+**6 record fixtures**, **343 affected tests**, and TypeScript passed.
+No native XFOIL helper ran.
+Evidence: `$HOME/.cache/aerotui-xfoil-job-record-green.dFFk4B/`.
+
+[Launch-disabled XFOIL preparation adapter](../plans/2026-11-16-xfoil-supervisor-plan.md#launch-disabled-xfoil-preparation-adapter)
+requires minimum sync before the injected launch and owner sync
+before START. Failed minimum sync makes no launcher call; failed
+owner sync requests STOP without START. **4 focused fixtures** and
+TypeScript passed. Two broader runs had one timeout each. No native
+helper ran. Evidence: `$HOME/.cache/aerotui-xfoil-preparation-green.xBNcmu/`.
+
+[Isolated traces of the XFOIL preparation control timeouts](../plans/2026-11-16-xfoil-supervisor-plan.md#isolated-traces-of-the-xfoil-preparation-control-timeouts)
+found both cases passing before and after the preparation change
+with identical phase order. The broad-run timeouts did not recur;
+their cause remains open, and neither broader run was reclassified.
+Evidence: `$HOME/.cache/aerotui-xfoil-preparation-isolated.Lt0Pes/`.
+
+[Traced affected cohort for the XFOIL preparation timeouts](../plans/2026-11-16-xfoil-supervisor-plan.md#traced-affected-cohort-for-the-xfoil-preparation-timeouts)
+passed **349/349** with unchanged deadlines. The record case spent
+285.482 ms in a successful parent-directory sync; neither prior
+timeout recurred, and their cause remains unproved.
+Evidence: `$HOME/.cache/aerotui-xfoil-preparation-traced-cohort.hPDob8/`.
+
+[Launch-disabled READY binding before START](../plans/2026-11-16-xfoil-supervisor-plan.md#launch-disabled-xfoil-ready-binding-before-start)
+requires a validated READY on the injected helper handle's receipt
+stream. Missing, malformed, and same-PID foreign evidence requested
+STOP without writing an owner record or issuing START. **7 focused
+fixtures**, **381 affected tests**, and TypeScript passed. ABI1 is
+unchanged; no native helper ran.
+Evidence: `$HOME/.cache/aerotui-xfoil-ready-green.QEn2ZZ/`.
+
+[Receipt close while the owner record is syncing](../plans/2026-11-16-xfoil-supervisor-plan.md#receipt-close-while-the-owner-record-is-syncing)
+requested STOP once and rejected the operation before the held sync
+completed. Late successful persistence did not issue START or remove the
+records or generated input. **382 affected tests** and TypeScript passed;
+the regression failed with close handling removed. No native helper ran.
+
+[Shutdown while waiting for XFOIL READY](../plans/2026-11-16-xfoil-supervisor-plan.md#shutdown-while-waiting-for-xfoil-ready)
+rejected late READY as authorization to write the owner record or issue
+START. Staging stayed in place until the injected STOP was proved.
+**383 affected tests** and TypeScript passed; removing the STOP guard made
+the regression fail and publish an owner record in the scratch tree.
+
+[XFOIL READY delivered after shutdown handoff](../plans/2026-11-16-xfoil-supervisor-plan.md#xfoil-ready-delivered-after-shutdown-handoff)
+did not write an owner record or issue START. The shutdown timer callback
+handed off the unproved owner, and the minimum record and both input
+copies remained unchanged after late READY. **384 affected tests** and
+TypeScript passed. No native helper ran.
+
+[XFOIL owner-record sync completing after shutdown handoff](../plans/2026-11-16-xfoil-supervisor-plan.md#xfoil-owner-record-sync-completing-after-shutdown-handoff)
+held the final owner-record sync through the real five-second shutdown
+deadline. Late successful sync neither attempted START nor removed staging;
+an acknowledged retirement request without proof also retained staging.
+**385 affected tests** and TypeScript passed. No native helper ran.
+
+[Proved XFOIL retirement retry after shutdown](../plans/2026-11-16-xfoil-supervisor-plan.md#proved-xfoil-retirement-retry-after-shutdown)
+removed staging only after the injected independent proof returned.
+Shutdown still rejected new work before transport entry. The focused
+fixture and TypeScript passed. The traced broader run hit the prior
+job-record timeout (**384 passed, 1 failed**); the untraced rerun passed
+**385/385** with unchanged fixture deadlines. Live retirement is unproved.
+
+[Reproduced job-record timeout during minimum-file sync](../plans/2026-11-16-xfoil-supervisor-plan.md#reproduced-job-record-timeout-during-minimum-file-sync)
+pinpointed the stall in this run: `fsync(.job.json.pending)` took
+**1.344474 s** and was still in progress when the 1200 ms fixture
+checkpoint expired. The phase-marked scratch cohort returned **380 passed,
+5 failed** with unchanged deadlines. The cause of the sync latency and
+the other timeouts remains open.
+
+[Correlation of the other four XFOIL fixture deadlines](../plans/2026-11-16-xfoil-supervisor-plan.md#correlation-of-the-other-four-xfoil-fixture-deadlines):
+two more were on sync paths whose measured `fsync` time exceeded the
+1200 ms budget. The two cancellation deadlines had gaps between traced
+calls during staging and retirement cleanup, with no measured syscall
+accounting for those gaps. No rerun or deadline change.
+
+[Isolated failed-helper retirement scheduling trace](../plans/2026-11-16-xfoil-supervisor-plan.md#isolated-failed-helper-retirement-scheduling-trace)
+passed the one selected fixture with unchanged deadlines. The two
+directory-enumeration calls took 17 µs and 8 µs; the earlier 1.072 s
+cleanup gap did not recur. Its cause remains open, and the broader
+cohort result is unchanged.
+
+[Isolated no-drain staging and scheduling trace](../plans/2026-11-16-xfoil-supervisor-plan.md#isolated-no-drain-staging-and-scheduling-trace)
+passed the selected fixture with unchanged deadlines. The seed-read
+notification to copy open took 1.091 ms; the copy used a successful
+261 µs `FICLONE`. The earlier 1.018 s gap did not recur, and its
+cause remains open. No cohort rerun or native helper execution.
+
+[Affected cohort with staging and retirement scheduling](../plans/2026-11-16-xfoil-supervisor-plan.md#affected-cohort-with-staging-and-retirement-scheduling)
+passed **385/385** with unchanged deadlines and scratch-only phase
+markers. The staging and retirement waits took 1.980 ms and 1.163 ms.
+Neither earlier stall reproduced; their causes remain open. The prior
+380/5 result and live qualification status are unchanged.
+
+[SEC-2026-010/011 current-tree gate check](../security/audit-2026-09.md#2026-11-20--sec-2026-010011-current-tree-gate-check):
+the first missing defensive regression is clean MCP `batch_analyze`
+cancellation through eager and lazy stdio with a held injected point.
+The existing batch stdio case covers only channel-preparation failure.
+Production XFOIL still selects legacy transport; the owned adapter
+has test-only callers. **41 existing controls passed**; neither gate closed.
+
+[SEC-2026-010 MCP batch cancellation regression](../security/audit-2026-09.md#sec-2026-010-mcp-batch-cancellation-regression):
+eager and lazy stdio wait for the held injected point to settle and stop
+after one dispatch, with no fallback or result reply. **43 affected
+tests** and TypeScript passed. Live settlement and both security gates
+remain open.
+
+[SEC-2026-011 Linux batch transport selection red](../security/audit-2026-09.md#sec-2026-011-linux-batch-transport-selection-red):
+the opt-in, launch-disabled contract observed one intercepted legacy
+call and a fulfilled result instead of a mandatory preparation error.
+No subprocess was launched by the fixture. The default-mode lookup
+control and TypeScript passed; production selection is unchanged.

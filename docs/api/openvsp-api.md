@@ -35,6 +35,9 @@ mutates it, writes it back, and prints JSON. AeroTUI parses that into a typed re
 - Availability is surfaced by `checkVSPAvailability()` / `isAvailable()` /
   `getVersion()`. When OpenVSP is absent, VSP features error clearly instead of
   silently failing. (`aerotui doctor` / `aerotui vsp status` report this.)
+  A missing package, failed import, and interrupted inspection are distinct
+  Python API outcomes. The VSP setup view and `aerotui vsp status` show the
+  outcome separately from desktop GUI availability.
 
 > The **`vsp` GUI binary** is a separate thing and is often not installed (the Python
 > wheel ships the API + VSPAERO + viewer, not the GUI). AeroTUI's in-terminal wireframe

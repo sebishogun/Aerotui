@@ -4,7 +4,7 @@
  * Every exit request — the in-app quit (`q` / Ctrl+C when idle) and the
  * SIGINT/SIGTERM/SIGHUP signals — flows through ONE re-entrant coordinator:
  *
- *   flush session persistence → cleanup (chat/CFD/xfoil/pool/VSP) →
+ *   start owned shutdown → flush session persistence → cleanup (chat/CFD/xfoil/pool/VSP) →
  *   renderer destroy (suspend fallback) → terminal restore → exit code
  *
  * The first request wins. Later requests (a second signal mid-flight, a signal
@@ -30,6 +30,8 @@ export interface ShutdownRenderer {
 
 export interface ShutdownDeps {
 	renderer: ShutdownRenderer;
+	/** Start the shared owned-worker deadline before other teardown awaits. */
+	shutdownOwnedWork?: () => Promise<void>;
 	/** Persist the session (debounced writes) — MUST finish before the
 	 *  renderer is destroyed, or the last session snapshot is lost. */
 	flushSession: () => Promise<void>;
@@ -69,7 +71,13 @@ export function createShutdownCoordinator(deps: ShutdownDeps): ShutdownCoordinat
 
 	const requestShutdown = (code: number): Promise<void> => {
 		if (shutdown) return shutdown;
-		shutdown = (async () => {
+		shutdown = Promise.resolve().then(async () => {
+			let owned: Promise<void> | undefined;
+			try {
+				owned = deps.shutdownOwnedWork?.().catch(() => {});
+			} catch {
+				// Other cleanup and terminal restoration still need to run.
+			}
 			try {
 				await deps.flushSession();
 			} catch {
@@ -80,6 +88,7 @@ export function createShutdownCoordinator(deps: ShutdownDeps): ShutdownCoordinat
 			} catch {
 				// One failing cleanup step must not skip the rest (or the restore).
 			}
+			if (owned) await owned;
 			await destroyRenderer(deps.renderer);
 			try {
 				await deps.restoreTerminal();
@@ -87,7 +96,7 @@ export function createShutdownCoordinator(deps: ShutdownDeps): ShutdownCoordinat
 				// A closed terminal (for example EIO after SIGHUP) cannot be restored.
 			}
 			deps.setExitCode(code);
-		})();
+		});
 		return shutdown;
 	};
 

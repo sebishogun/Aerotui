@@ -989,6 +989,237 @@ tuple or TUI change. #432 remains open: grading improvement alone does not repai
 the interpolation geometry across the shared interface. Work stops at this
 checkpoint at the owner's request; another candidate requires resumed work.
 
+### November 15: native face reproduction and a structured exterior preflight
+
+Resumed work first reproduces the retained candidate's `Gauss linear` gradient
+from the actual polygon faces and native cell centres. Four analytical controls
+include a sheared structured pair and a deliberately displaced-centre failure.
+For affine `u=x+2z`, the per-face error is exactly the gradient dotted with the
+offset between the linear interpolation location and the face centre. Summing
+its face-normal contributions reproduces all 257,527 native gradients with maximum
+relative difference **2.242e-10**; source inputs remain unchanged.
+
+The dominant failing faces do not all have bad conventional quality. The
+junction/tail-end worst faces have neighbouring volume ratios 1.104/1.063 and
+angles 3.712°/3.197°, yet tangential interpolation offsets of 22.335%/18.824% of
+face length. The complete population has **2,437** cells at or above 0.2; **2,064**
+do not touch the retained block interface. Junction failures extend 12 exterior
+adjacency layers away, and wake failures exist beyond 32 layers. A one-layer
+collar would therefore leave measured defects in place.
+
+The owner approved one bounded, mesh-only structured-transition prototype.
+Its [design](../plans/2026-11-15-cfd-structured-transition-design.md) preserves
+153,700 body quads, 20,000 wake quads and 3,074 wall edges. Outgoing vectors are
+the mean adjacent opposite-edge displacements; each vertex continues along its
+fixed direction for 64 rings. A unique geometric growth ratio retains its first
+step and sums to 0.5 chord, with no fitting to measured errors.
+
+All 64 rings pass positive corner-Jacobian and self-intersection checks. The
+final loop encloses all **37,813** conservatively selected near-wake centres and
+every original interface vertex; inner/outer boundaries do not intersect.
+Ten regression-first primitive controls pass, including deliberate folds,
+crossing/touching loops, boundary exclusion and analytic centroids.
+
+Before remeshing beyond that loop, the independently reproduced face calculation
+screens the **402,436-cell structured subset** with exact artificial outer-face
+values. This is a rejection screen, not native/full-mesh acceptance:
+
+| Region | Subset maximum volume ratio | Subset maximum affine relative error |
+| --- | ---: | ---: |
+| Inner trailing edge | 1.177527 | 0.046174 |
+| Original outer junction | 1.179994 | 0.026332 |
+| Original short-tail end | 1.178604 | 0.034578 |
+| Extended wake | 12.837158 | 0.369671 |
+| New downstream cap | 12.837158 | 0.369671 |
+| Whole structured subset | 65.067749 | 0.592345 |
+
+The preserved block now has **zero** cells at or above 0.2 (maximum 0.090850),
+but the new collar has 128 such cells. Of those, **29** remain in the focused
+screens, in three source-edge columns and rings 1–17. The upper worst cell is
+near (1.491154, 0.399142). At the cap corners, neighbouring continuation
+directions turn approximately **6.21° → 47.97° → 90.00°** over two segments.
+Straight spokes expand those corner sectors into large cells beside much
+smaller cells. Positive areas alone do not repair this interpolation/gradation
+defect. The fixed prototype is **rejected**; no exterior remesh, native conversion
+or physical solve follows. No parameter sweep or smoothing retry is performed.
+
+The host now exposes Foundation **14**, while the retained native results used
+Foundation **13** and `/opt/OpenFOAM/OpenFOAM-13/etc/bashrc` is absent. Current
+activation/converter/checker/solver hashes are retained separately; none is
+silently substituted for the old native identity. A future passing geometry
+requires an explicit matching native control and complete quality/audit checks.
+Actual bounded flow runs remain necessary after the mesh screens, followed by
+convergence, y-plus, reference accuracy, grid/repeat/perturbation and runtime
+qualification. “No flow solve” describes this rejected diagnostic stage only.
+
+Evidence is under `.worktrees/release-evidence/`:
+
+- `cfd-mesh432-face-audit-20261115-mlydmprd/`: native reproduction, per-face
+  decomposition, population/depth summaries and input hashes.
+- `cfd-mesh432-structured-transition-20261115-_hk8bc85/`: frozen plan, source and
+  red/green controls, saved rings/cells/errors, enclosure, remaining cap locations,
+  command/resource logs, hashes and inactive-owned-unit receipts.
+
+The four owned stages exit and their collected service units are inactive.
+Peak memory is 342.8 MiB for face reproduction, 81.9 MiB for geometry,
+73.5 MiB for enclosure and 544 MiB for the structured screen, under fixed 2 GiB
+no-swap limits. The next geometric work must redistribute the cap-corner
+transition, rather than repeat the unstructured exterior or straight-spoke recipe.
+
+### Foundation 14 static operator control
+
+A separately compiled copy of the unchanged retained `meshAudit.C` now runs
+against installed Foundation 14 on a private, byte-identical copy of the original
+257,527-cell mesh. All four internal arrays—cell centres, volumes, Gauss and
+least-squares manufactured gradients—have **zero numerical difference** from the
+saved Foundation 13 fields. A deliberate 0.01 change to one gradient component
+is rejected at relative difference 0.004472, versus the fixed 1e-5 limit.
+Original inputs remain unchanged, and both owned services are inactive.
+
+This establishes only the measured static operator compatibility on this mesh.
+The runtime's build/version and resolved-library hashes are recorded separately.
+It does not port flow acceptance, process-mmap identity capture, Foundation 13
+scientific evidence or any supported tuple to 14. The rejected mesh remains
+rejected. Build-helper diagnostics from the retained one-line Make options are
+explained in the evidence README; no installed files were modified.
+
+Evidence: `.worktrees/release-evidence/cfd-native14-static-control-20261115-_9pnjy_u/`.
+The bounded build takes 7.176 seconds with 388.3 MiB peak memory; static execution
+takes 2.577 seconds with 301.3 MiB peak, under the same 2-GiB/no-swap constraints.
+
+### Four-block elliptic prototype: controlled kernel, rejected boundary path
+
+The approved redesign is implemented as an isolated C++ SoA kernel and Python
+preparation/verification in
+`.worktrees/release-evidence/cfd-mesh432-elliptic-20261115-nfdy5auy/`.
+It couples the measured 3,074/200/100/200 interface sections, fixes the original
+block and first collar ring, uses a smooth circular target and alternates cyclic
+circumferential/radial line solves of the metric-frozen Winslow equation.
+
+Regression-first controls pass: **15 kernel cases** and **five preparation
+cases**, including asymmetric cyclic algebra, a nonzero mixed derivative,
+independent nonlinear residual/Jacobian recomputation, curved-annulus convergence,
+coordinate covariance, exact fixed/target bits and failure/budget paths.
+Independent read-only review identifies and then rechecks three medium findings:
+duplicate metric work, signed-zero target ownership and missing backtracking
+evidence. Two later diagnostic edge cases receive additional red/green coverage.
+None of this accepts the retained geometry.
+
+A finite ABBA control on a synthetic 3574×65 annulus, 100 iterations per run,
+has two-sample baseline/fixed medians **1.266616 / 1.041030 seconds**. All four
+coordinate outputs are byte-identical. This is a fixed synthetic workload, not a
+converged grid or flow runtime measurement.
+
+The one actual retained-geometry invocation exits **2, rejected**, after
+**167 iterations / 11 continuation steps**, at boundary fraction **0.29931640625**.
+It takes **1.693 seconds**, peak memory **28.5 MiB**, inside unchanged 180-second /
+2-GiB / no-swap bounds. Its equation residual is **8.2860719917e-5**, not the
+required <1e-9. Positive-Jacobian backtracking reaches the fixed minimum factor
+2^-12 and would invert one quad:
+
+- radial cell **63**, source interface edge **3241** at the lower cap;
+- last accepted minimum corner Jacobian **3.10549e-10**;
+- attempted minimum **-1.01669e-9**, with maximum attempted motion **1.90680e-7 c**.
+
+The fixed rings remain bit-identical; original and prepared inputs remain
+unchanged. Independent NumPy calculations reproduce the residual/Jacobians.
+The actual polygon and full partial grid are plotted and inspected in
+`rejected-elliptic-grid.png`; no cosmetic/smoothed mesh substitutes for that data.
+The failure is at the outermost transition, not in the preserved wall/wake cells.
+
+The prescribed boundary interpolation itself has **414 inward turns initially,
+885 at the stopped fraction and zero at the final circle**. Its initial outer
+seed has 92 nonpositive polar-angle increments about **(0.5,0)**, so radial
+projection about that centre would reorder those segments. This does not rule
+out another visibility centre. A separate algebraic evaluation of the frozen
+smoothstep predictor, without solving again, produces 1,082 nonpositive quads
+at the final target. Deferring elliptic relaxation alone is not a valid seed.
+
+The experiment remains rejected. No second parameter setting, exterior remesh,
+native conversion, support promotion or physical solve follows. Further design
+must address positive initialization and the boundary deformation path; a
+smaller Jacobian tolerance or more iterations does not address that evidence.
+Actual bounded flow runs and complete scientific qualification remain required
+after a complete mesh passes.
+
+### Boundary-path investigation: fixed-ring obstruction, outer-loop alternative
+
+A subsequent read-only investigation does not generate another grid or rerun
+the elliptic solver. Its evidence is
+`.worktrees/release-evidence/cfd-mesh432-boundary-investigation-20261115-ztono3tr/`;
+the earlier 113 checksums remain valid.
+
+The **fixed first ring has no visibility centre**. Edges 1, 3042 and 3206
+produce an exact positive-weight half-plane contradiction: the weighted inward
+normal is exactly zero, while the weighted lower bound is
+**3.4943616086e-7 > 0**, using exact rational arithmetic on stored coordinates.
+A single-centre radial initialization from that ring is therefore impossible.
+This does not prohibit an annular deformation from the existing positive seed.
+
+The **outer seed**, in contrast, has a visibility witness near **(1.75656,0)**.
+Both it and the prescribed circle target have strictly positive angle increments
+about that witness. This supports a two-stage boundary hypothesis: first expand
+outward along the existing rays onto the same circle, then redistribute angles
+monotonically to the exact target nodes. Stage 1 inherits enclosure by nesting
+from the original seed; full-box segment/interior checks establish that the
+complete focused box is initially inside, not just selected centres. Stage 2
+has an inscribed-disk lower bound **1.396338879**, exceeding the focused box's
+maximum radius **1.123610253** by **0.272728626**.
+
+Independent read-only review reproduces the exact obstruction, input hashes and
+boundary bounds. It requires explicit angle lifts, stage scheduling, predictor
+handling and shared budgets; these are specified in
+`docs/plans/2026-11-15-cfd-boundary-path-investigation.md` for owner consideration.
+No replacement experiment is approved or run. Interior positivity, spacing,
+Winslow convergence and every mesh/native/actual-flow gate remain unproven.
+
+### Approved two-stage replacement: boundary screen passes, interior rejects
+
+The owner then approves one replacement experiment; design954ab387 freezes the
+same positive original seed, fixed rows0/1, exact final target and shared
+128-step/5,000-iteration/180-second/2-GiB bounds. Evidence is retained separately:
+`.worktrees/release-evidence/cfd-mesh432-two-stage-20261115-i0yjppde/`.
+The earlier investigation and rejected Cartesian run are not modified or rerun.
+
+The new boundary object first expands outward along visible rays, then would
+redistribute angles on the unchanged circle. Regression controls pass:
+**17 boundary/shared-budget cases, 15 retained kernel/error cases and six
+preparation cases**. A working independent reviewer identifies and rechecks
+junction failure-checkpoint ownership and missing successful off-centre coverage.
+The real boundary-only screen also detects cumulative angle-summation drift:
+2.38737e-14 versus a fixed2e-14 comparison limit. Direct lifting of each measured
+angle fixes that regression; the threshold stays unchanged and a narrow review
+finds no unwrap defect. Nine boundary samples then match independent NumPy
+coordinates within **4.70505e-15**. Boundary samples are not interior acceptance.
+
+The one retained-grid invocation rejects after **381 iterations / 24 accepted
+steps**, still in outward expansion at stage1fraction **0.687652587890625**.
+Stage2 is never reached. Overall fraction0.3438262939453125 is progress along a
+different two-stage path, not a directly comparable improvement over the old
+single-stage fraction. The run takes **3.734seconds /28MiB**, exits2 and leaves
+its owned service inactive.
+
+At the unchanged minimum update factor2^-12, the next relaxation would invert
+one outermost lower-cap quad at **radial cell63/source edge3242**:
+
+- accepted minimum corner Jacobian **3.2486034991e-9**;
+- attempted minimum **-1.8354825732e-9**;
+- maximum attempted motion **3.2374541628e-7 c**;
+- independent residual **2.5047572203e-4**, not the required <1e-9.
+
+Independent calculations reproduce these values and match the actual current
+boundary within1.34149e-15. Fixed rows are bit-identical; original/prepared input
+hashes remain unchanged. `grid-assessment.json` and the inspected
+`rejected-two-stage-grid.png` retain the actual partial grid and failing polygon.
+No smoothed display substitutes for those coordinates.
+
+Thus the boundary-level construction is feasible, but it does not supply an
+injective/converged interior under this operator and fixed topology. The cap fan,
+interior deformation and their coupling need a new design assessment; a smaller
+corner threshold or more iterations does not follow from this result. No fourth
+candidate, exterior remesh, native conversion, support promotion or physical
+flow solve is attempted. Complete mesh and actual-flow qualification remain open.
+
 ## Evidence and remaining work
 
 The local evidence archive is

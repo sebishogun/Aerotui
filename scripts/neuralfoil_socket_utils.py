@@ -17,9 +17,11 @@ Ownership model (finding 5):
 """
 
 import json
+import hashlib
 import math
 import os
 import socket
+import stat
 import tempfile
 import threading
 import time
@@ -36,15 +38,46 @@ MAX_CONNECTIONS = 16
 # connection threads before letting the process exit (daemon threads die with
 # it). A model call in flight counts against this bound.
 SHUTDOWN_TIMEOUT = 2.0
+MAX_SOCKET_PATH_BYTES = 103
+
+
+def validate_socket_path(path: str) -> None:
+    if "\0" in path:
+        raise ValueError("NeuralFoil socket path must not contain NUL")
+    if len(path.encode("utf-8")) > MAX_SOCKET_PATH_BYTES:
+        raise ValueError(
+            f"NeuralFoil socket path must fit {MAX_SOCKET_PATH_BYTES} UTF-8 bytes; choose a shorter --socket path"
+        )
 
 
 def default_socket_path() -> str:
     """Per-user socket path — mirrors the TS client's getDefaultSocketPath()."""
     uid = getattr(os, "getuid", lambda: None)()
-    return os.path.join(
-        tempfile.gettempdir(),
+    temporary = tempfile.gettempdir()
+    candidate = os.path.join(
+        temporary,
         f"aerotui-neuralfoil-{uid if uid is not None else 'user'}.sock",
     )
+    if "\0" in candidate:
+        validate_socket_path(candidate)
+    if len(candidate.encode("utf-8")) <= MAX_SOCKET_PATH_BYTES:
+        return candidate
+    if uid is None or os.name != "posix":
+        raise OSError("Long NeuralFoil socket paths need a POSIX UID; choose a shorter TMPDIR or explicit socket path")
+    digest = hashlib.sha256(os.path.realpath(temporary).encode("utf-8")).hexdigest()[:32]
+    directory = f"/tmp/aerotui-sockets-{uid}"
+    try:
+        os.mkdir(directory, 0o700)
+    except FileExistsError:
+        pass
+    info = os.lstat(directory)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid or stat.S_IMODE(info.st_mode) != 0o700:
+        raise OSError(
+            f"Unsafe private NeuralFoil socket directory {directory}; require a UID-owned real directory with mode 0700"
+        )
+    path = os.path.join(directory, f"{digest}.sock")
+    validate_socket_path(path)
+    return path
 
 
 def is_socket_live(path: str) -> bool:
@@ -73,6 +106,7 @@ def prepare_server_socket(path: str):
     let the existing server serve). Unlinks a stale leftover file, binds,
     chmods 0o700 (private to the owning user) and listens.
     """
+    validate_socket_path(path)
     if os.path.exists(path) and is_socket_live(path):
         raise OSError(
             f"refusing to steal live NeuralFoil socket {path} (another server is running)"

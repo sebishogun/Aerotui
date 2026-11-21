@@ -74,6 +74,59 @@ afterAll(async () => {
 });
 
 describe("MCP generate_polar with short sweeps", () => {
+	test("oversized explicit requests fail rather than returning a truncated or oversized polar", async () => {
+		const result = await generatePolarJson({
+			airfoil: "NACA 0012", Re: 1e6, alphas: Array(1001).fill(0),
+		});
+		expect(result.isError).toBe(true);
+		expect(result.text).toContain("1000");
+	}, 20000);
+
+	test("batch rejects the whole alpha/Re product before its first polar", async () => {
+		const result = await client.callTool({
+			name: "execute_tool",
+			arguments: {
+				tool_name: "batch_analyze",
+				arguments: {
+					airfoil: "NACA 0012", engine: "analytical",
+					alpha_range: { start: 0, end: 500, step: 1 }, Re_list: [1e6, 2e6],
+				},
+			},
+		});
+		expect(result.isError).toBe(true);
+		expect(firstTextContent(result.content)).toContain("1000");
+	}, 20000);
+
+	test("batch row count is bounded even for short polars", async () => {
+		const result = await client.callTool({
+			name: "execute_tool",
+			arguments: {
+				tool_name: "batch_analyze",
+				arguments: {
+					airfoil: "NACA 0012", engine: "analytical",
+					alpha_range: { start: 0, end: 1, step: 1 }, Re_list: Array(1001).fill(1e6),
+				},
+			},
+		});
+		expect(result.isError).toBe(true);
+		expect(firstTextContent(result.content)).toContain("1000");
+	}, 20000);
+
+	test("oversized batch admission precedes geometry resolution", async () => {
+		const result = await client.callTool({
+			name: "execute_tool",
+			arguments: {
+				tool_name: "batch_analyze",
+				arguments: {
+					airfoil: "not-a-real-airfoil-geometry-fixture", engine: "analytical",
+					alpha_range: { start: 0, end: 500, step: 1 }, Re_list: [1e6, 2e6],
+				},
+			},
+		});
+		expect(result.isError).toBe(true);
+		expect(firstTextContent(result.content)).toContain("1000");
+	}, 20000);
+
 	test("1-point polar returns the data with characteristics null and a note, not isError", async () => {
 		const { isError, structured, text } = await generatePolarJson({
 			airfoil: "NACA 0012",

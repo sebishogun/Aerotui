@@ -54,29 +54,20 @@ interface Unwrapped {
 }
 
 /**
- * Transparent wrappers whose inner schema carries the real type. `in` for
- * pipelines: callers provide the INPUT shape. Returns undefined for concrete
+ * Transparent wrappers whose inner schema carries the real type. Pipes expose
+ * their input shape. Returns undefined for concrete
  * (non-wrapper) types.
  */
-function nextOf(def: {
-	typeName?: string;
-	innerType?: ZodType;
-	type?: ZodType;
-	schema?: ZodType;
-	in?: ZodType;
-}): ZodType | undefined {
-	switch (def.typeName) {
-		case "ZodOptional":
-		case "ZodDefault":
-		case "ZodNullable":
-		case "ZodCatch":
-		case "ZodReadonly":
+function nextOf(schema: ZodType): ZodType | undefined {
+	const def = schema.def as { innerType?: ZodType; in?: ZodType };
+	switch (schema.type) {
+		case "optional":
+		case "default":
+		case "nullable":
+		case "catch":
+		case "readonly":
 			return def.innerType;
-		case "ZodEffects": // z.effect / .refine() / .transform()
-			return def.schema;
-		case "ZodBranded": // .brand()
-			return def.type;
-		case "ZodPipeline": // .pipe() — the input schema is what callers provide
+		case "pipe":
 			return def.in;
 		default:
 			return undefined;
@@ -89,22 +80,17 @@ function unwrapSchema(t: ZodType, toolName: string | undefined, paramName: strin
 	let defaultValue: unknown;
 	const descriptions: string[] = [];
 	for (;;) {
-		const def = cur._def as {
-			typeName?: string;
-			description?: string;
-			defaultValue?: unknown;
-		};
-		if (typeof def.description === "string" && def.description.length > 0) {
-			descriptions.push(def.description);
+		if (typeof cur.description === "string" && cur.description.length > 0) {
+			descriptions.push(cur.description);
 		}
-		if (def.typeName === "ZodDefault") {
+		if (cur instanceof z.ZodDefault) {
 			required = false;
-			const dv = def.defaultValue;
-			defaultValue = typeof dv === "function" ? (dv as () => unknown)() : dv;
-		} else if (def.typeName === "ZodOptional" || def.typeName === "ZodNullable") {
+			// Zod 4 evaluates the default thunk through this getter. Read once.
+			defaultValue = cur.def.defaultValue;
+		} else if (cur.type === "optional" || cur.type === "nullable") {
 			required = false;
 		}
-		const next = nextOf(def);
+		const next = nextOf(cur);
 		if (!next) break;
 		cur = next;
 	}
@@ -113,31 +99,29 @@ function unwrapSchema(t: ZodType, toolName: string | undefined, paramName: strin
 }
 
 function baseTypeName(t: ZodType, toolName: string | undefined, paramName: string): string {
-	const def = t._def as { typeName?: string };
-	switch (def.typeName) {
-		case "ZodString":
+	switch (t.type) {
+		case "string":
 			return "string";
-		case "ZodNumber":
+		case "number":
 			return "number";
-		case "ZodBoolean":
+		case "boolean":
 			return "boolean";
-		case "ZodArray":
+		case "array":
 			return "array";
-		case "ZodObject":
-		case "ZodRecord":
+		case "object":
+		case "record":
 			return "object";
-		case "ZodEnum":
-			// enums are strings with a fixed option set — enumValues reads _def.values
+		case "enum":
 			return "string";
-		case "ZodUnion": // deliberate: a parameter that is one of several shapes
-		case "ZodAny":
-		case "ZodUnknown":
+		case "union": // deliberate: a parameter that is one of several shapes
+		case "any":
+		case "unknown":
 			return "any";
 		default:
 			// Fail LOUDLY instead of silently reporting "any" for an unsupported
 			// type — a catalogue that lies about a parameter is worse than none.
 			throw new Error(
-				`MCP catalogue: unsupported parameter type for tool ${toolName ?? "<unknown>"} parameter "${paramName}": ${def.typeName ?? "unknown"} — add an explicit mapping in deriveParameters.`,
+				`MCP catalogue: unsupported parameter type for tool ${toolName ?? "<unknown>"} parameter "${paramName}": ${t.type} — add an explicit mapping in deriveParameters.`,
 			);
 	}
 }
@@ -145,13 +129,12 @@ function baseTypeName(t: ZodType, toolName: string | undefined, paramName: strin
 function enumValues(t: ZodType): string[] | undefined {
 	let cur: ZodType = t;
 	for (;;) {
-		const def = cur._def as { typeName?: string; values?: string[] };
-		const next = nextOf(def);
+		const next = nextOf(cur);
 		if (next) {
 			cur = next;
 			continue;
 		}
-		if (def.typeName === "ZodEnum" && Array.isArray(def.values)) return def.values;
+		if (cur instanceof z.ZodEnum) return cur.options.filter((value): value is string => typeof value === "string");
 		return undefined;
 	}
 }
@@ -266,7 +249,7 @@ export const TOOL_CATALOG = {
 		category: "analysis",
 		displayName: "Generate Polar",
 		summary: "Alpha sweep polar generation",
-		description: "Generate polar (CL vs CD curve) over alpha range. Explicit openfoam/su2 use shared CFD with at most 64 points per MCP request. Split larger sweeps. All point IDs are returned; full diagnostics use result resources. alphas[] gives a custom non-uniform distribution; panels/bunching/te_le_ratio set XFOIL paneling.",
+		description: "Generate polar (CL vs CD curve) over alpha range. Ordinary analysis allows at most 1000 points; excess requests are rejected, not truncated. Explicit openfoam/su2 use shared CFD with at most 64 points per MCP request. Split larger sweeps. All point IDs are returned; full diagnostics use result resources. alphas[] gives a custom non-uniform distribution; panels/bunching/te_le_ratio set XFOIL paneling.",
 		returns: "Polar data table with CL, CD, CM at each alpha; key characteristics (CL_max, L/D_max)",
 		schema: {
 			airfoil: z.string().trim().min(1).max(256).describe("NACA designation or airfoil name"),
@@ -277,7 +260,7 @@ export const TOOL_CATALOG = {
 			Mach: z.number().optional().describe("Mach number (default 0; explicit su2 requires 0 < Mach <= 0.3)"),
 			Ncrit: z.number().optional().describe("Transition N-factor (default: 9)"),
 			engine: coefficientEngineSchema.optional().describe(coefficientEngineDescription),
-			alphas: z.array(z.number().finite()).optional().describe("Explicit non-uniform alpha list (overrides alpha_start/end/step — concentrate points near stall). TUI point-distribution parity."),
+			alphas: z.array(z.number().finite()).max(1000).optional().describe("Explicit non-uniform alpha list, at most 1000 points (CFD: 64). Overrides alpha_start/end/step; TUI point-distribution parity."),
 			panels: z.number().optional().describe("XFOIL panel count (PPAR N, default 160)"),
 			bunching: z.number().optional().describe("XFOIL panel bunching (PPAR P; 1=uniform, >1=denser at LE/TE)"),
 			te_le_ratio: z.number().optional().describe("XFOIL TE/LE panel density ratio (PPAR T)"),
@@ -451,7 +434,7 @@ export const TOOL_CATALOG = {
 		category: "batch",
 		displayName: "Batch Analysis",
 		summary: "Batch analysis at multiple Re",
-		description: "Run polar sweeps at multiple Reynolds numbers. Explicit openfoam/su2 CFD checks all conditions before execution and allows at most 64 total alpha/Re points per request. Split larger batches; point diagnostics are available through result resources.",
+		description: "Run polar sweeps at multiple Reynolds numbers. Ordinary analysis allows at most 1000 total alpha/Re points and 1000 Reynolds rows per request; excess batches are rejected before any point. Explicit openfoam/su2 CFD checks all conditions before execution and allows at most 64 total alpha/Re points per request. Split larger batches; point diagnostics are available through result resources.",
 		returns: "Summary table with CL_max, L/D_max for each Re; full JSON data",
 		schema: {
 			airfoil: z.string().trim().min(1).max(256).describe("NACA designation or airfoil name"),
@@ -460,7 +443,7 @@ export const TOOL_CATALOG = {
 				end: z.number().describe("End angle of attack"),
 				step: z.number().describe("Step size"),
 			}).describe("Alpha range for sweep"),
-			Re_list: z.array(z.number()).describe("List of Reynolds numbers to analyze"),
+			Re_list: z.array(z.number().finite().positive()).min(1).max(1000).describe("Positive finite Reynolds numbers, at most 1000 rows and 1000 total alpha/Re points (CFD: 64 total)"),
 			Mach: z.number().optional().describe("Mach number (default 0; explicit su2 requires 0 < Mach <= 0.3)"),
 			engine: coefficientEngineSchema.optional().describe(coefficientEngineDescription),
 		},

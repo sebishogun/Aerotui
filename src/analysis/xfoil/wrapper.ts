@@ -8,6 +8,13 @@ import { copyFile, mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve as resolvePath } from "node:path";
 import { type Subprocess, spawn } from "bun";
+import { SupervisorChannelPreparationError } from "../../integrations/native-supervisor-channels";
+import {
+	SupervisorCaptureError,
+	type SupervisorCaptureCompletion,
+	type SupervisorOutputCapture,
+} from "../../integrations/native-supervisor-output";
+import { SupervisorProtocolError } from "../../integrations/native-supervisor-protocol";
 import { findScientificExecutable } from "../../integrations/scientific-executable";
 import { compressibilityInfo } from "../../core/compressibility";
 import { computeSurfaceAmplification } from "../transition";
@@ -15,6 +22,7 @@ import { exportAirfoilDat } from "../../core/airfoil";
 import { parseAirfoilDat } from "../../core/airfoil";
 import type { AlphaSegment } from "../../core/alpha-distribution";
 import { chordDistPanelNodes } from "../../core/paneling";
+import { MAX_ANALYSIS_POINTS, polarAlphas } from "../../core/sweep";
 import type {
 	Airfoil,
 	BoundaryLayerData,
@@ -47,6 +55,42 @@ const uniqueTmp = (prefix: string, ext: string): string =>
 const XFOIL_INPUT_FILE = Symbol("xfoilInputFile");
 type XfoilCommandList = string[] & { [XFOIL_INPUT_FILE]?: string };
 
+/** Bound native work before builders; return the existing reporting/recovery count. */
+function xfoilSweepPoints(
+	range: { start: number; end: number; step: number },
+	mode: "alpha" | "CL",
+): number {
+	const { start, end, step } = range;
+	if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(step)) {
+		throw new Error("XFOIL sweep range values must be finite");
+	}
+	if (step === 0) throw new Error("XFOIL sweep step must be non-zero");
+	const magnitude = Math.abs(step);
+	const span = Math.abs(end - start);
+	if (!Number.isFinite(span)) throw new Error("XFOIL sweep span must be finite");
+	const direction = Math.sign(end - start);
+	if (direction !== 0 && (start + direction * magnitude === start || end - direction * magnitude === end)) {
+		throw new Error("XFOIL sweep step does not make floating-point progress");
+	}
+	// Bound the native sequence even when the legacy reporting/recovery path
+	// treats a tiny step as one point. Otherwise that special case hides work.
+	const intervals = span / magnitude;
+	const count = (mode === "alpha" ? Math.ceil(intervals) : Math.floor(intervals + 1e-9)) + 1;
+	if (!Number.isSafeInteger(count) || count > MAX_ANALYSIS_POINTS) {
+		throw new Error(`XFOIL allows at most ${MAX_ANALYSIS_POINTS} sweep points; split the request`);
+	}
+	if (!Number.isFinite(start + (count - 1) * magnitude * direction)) {
+		throw new Error("XFOIL sweep point arithmetic must remain finite");
+	}
+	// Keep the existing tiny-step recovery policy. Expanding it to `count`
+	// would repeat hundreds of identical toFixed(6) fallback angles.
+	return magnitude > 1e-12 ? count : 1;
+}
+
+function validateSweepReynolds(Re: number): void {
+	if (!Number.isFinite(Re) || Re <= 0) throw new Error("Reynolds number must be finite and positive");
+}
+
 // Stock XFOIL's MDES/QDES specify the target Qspec through the GUI cursor (MODI/MARK),
 // which can't be driven from a headless stdin stream — so the target Cp never reaches the
 // solver and it only smooths the airfoil toward its own baseline distribution. Surfaced on
@@ -71,11 +115,377 @@ export interface XfoilConfig {
 	panelParams?: PanelParameters;
 }
 
-interface XfoilExecutionOptions {
+export interface XfoilRequestOptions {
+	readonly signal?: AbortSignal;
+}
+
+function isXfoilOwnershipFailure(error: unknown): boolean {
+	return error instanceof Error && "kind" in error && error.kind === "ownership";
+}
+
+function mustRetainXfoilFiles(error: unknown, signal?: AbortSignal): boolean {
+	// Caller-controlled abort reasons do not by themselves imply a live owner.
+	return isXfoilOwnershipFailure(error) && !(signal?.aborted && error === signal.reason);
+}
+
+/** These failures cannot authorize numerical recovery or engine fallback. */
+export function isXfoilMandatoryFailure(error: unknown): boolean {
+	// A capture outcome error does not distinguish a solver exit from missing proof.
+	return error instanceof SupervisorCaptureError ||
+		error instanceof SupervisorChannelPreparationError ||
+		error instanceof SupervisorProtocolError ||
+		error instanceof XfoilPrelaunchRecordError ||
+		error instanceof XfoilAdmissionError ||
+		error instanceof XfoilStoppedError ||
+		isXfoilOwnershipFailure(error);
+}
+
+interface XfoilExecutionOptions extends XfoilRequestOptions {
 	timeoutMs?: number;
 	inactivityMs?: number;
 	/** Called with accumulated stdout after every chunk. */
 	onChunk?: (accumulated: string) => void;
+}
+
+export interface XfoilOwnerRetirement {
+	/** Request retirement. Fulfillment acknowledges the request, not retirement. */
+	request(): Promise<void>;
+	/** Verify the same owner's helper/descendants and transport are retired. Exit or EOF alone is not proof. */
+	proveRetired(): Promise<void>;
+}
+
+interface XfoilOwnedExecution {
+	capture: SupervisorOutputCapture;
+	completion: SupervisorCaptureCompletion;
+	/** Pre-START ownership handshake; absent in transports already observing execution. */
+	prelaunch?: {
+		/** Fulfill only after the required private job identity is durable. */
+		persistIdentity(): Promise<void>;
+		/** Drop the parent's reference to unfinished I/O without awaiting it. */
+		detachPersistence?(): void;
+		/** Commit START synchronously, with no deferred launch work. */
+		start(): undefined;
+	};
+	/** Read the owner's latched first stop cause after completion, not the current signal state. */
+	callerInitiatedStop?: () => boolean;
+	/** Request STOP on peer quarantine or shutdown. Delivery or acknowledgement is not settlement. */
+	requestStop?(): void | Promise<void>;
+	/** Detach parent handles at shutdown without blocking or starting filesystem work. */
+	handoffOnShutdown?(): void;
+	/** Absent if the owner lacks a way to independently prove retirement. */
+	retirement?: XfoilOwnerRetirement;
+}
+
+/** An injected owner supplies capture and completion evidence, never raw output. */
+export type XfoilOwnedTransport = (
+	commands: string[],
+	options: XfoilExecutionOptions | undefined,
+	directory: string,
+	/** Prepared transports call this immediately before invoking their launcher. */
+	authorizeLaunch: () => void,
+) => Promise<XfoilOwnedExecution>;
+
+/** Minimum-record failure before the prepared transport invoked its launcher. */
+export class XfoilPrelaunchRecordError extends Error {
+	readonly kind = "prelaunch-record";
+	constructor(readonly workspace: string, cause: unknown) {
+		super(`XFOIL minimum job record could not be proved: ${workspace}`, { cause });
+		this.name = "XfoilPrelaunchRecordError";
+	}
+}
+
+class XfoilWorkspaceOwnershipError extends Error {
+	readonly kind = "ownership";
+	readonly #ownedWorkspace: string;
+	readonly #ownedCommandInput: string | undefined;
+	#retirement: XfoilOwnerRetirement | undefined;
+	#retirementPass: Promise<void> | undefined;
+	#provedRetired = false;
+
+	constructor(
+		readonly workspace: string, readonly commandInput: string | undefined, cause: unknown,
+		retirement?: XfoilOwnerRetirement,
+	) {
+		super(`XFOIL workspace retained without completion proof: ${workspace}`, { cause });
+		this.name = "XfoilWorkspaceOwnershipError";
+		this.#ownedWorkspace = workspace;
+		this.#ownedCommandInput = commandInput;
+		this.#retirement = retirement;
+	}
+
+	/** Explicit only. A failed pass leaves the owner registered and may be retried. */
+	retire(): Promise<void> {
+		if (this.#retirementPass) return this.#retirementPass;
+		const retirement = this.#retirement;
+		if (!retirement && !this.#provedRetired) {
+			return Promise.reject(new Error("No XFOIL retirement proof source", { cause: this }));
+		}
+		const pass = Promise.resolve().then(async () => {
+			if (retirement) {
+				await retirement.request();
+				await retirement.proveRetired();
+				this.#provedRetired = true;
+				this.#retirement = undefined;
+			}
+			await rm(this.#ownedWorkspace, { recursive: true, force: true });
+			if (this.#ownedCommandInput) await rm(this.#ownedCommandInput, { force: true });
+			if (retainedXfoilOwners.delete(this)) releaseXfoilOwnerSlot();
+		});
+		this.#retirementPass = pass;
+		void pass.catch(() => { this.#retirementPass = undefined; });
+		return pass;
+	}
+}
+
+class XfoilAdmissionError extends Error {
+	readonly kind = "admission";
+	constructor(message: string, cause?: XfoilWorkspaceOwnershipError) {
+		super(message, { cause });
+		this.name = "XfoilAdmissionError";
+	}
+}
+
+class XfoilShutdownDeadlineError extends Error {
+	constructor() {
+		super("XFOIL shutdown deadline elapsed without ownership proof");
+		this.name = "XfoilShutdownDeadlineError";
+	}
+}
+
+// Shared by batch wrappers, including pool workers. Only explicit, proved
+// retirement removes an entry; a second retained owner keeps admission closed.
+const retainedXfoilOwners = new Map<XfoilWorkspaceOwnershipError, ActiveXfoilOwner>();
+const XFOIL_OWNER_LIMIT = 8;
+const XFOIL_WAITER_LIMIT = 128;
+const XFOIL_SHUTDOWN_DEADLINE_MS = 5000;
+let reservedXfoilOwnerSlots = 0;
+let xfoilShutdown: Promise<void> | undefined;
+const xfoilOwnerWaiters = new Set<{
+	grant(): void;
+	refuse(error: unknown): void;
+}>();
+interface ActiveXfoilOwner {
+	execution?: XfoilOwnedExecution;
+	pendingPersistence?: NonNullable<XfoilOwnedExecution["prelaunch"]>;
+	stopRequested: boolean;
+	handoffError?: XfoilShutdownDeadlineError;
+	detached: ReturnType<typeof Promise.withResolvers<never>>;
+	finished: ReturnType<typeof Promise.withResolvers<void>>;
+}
+const activeXfoilOwners = new Set<ActiveXfoilOwner>();
+
+function closedXfoilAdmission(cause: XfoilWorkspaceOwnershipError): XfoilAdmissionError {
+	return new XfoilAdmissionError(`XFOIL batch admission closed pending owner retirement: ${cause.workspace}`, cause);
+}
+
+function shutdownXfoilAdmission(): XfoilAdmissionError {
+	return new XfoilAdmissionError("XFOIL batch admission closed for application shutdown");
+}
+
+function throwIfXfoilAdmissionClosed(): void {
+	if (xfoilShutdown) throw shutdownXfoilAdmission();
+	if (retainedXfoilOwners.size === 0) return;
+	const retained = retainedXfoilOwners.keys().next().value;
+	if (retained) throw closedXfoilAdmission(retained);
+}
+
+function reserveXfoilOwnerSlot(signal?: AbortSignal): void | Promise<void> {
+	if (reservedXfoilOwnerSlots < XFOIL_OWNER_LIMIT) {
+		reservedXfoilOwnerSlots++;
+		return;
+	}
+	if (xfoilOwnerWaiters.size >= XFOIL_WAITER_LIMIT) {
+		throw new XfoilAdmissionError(`XFOIL batch admission queue is full (${XFOIL_WAITER_LIMIT} waiters)`);
+	}
+	const { promise, resolve, reject } = Promise.withResolvers<void>();
+	const onAbort = () => waiter.refuse(signal?.reason);
+	const detach = () => {
+		xfoilOwnerWaiters.delete(waiter);
+		signal?.removeEventListener("abort", onAbort);
+	};
+	const waiter = {
+		grant() {
+			detach();
+			reservedXfoilOwnerSlots++;
+			resolve();
+		},
+		refuse(error: unknown) {
+			detach();
+			reject(error);
+		},
+	};
+	xfoilOwnerWaiters.add(waiter);
+	signal?.addEventListener("abort", onAbort, { once: true });
+	return promise;
+}
+
+function releaseXfoilOwnerSlot(): void {
+	reservedXfoilOwnerSlots--;
+	if (!xfoilShutdown && retainedXfoilOwners.size === 0 && xfoilOwnerWaiters.size !== 0) {
+		xfoilOwnerWaiters.values().next().value?.grant();
+	}
+}
+
+function deliverXfoilStop(owner: ActiveXfoilOwner): void {
+	try {
+		const delivery = owner.execution?.requestStop?.();
+		if (delivery) void delivery.catch(() => {});
+	} catch {
+		// STOP delivery is best-effort. The independent proof path still owns
+		// the slot and reports the eventual outcome; keep notifying peers.
+	}
+}
+
+function requestXfoilStop(owner: ActiveXfoilOwner): void {
+	if (owner.stopRequested) return;
+	owner.stopRequested = true;
+	deliverXfoilStop(owner);
+}
+
+function detachXfoilPersistence(owner: ActiveXfoilOwner): void {
+	const pending = owner.pendingPersistence;
+	owner.pendingPersistence = undefined;
+	try { pending?.detachPersistence?.(); }
+	catch { /* Detachment is not ownership proof; continue shutdown handoff. */ }
+}
+
+function observeXfoilPrelaunch(
+	owner: ActiveXfoilOwner, execution: XfoilOwnedExecution, signal?: AbortSignal,
+): ReturnType<SupervisorOutputCapture["consumeOwned"]> {
+	const output = execution.capture.consumeOwned(execution.completion);
+	const prelaunch = execution.prelaunch;
+	if (!prelaunch) return output;
+
+	let started = false;
+	let settled = false;
+	const proof = output.then(outcome => {
+		settled = true;
+		if (!started && !("kind" in outcome)) {
+			throw new SupervisorCaptureError("outcome", "XFOIL reported successful output before START");
+		}
+		return outcome;
+	}, cause => {
+		settled = true;
+		throw cause;
+	});
+	const canStart = () =>
+		!settled && !xfoilShutdown && !owner.stopRequested && !owner.handoffError && !signal?.aborted;
+	if (!canStart()) {
+		requestXfoilStop(owner);
+		return proof;
+	}
+
+	const prepare = async () => {
+		owner.pendingPersistence = prelaunch;
+		try {
+			await prelaunch.persistIdentity();
+		} catch (cause) {
+			// A failure after revocation cannot replace the shutdown/settlement outcome.
+			if (canStart()) {
+				requestXfoilStop(owner);
+				throw cause;
+			}
+		} finally {
+			owner.pendingPersistence = undefined;
+		}
+		if (canStart()) {
+			try {
+				prelaunch.start();
+				started = true;
+			} catch (cause) {
+				requestXfoilStop(owner);
+				throw cause;
+			}
+		} else if (!settled) {
+			requestXfoilStop(owner);
+		}
+		return proof;
+	};
+	// An unresolved identity write cannot delay a STOP receipt or hold the
+	// request open after the shutdown coordinator detaches it.
+	return Promise.race([proof, prepare()]);
+}
+
+function quarantineXfoilOwner(retained: XfoilWorkspaceOwnershipError, failed: ActiveXfoilOwner): void {
+	retainedXfoilOwners.set(retained, failed);
+	if (xfoilOwnerWaiters.size !== 0) {
+		const error = closedXfoilAdmission(retained);
+		for (const waiter of xfoilOwnerWaiters) waiter.refuse(error);
+	}
+	for (const owner of activeXfoilOwners) {
+		if (owner !== failed) requestXfoilStop(owner);
+	}
+}
+
+function deliverXfoilShutdownHandoff(owner: ActiveXfoilOwner): void {
+	const execution = owner.execution;
+	owner.execution = undefined;
+	try { execution?.handoffOnShutdown?.(); }
+	catch { /* A failed detachment is not proof; retain staging and continue. */ }
+}
+
+function handoffXfoilOwner(owner: ActiveXfoilOwner, error: XfoilShutdownDeadlineError): void {
+	if (owner.handoffError) return;
+	owner.handoffError = error;
+	owner.detached.reject(error);
+	detachXfoilPersistence(owner);
+	deliverXfoilShutdownHandoff(owner);
+}
+
+async function finishXfoilShutdown(): Promise<void> {
+	const active = [...activeXfoilOwners];
+	if (active.length === 0 && retainedXfoilOwners.size === 0) return;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const deadline = new Promise<true>(resolve => { timer = setTimeout(() => resolve(true), XFOIL_SHUTDOWN_DEADLINE_MS); });
+	try {
+		for (const owner of retainedXfoilOwners.values()) requestXfoilStop(owner);
+		for (const owner of active) requestXfoilStop(owner);
+		const proved = Promise.all(active.map(owner => owner.finished.promise))
+			.then(() => retainedXfoilOwners.size === 0 ? false : deadline);
+		if (!await Promise.race([deadline, proved])) return;
+		const error = new XfoilShutdownDeadlineError();
+		for (const owner of retainedXfoilOwners.values()) handoffXfoilOwner(owner, error);
+		for (const owner of activeXfoilOwners) handoffXfoilOwner(owner, error);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+/** Terminal for this application instance. STOP acknowledgement is never awaited. */
+export function shutdownOwnedXfoil(): Promise<void> {
+	if (xfoilShutdown) return xfoilShutdown;
+	const shutdown = Promise.withResolvers<void>();
+	xfoilShutdown = shutdown.promise;
+	if (xfoilOwnerWaiters.size !== 0) {
+		const error = shutdownXfoilAdmission();
+		for (const waiter of xfoilOwnerWaiters) waiter.refuse(error);
+	}
+	void finishXfoilShutdown().then(shutdown.resolve, shutdown.reject);
+	return xfoilShutdown;
+}
+
+class XfoilSolverExitError extends Error {
+	readonly kind = "solver-exit";
+	constructor(readonly exitCode: number) {
+		super(`XFOIL exited with code ${exitCode}`);
+		this.name = "XfoilSolverExitError";
+	}
+}
+
+class XfoilStoppedError extends Error {
+	readonly kind = "stopped";
+	constructor() {
+		super("XFOIL was stopped by its supervisor");
+		this.name = "XfoilStoppedError";
+	}
+}
+
+class XfoilTimeoutError extends Error {
+	readonly kind = "timeout";
+	constructor() {
+		super("XFOIL exceeded its execution deadline");
+		this.name = "XfoilTimeoutError";
+	}
 }
 
 export interface XfoilFlowConditions {
@@ -325,7 +735,7 @@ export class XfoilWrapper {
 	private config: Required<XfoilConfig>;
 	private readonly defaultExecutable: boolean;
 
-	constructor(config: XfoilConfig = {}) {
+	constructor(config: XfoilConfig = {}, private readonly ownedTransport?: XfoilOwnedTransport) {
 		this.defaultExecutable = !config.binary;
 		this.config = {
 			binary: config.binary || "xfoil",
@@ -341,9 +751,13 @@ export class XfoilWrapper {
 	async analyze(
 		airfoil: Airfoil | string,
 		conditions: XfoilFlowConditions,
+		request?: XfoilRequestOptions,
 	): Promise<XfoilResult> {
+		const signal = request?.signal;
+		signal?.throwIfAborted();
 		const commands = this.buildAnalysisCommands(airfoil, conditions);
-		const output = await this.execute(commands);
+		const output = await this.execute(commands, signal && { signal });
+		signal?.throwIfAborted();
 		return parseAnalysisOutput(output, conditions);
 	}
 
@@ -354,12 +768,16 @@ export class XfoilWrapper {
 	async analyzeWithRetry(
 		airfoil: Airfoil | string,
 		conditions: XfoilFlowConditions,
+		request?: XfoilRequestOptions,
 	): Promise<XfoilResult> {
+		const signal = request?.signal;
+		const execution = signal && { signal };
 		const strategy = conditions.retryStrategy ?? DEFAULT_RETRY_STRATEGY;
 		let lastResult: XfoilResult | null = null;
 		let currentIterations = this.config.maxIterations;
 
 		for (let attempt = 0; attempt <= strategy.maxRetries; attempt++) {
+			signal?.throwIfAborted();
 			try {
 				// Build conditions for this attempt
 				const attemptConditions: XfoilFlowConditions = {
@@ -395,7 +813,8 @@ export class XfoilWrapper {
 					attemptConditions.useBLINI,
 					attemptConditions.blinIAlpha,
 				);
-				const output = await this.execute(commands);
+				const output = await this.execute(commands, execution);
+				signal?.throwIfAborted();
 				const result = parseAnalysisOutput(output, attemptConditions);
 
 				lastResult = result;
@@ -407,6 +826,8 @@ export class XfoilWrapper {
 
 				// Not converged, continue to next retry
 			} catch (error) {
+				// Neither cancellation nor a mandatory failure authorizes a retry.
+				if (signal?.aborted || isXfoilMandatoryFailure(error)) throw error;
 				// Execution error, continue to next retry. (Spawn errors are deliberately
 				// retried too — a transient failure often recovers on the next attempt; a
 				// permanently-dead binary falls through to the non-converged result, which
@@ -415,6 +836,7 @@ export class XfoilWrapper {
 		}
 
 		// Return last result even if not converged
+		signal?.throwIfAborted();
 		if (lastResult) {
 			return lastResult;
 		}
@@ -495,18 +917,18 @@ export class XfoilWrapper {
 		/** Explicit non-uniform alpha list (the point distribution). ASEQ can
 		 *  only do uniform sweeps, so a custom list runs per point. */
 		alphas?: number[],
+		request?: XfoilRequestOptions,
 	): Promise<XfoilPolarResult> {
+		const signal = request?.signal;
+		signal?.throwIfAborted();
+		validateSweepReynolds(Re);
 		if (alphas && alphas.length > 0) {
-			return this.generatePolarPerPoint(airfoil, alphas, Re, options, onProgress);
+			const admitted = polarAlphas(alphaRange, alphas);
+			return this.generatePolarPerPoint(airfoil, admitted, Re, options, onProgress, signal);
 		}
+		alphaRange = { start: alphaRange.start, end: alphaRange.end, step: alphaRange.step };
+		const nPoints = xfoilSweepPoints(alphaRange, "alpha");
 		const commands = this.buildPolarCommands(airfoil, alphaRange, Re, options);
-		// Guard a zero/near-zero step: |step|→0 divides to Infinity → nPoints Infinity →
-		// setTimeout(Infinity) throws a TimeoutOverflowWarning and the sweep hangs.
-		const aStep = Math.abs(alphaRange.step);
-		const nPoints =
-			aStep > 1e-12
-				? Math.ceil(Math.abs(alphaRange.end - alphaRange.start) / aStep) + 1
-				: 1;
 		let reported = 0;
 		try {
 			// Phase 1: the whole sweep in one warm-started ASEQ run (fast path —
@@ -514,12 +936,14 @@ export class XfoilWrapper {
 			// one poison post-stall point can grind the BL march indefinitely
 			// (measured: ag19 α≈9°, vacc 0.01 — 860 s and still computing).
 			const output = await this.execute(commands, {
+				signal,
 				timeoutMs: Math.min(this.polarTimeout(nPoints), 60_000 + 8_000 * nPoints),
 				// Arm the inactivity watchdog — no caller passed inactivityMs, so it never
 				// fired. A healthy sweep prints iteration output continuously; 90s of
 				// silence means a poison point stalled the BL march (bail early).
 				inactivityMs: 90_000,
 				onChunk: (acc) => {
+					if (signal?.aborted) return;
 					// PACC prints this line once per stored (converged) point.
 					const done = (acc.match(/Point added to stored polar/g) ?? []).length;
 					if (done > reported) {
@@ -528,9 +952,16 @@ export class XfoilWrapper {
 					}
 				},
 			});
+			signal?.throwIfAborted();
 			return parsePolarOutput(output, Re, options, alphaRange);
 		} catch (err) {
-			if (!(err instanceof Error && /timed out/i.test(err.message))) throw err;
+			// Neither cancellation nor a mandatory failure authorizes recovery,
+			// even if the error message looks like a timeout.
+			if (signal?.aborted || isXfoilMandatoryFailure(err)) throw err;
+			const timedOut = this.ownedTransport
+				? err instanceof XfoilTimeoutError
+				: err instanceof Error && /timed out/i.test(err.message);
+			if (!timedOut) throw err;
 			// Phase 2: the sweep hit a poison point. Re-run per point so one
 			// impossible alpha can't sink the polar — each point is independent
 			// and individually capped; the grinders get marked failed and the
@@ -546,7 +977,7 @@ export class XfoilWrapper {
 					),
 				);
 			}
-			return this.generatePolarPerPoint(airfoil, rangeAlphas, Re, options, onProgress);
+			return this.generatePolarPerPoint(airfoil, rangeAlphas, Re, options, onProgress, signal);
 		}
 	}
 
@@ -558,28 +989,34 @@ export class XfoilWrapper {
 		Re: number,
 		options: Partial<XfoilFlowConditions>,
 		onProgress?: (done: number, total: number) => void,
+		signal?: AbortSignal,
 	): Promise<XfoilPolarResult> {
 		const nPoints = alphas.length;
 		const points: XfoilResult[] = [];
 		const failedAlphas: number[] = [];
+		const request = signal && { signal };
 		for (const alpha of alphas) {
+			signal?.throwIfAborted();
 			try {
 				const r = await this.analyze(airfoil, {
 					...options,
 					alpha,
 					Re,
 					viscous: true,
-				} as XfoilFlowConditions);
+				} as XfoilFlowConditions, request);
+				signal?.throwIfAborted();
 				if (r.converged && r.CL !== null && Number.isFinite(r.CL)) {
 					points.push(r);
 					onProgress?.(points.length, nPoints);
 				} else {
 					failedAlphas.push(alpha);
 				}
-			} catch {
+			} catch (err) {
+				if (signal?.aborted || isXfoilMandatoryFailure(err)) throw err;
 				failedAlphas.push(alpha);
 			}
 		}
+		signal?.throwIfAborted();
 		points.sort((a, b) => a.alpha - b.alpha);
 		const name = typeof airfoil === "string" ? airfoil : airfoil.name;
 		return {
@@ -607,23 +1044,26 @@ export class XfoilWrapper {
 		clRange: { start: number; end: number; step: number },
 		Re: number,
 		options: Partial<XfoilFlowConditions> = {},
+		request?: XfoilRequestOptions,
 	): Promise<XfoilPolarResult> {
+		const signal = request?.signal;
+		signal?.throwIfAborted();
+		validateSweepReynolds(Re);
+		clRange = { start: clRange.start, end: clRange.end, step: clRange.step };
+		const nPoints = xfoilSweepPoints(clRange, "CL");
 		const commands = this.buildCseqCommands(airfoil, clRange, Re, options);
 		// Grid points from start to end inclusive, stepping by |step|: floor(range/step)+1,
 		// matching XFOIL's CSEQ (it stops at the last on-grid point, NOT the requested end).
 		// `ceil+1` overcounted by one when cl_end is off-grid (e.g. 0→1.05 step 0.1 → 11
 		// points, not 12), which then falsely flagged a fully-converged sweep as "not
 		// converged" (pass-10 #3). The +1e-9 absorbs float error on exact multiples.
-		const cStep = Math.abs(clRange.step);
-		const nPoints =
-			cStep > 1e-12
-				? Math.floor(Math.abs(clRange.end - clRange.start) / cStep + 1e-9) + 1
-				: 1;
 		const output = await this.execute(commands, {
+			signal,
 			// Cap the budget like the alpha sweep — a single poison CL point could
 			// otherwise burn the full polarTimeout (~28 min for a long sweep).
 			timeoutMs: Math.min(this.polarTimeout(nPoints), 60_000 + 8_000 * nPoints),
 		});
+		signal?.throwIfAborted();
 		// Pass the requested CL count: XFOIL drops a non-converging CL target with no
 		// "alpha = …" failure line, so the parser can't otherwise tell a point was
 		// requested-but-missing. This makes convergedCount/totalPoints show the gap.
@@ -1771,10 +2211,15 @@ export class XfoilWrapper {
 		commands: string[],
 		opts?: XfoilExecutionOptions,
 	): Promise<string> {
+		let retainInput = false;
 		try {
+			opts?.signal?.throwIfAborted();
 			return await this.executeProcess(commands, opts);
+		} catch (error) {
+			retainInput = mustRetainXfoilFiles(error, opts?.signal);
+			throw error;
 		} finally {
-			this.removeCommandInput(commands);
+			if (!retainInput) this.removeCommandInput(commands);
 		}
 	}
 
@@ -1785,9 +2230,24 @@ export class XfoilWrapper {
 		// XFOIL's command buffer truncates long filenames and splits spaces.
 		// Materialize files in a private working directory, then use short names
 		// in solver input regardless of the user's temp directory or airfoil path.
-		const directory = await mkdtemp(join(tmpdir(), "xfoil-run-"));
-		const outputs: { local: string; destination: string }[] = [];
+		const signal = opts?.signal;
+		signal?.throwIfAborted();
+		throwIfXfoilAdmissionClosed();
+		let directory: string | undefined;
+		let reserved = false;
+		let retainWorkspace = false;
 		try {
+			if (this.ownedTransport) {
+				const waiting = reserveXfoilOwnerSlot(signal);
+				if (waiting) await waiting;
+				reserved = true;
+				// A granted reservation may resume after an abort or a quarantine.
+				signal?.throwIfAborted();
+				throwIfXfoilAdmissionClosed();
+			}
+			directory = await mkdtemp(join(tmpdir(), "xfoil-run-"));
+			const outputs: { local: string; destination: string }[] = [];
+			signal?.throwIfAborted();
 			const localCommands: string[] = [];
 			for (const command of commands) {
 				const fileCommand = /^(LOAD|CPWR|DUMP|SAVE) (.+)$/.exec(command);
@@ -1796,12 +2256,22 @@ export class XfoilWrapper {
 				const path = resolvePath(fileCommand[2]!);
 				const name = `file${localCommands.length}.dat`;
 				const local = join(directory, name);
-				if (operation === "LOAD") await copyFile(path, local);
+				if (operation === "LOAD") {
+					await copyFile(path, local);
+					signal?.throwIfAborted();
+				}
 				else outputs.push({ local, destination: path });
 				localCommands.push(`${operation} ${name}`);
 			}
-			const output = await this.executeInDirectory(localCommands, opts, directory);
+			throwIfXfoilAdmissionClosed();
+			const output = this.ownedTransport
+				? await this.consumeOwnedOutput(this.ownedTransport, localCommands, opts, directory, commands)
+				: await this.executeInDirectory(localCommands, opts, directory);
+			signal?.throwIfAborted();
+			if (xfoilShutdown && this.ownedTransport) throw shutdownXfoilAdmission();
 			for (const { local, destination } of outputs) {
+				signal?.throwIfAborted();
+				if (xfoilShutdown && this.ownedTransport) throw shutdownXfoilAdmission();
 				try { await rename(local, destination); }
 				catch (error) {
 					// Missing solver output is handled by the existing result parsers.
@@ -1809,7 +2279,95 @@ export class XfoilWrapper {
 				}
 			}
 			return output;
-		} finally { await rm(directory, { recursive: true, force: true }); }
+		} catch (error) {
+			retainWorkspace = mustRetainXfoilFiles(error, signal);
+			throw error;
+		} finally {
+			// With no quiescence proof, only the owner can retire these files.
+			if (!retainWorkspace) {
+				try {
+					if (directory) await rm(directory, { recursive: true, force: true });
+				} finally {
+					if (reserved) releaseXfoilOwnerSlot();
+				}
+			}
+		}
+	}
+
+	private async consumeOwnedOutput(
+		transport: XfoilOwnedTransport,
+		localCommands: string[],
+		opts: XfoilExecutionOptions | undefined,
+		directory: string,
+		commands: XfoilCommandList,
+	): Promise<string> {
+		let outcome: Awaited<ReturnType<SupervisorOutputCapture["consumeOwned"]>>;
+		let callerInitiatedStop: (() => boolean) | undefined;
+		let retirement: XfoilOwnerRetirement | undefined;
+		const active: ActiveXfoilOwner = {
+			stopRequested: false,
+			detached: Promise.withResolvers<never>(),
+			finished: Promise.withResolvers<void>(),
+		};
+		activeXfoilOwners.add(active);
+		let launchAuthorized = false;
+		let refusedLaunch: { cause: unknown } | undefined;
+		const authorizeLaunch = () => {
+			try {
+				opts?.signal?.throwIfAborted();
+				throwIfXfoilAdmissionClosed();
+				if (active.stopRequested || active.handoffError) {
+					throw new XfoilAdmissionError("XFOIL launch permission was revoked during preparation");
+				}
+			} catch (cause) {
+				refusedLaunch = { cause };
+				throw cause;
+			}
+			launchAuthorized = true;
+		};
+		const capture = async () => {
+			const owned = await transport(localCommands, opts, directory, authorizeLaunch);
+			retirement = owned.retirement;
+			callerInitiatedStop = owned.callerInitiatedStop;
+			active.execution = owned;
+			// Quarantine can occur while transport setup is pending, before
+			// its STOP hook exists. Do not lose that request on late delivery.
+			if (active.stopRequested) deliverXfoilStop(active);
+			if (active.handoffError) {
+				void owned.completion.exit.catch(() => {});
+				void owned.completion.receipt.catch(() => {});
+				deliverXfoilShutdownHandoff(active);
+				throw active.handoffError;
+			}
+			return observeXfoilPrelaunch(active, owned, opts?.signal);
+		};
+		try {
+			outcome = await Promise.race([capture(), active.detached.promise]);
+			if (active.handoffError) throw active.handoffError;
+		} catch (cause) {
+			// This adapter never invoked a launcher on minimum-record failure
+			// or refused authorization. No live owner has to be retired.
+			if (!launchAuthorized && !active.execution && !active.handoffError
+				&& (cause instanceof XfoilPrelaunchRecordError || (refusedLaunch && refusedLaunch.cause === cause))) {
+				throw cause;
+			}
+			const retained = new XfoilWorkspaceOwnershipError(directory, commands[XFOIL_INPUT_FILE], cause, retirement);
+			quarantineXfoilOwner(retained, active);
+			throw retained;
+		} finally {
+			detachXfoilPersistence(active);
+			activeXfoilOwners.delete(active);
+			active.finished.resolve();
+		}
+		// These throws precede publication but do not retain a proved workspace.
+		if ("kind" in outcome) {
+			if (outcome.kind === "solver-exit") throw new XfoilSolverExitError(outcome.exitCode);
+			const signal = opts?.signal;
+			if (signal?.aborted && callerInitiatedStop?.()) throw signal.reason;
+			if (outcome.kind === "timeout") throw new XfoilTimeoutError();
+			throw new XfoilStoppedError();
+		}
+		return outcome.stdout;
 	}
 
 	private async executeInDirectory(
@@ -1819,8 +2377,15 @@ export class XfoilWrapper {
 	): Promise<string> {
 		const timeoutMs = opts?.timeoutMs;
 		const inactivityMs = opts?.inactivityMs;
-		const selected = this.defaultExecutable ? await findScientificExecutable("xfoil") : undefined;
+		const signal = opts?.signal;
+		signal?.throwIfAborted();
+		const selected = this.defaultExecutable ? await findScientificExecutable("xfoil", signal) : undefined;
+		signal?.throwIfAborted();
+		throwIfXfoilAdmissionClosed();
 		if (selected && selected.state !== "found") throw new Error(selected.reason);
+		// A running legacy PTY transport still owns its existing lifecycle.
+		// Without a supervisor receipt, don't race it or treat a child-only
+		// kill as cleanup. The caller checks cancellation after it settles.
 		const requestedBinary = selected?.path ?? this.config.binary;
 		// Disable xfoil's plotting for every batch session (PLOP → G toggles the
 		// graphics-enable flag). Analysis sessions never need plots, and without
@@ -2043,9 +2608,10 @@ export async function generateCLPolarWithXfoil(
 	clRange: { start: number; end: number; step: number },
 	Re: number,
 	options: Partial<XfoilFlowConditions> = {},
+	request?: XfoilRequestOptions,
 ): Promise<XfoilPolarResult> {
 	const wrapper = getXfoil();
-	return wrapper.generateCLPolar(airfoil, clRange, Re, options);
+	return wrapper.generateCLPolar(airfoil, clRange, Re, options, request);
 }
 
 /**

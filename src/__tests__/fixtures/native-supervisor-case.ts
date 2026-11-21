@@ -107,17 +107,36 @@ export class NativeFixtureOwnershipError extends Error {
 	}
 }
 
+/** A preparation has no child, PID, receipt, or native ownership disposition. */
+export interface NativePreparationRecord {
+	readonly kind: "preparation";
+	readonly workspace: string;
+	readonly resources: channelModule.SupervisorChannelPreparationResources;
+	readonly firstCause: unknown;
+	readonly cleanupError: unknown;
+	readonly retired: Promise<void>;
+	readonly ownerStats: NativeCaseOwnerStats;
+}
+
+export class NativeFixturePreparationError extends Error {
+	readonly kind = "preparation";
+	constructor(cause: unknown, readonly record: NativePreparationRecord) {
+		super("Native fixture preparation retained resources", { cause });
+		this.name = "NativeFixturePreparationError";
+	}
+}
+
 interface CaseReservation {
 	stats(): NativeCaseOwnerStats;
 	closeAdmission(): void;
 	release(): void;
-	retain(record: NativeCaseRecord): void;
+	retain(record: NativeCaseRecord | NativePreparationRecord): void;
 }
 
 /** Fixture-only, two concurrent preparations/jobs, no waiting queue. */
 export function createNativeCaseOwner() {
 	let activeReservations = 0, admissionClosed = false;
-	const retained = new Set<NativeCaseRecord>();
+	const retained = new Set<NativeCaseRecord | NativePreparationRecord>();
 	return {
 		stats: () => ({ activeReservations, admissionClosed, retainedRecords: retained.size }),
 		async run(options: NativeCaseOptions = {}, artifactProvider: ArtifactProvider) {
@@ -153,6 +172,16 @@ async function runOwnedCase(options: NativeCaseOptions, artifactProvider: Artifa
 	const workspace = await mkdtemp(join(tmpdir(), "aerotui-native-supervisor-"));
 	const channels = await channelModule.createSupervisorChannels().catch(error => {
 		reservation.closeAdmission();
+		if (error instanceof channelModule.SupervisorChannelPreparationError) {
+			const record: NativePreparationRecord = {
+				kind: "preparation", workspace, resources: error.resources,
+				firstCause: error.cause, cleanupError: error.cleanupError,
+				retired: error.resources.retired,
+				get ownerStats() { return reservation.stats(); },
+			};
+			reservation.retain(record);
+			throw new NativeFixturePreparationError(error.cause, record);
+		}
 		throw error;
 	});
 	const arguments_ = ["--abi", "1", "--timeout-ms", String(options.timeout ?? 3000),
