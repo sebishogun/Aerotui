@@ -96,10 +96,11 @@ export function predictTransition(
 		.sort((a, b) => points[a].x - points[b].x);
 
 	let nMax = 0;
+	let xTransition: number | null = null;
 	for (const idx of order) {
 		const n = points[idx].N ?? 0;
 		if (n > nMax) nMax = n;
-		if (n >= Ncrit) return { xTransition: points[idx].x, nMax };
+		if (xTransition === null && n >= Ncrit) xTransition = points[idx].x;
 	}
-	return { xTransition: null, nMax };
+	return { xTransition, nMax };
 }

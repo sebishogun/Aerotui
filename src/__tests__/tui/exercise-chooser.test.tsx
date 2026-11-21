@@ -1,4 +1,5 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { parseKeypress, type ScrollBoxRenderable } from "@opentui/core";
 import type { TestRendererSetup } from "@opentui/core/testing";
 import { testRender, useKeyboard } from "@opentui/solid";
@@ -8,9 +9,11 @@ import { ExerciseChooser } from "../../tui/components/ExerciseChooser";
 import { STUDENT_EXERCISES } from "../../tui/student-exercises";
 import { COURSE } from "../../learn/content";
 import { FEATURE_CATALOG } from "../../integrations/deps/catalog";
-import { handleGlobalEscapeKey } from "../../tui/global-interrupt-keys";
 import {
-	closeExerciseChooser, closeLearn, closeSetup, openExerciseChooser, openSetup,
+	handleExerciseChooserCtrlCKey, handleGlobalCtrlCKey, handleGlobalEscapeKey, handleGlobalVimModeKey,
+} from "../../tui/global-interrupt-keys";
+import {
+	closeExerciseChooser, closeLearn, closeSetup, isAnyOverlayOpen, openExerciseChooser, openSetup,
 	restoreExerciseChooser, setActiveTab, setEngine, state, topOverlayScope,
 } from "../../tui/stores/appStore";
 import { exitTutorial, nextStep, startTutorial, tutorialState } from "../../tutorials/store";
@@ -130,4 +133,103 @@ test("clicking a path opens its preview without starting a workspace", async () 
 	expect(setup!.captureCharFrame()).toContain("Read first");
 	expect(setup!.captureCharFrame()).toContain("Aircraft and structures");
 	expect(state.activeTab).toBe("airfoils"); expect(state.setupOpen).toBe(false);
+});
+
+/**
+ * Harness mirroring App's page-level key chain with the REAL chooser mounted:
+ * Alt+V, Esc, the first-run chooser Ctrl+C route, the blocking-overlay return,
+ * then App's shared Ctrl+C route and the base tab/handler layer.
+ * App's listener registers before the chooser's guarded handler, so the order
+ * of these guards decides whether Ctrl+C can reach the shared interrupt
+ * policy at all — that order is what the first-run defect broke.
+ */
+function AppChrome(props: { onExit: () => void; onBaseKey: (name: string) => void }) {
+	useKeyboard(key => {
+		if (handleGlobalVimModeKey(key)) return;
+		if (handleGlobalEscapeKey(key)) return;
+		if (handleExerciseChooserCtrlCKey(key, props.onExit)) return;
+		if (isAnyOverlayOpen()) return;
+		props.onBaseKey(key.name);
+		if (handleGlobalCtrlCKey(key, props.onExit)) return;
+	});
+	return <Show when={state.exerciseChooserOpen}><ExerciseChooser /></Show>;
+}
+
+async function mountChrome(onExit: () => void, onBaseKey: (name: string) => void = () => {}): Promise<void> {
+	openExerciseChooser();
+	setup = await testRender(() => <AppChrome onExit={onExit} onBaseKey={onBaseKey} />, { width: 120, height: 40 });
+	await settle();
+}
+
+test("choices: Ctrl+C exits through the shared interrupt policy", async () => {
+	let exits = 0;
+	await mountChrome(() => exits++);
+	expect(topOverlayScope()).toBe("exercise-chooser");
+	expect(setup!.captureCharFrame()).toContain("Choose an exercise");
+	press("\x03"); await settle();
+	expect(exits).toBe(1);
+});
+
+test("details: Ctrl+C exits without dismissing the read-first preview", async () => {
+	let exits = 0; const base: string[] = [];
+	await mountChrome(() => exits++, name => base.push(name));
+	press("2"); await settle();
+	expect(setup!.captureCharFrame()).toContain("Read first");
+	press("\x03"); await settle();
+	expect(exits).toBe(1);
+	expect(base).toEqual([]);
+});
+
+test("setup preview: Ctrl+C exits", async () => {
+	let exits = 0;
+	await mountChrome(() => exits++);
+	press("2"); press("s"); await settle();
+	expect(setup!.captureCharFrame()).toContain("No tools are installed by this chooser");
+	press("\x03"); await settle();
+	expect(exits).toBe(1);
+});
+
+test("plain keys stay modal: digits, q, s, j/k and Esc never reach the base layer", async () => {
+	let exits = 0; const base: string[] = [];
+	await mountChrome(() => exits++, name => base.push(name));
+	for (const sequence of ["2", "s", "q", "j", "k", "0", "1", "3"]) { press(sequence); await settle(); }
+	expect(base).toEqual([]);
+	expect(exits).toBe(0);
+	// Esc still walks back through the chooser instead of quitting the app.
+	press("\x1b"); press("\x1b"); await settle();
+	expect(state.exerciseChooserOpen).toBe(false);
+	expect(exits).toBe(0); expect(base).toEqual([]);
+});
+
+test("a higher real Setup keeps Ctrl+C: no exit, Setup and chooser stay open", async () => {
+	let exits = 0;
+	await mountChrome(() => exits++);
+	openSetup("su2");
+	expect(topOverlayScope()).toBe("setup");
+	press("\x03"); await settle();
+	expect(exits).toBe(0);
+	expect(state.setupOpen).toBe(true);
+	expect(state.exerciseChooserOpen).toBe(true);
+});
+
+describe("App routes the chooser Ctrl+C ahead of the blocking-overlay guard (source-order)", () => {
+	const appSrc = (): string => readFileSync(new URL("../../tui/App.tsx", import.meta.url), "utf8");
+
+	test("the chooser Ctrl+C route runs after Esc and BEFORE the general overlay return", () => {
+		const src = appSrc();
+		const escapeRoute = src.indexOf("if (handleGlobalEscapeKey(key)) return;");
+		const chooserRoute = src.indexOf("handleExerciseChooserCtrlCKey(key, requestExit)");
+		const overlayGuard = src.indexOf("if (isAnyOverlayOpen()) {");
+		expect(escapeRoute).toBeGreaterThan(-1);
+		expect(chooserRoute).toBeGreaterThan(-1);
+		expect(overlayGuard).toBeGreaterThan(-1);
+		expect(chooserRoute).toBeGreaterThan(escapeRoute);
+		expect(chooserRoute).toBeLessThan(overlayGuard);
+	});
+
+	test("no chooser-local quit pipeline: the chooser never exits the process itself", () => {
+		const chooser = readFileSync(new URL("../../tui/components/ExerciseChooser.tsx", import.meta.url), "utf8");
+		expect(chooser).not.toContain("process.exit");
+		expect(chooser).not.toContain("requestExit");
+	});
 });

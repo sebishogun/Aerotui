@@ -3,8 +3,10 @@ import { parseKeypress } from "@opentui/core";
 import {
 	closeCommandMode,
 	closeExport,
+	closeExerciseChooser,
 	closeHelp,
 	closeSettings,
+	closeSetup,
 	closeTutorialList,
 	cancelActiveChatRequest,
 	beginChatRequest,
@@ -13,9 +15,11 @@ import {
 	hasActiveChatRequest,
 	isSharedVimEditorFocused,
 	openCommandMode,
+	openExerciseChooser,
 	openExport,
 	openHelp,
 	openSettings,
+	openSetup,
 	registerSharedVimEditorFocus,
 	resetChatScrollback,
 	setActiveTab,
@@ -32,6 +36,7 @@ import {
 	state,
 } from "../../tui/stores/appStore";
 import {
+	handleExerciseChooserCtrlCKey,
 	handleGlobalCtrlCKey,
 	handleGlobalEscapeKey,
 	handleGlobalVimModeKey,
@@ -404,5 +409,66 @@ describe("global Alt+V editor vim toggle", () => {
 		setEditorVimMode(true);
 		expect(handleGlobalVimModeKey(key("v", true).event)).toBe(false);
 		expect(state.editorVimMode).toBe(true);
+	});
+});
+
+describe("first-run chooser Ctrl+C route", () => {
+	afterEach(() => {
+		closeExerciseChooser();
+		closeSetup();
+	});
+
+	test("exits only while the chooser is the TOP keyboard owner", () => {
+		openExerciseChooser();
+		let exits = 0;
+
+		const chooserOwned = key("c", true);
+		expect(handleExerciseChooserCtrlCKey(chooserOwned.event, () => exits++)).toBe(true);
+		expect(exits).toBe(1);
+
+		// A higher real Setup owns the keyboard (it cancels its own session):
+		// the chooser route must not turn Ctrl+C into an app exit.
+		openSetup("su2");
+		const setupOwned = key("c", true);
+		expect(handleExerciseChooserCtrlCKey(setupOwned.event, () => exits++)).toBe(false);
+		expect(exits).toBe(1);
+		expect(setupOwned.stops()).toBe(0);
+	});
+
+	test("plain keys are never consumed by the route", () => {
+		openExerciseChooser();
+		let exits = 0;
+
+		for (const name of ["c", "escape", "q", "1", "return"]) {
+			expect(handleExerciseChooserCtrlCKey(key(name).event, () => exits++)).toBe(false);
+		}
+		expect(handleExerciseChooserCtrlCKey(key("v", true).event, () => exits++)).toBe(false);
+		expect(exits).toBe(0);
+	});
+
+	test("an active Chat request is interrupted instead of exiting", () => {
+		openExerciseChooser();
+		beginChatRequest();
+		let exits = 0;
+
+		const pressed = key("c", true);
+		expect(handleExerciseChooserCtrlCKey(pressed.event, () => exits++)).toBe(true);
+		expect(exits).toBe(0);
+		expect(hasActiveChatRequest()).toBe(false);
+		expect(pressed.stops()).toBe(1);
+	});
+
+	test("a focused shared Vim editor still receives the chord", () => {
+		openExerciseChooser();
+		setEditorVimMode(true);
+		const unregister = registerSharedVimEditorFocus();
+		let exits = 0;
+
+		expect(handleExerciseChooserCtrlCKey(key("c", true).event, () => exits++)).toBe(false);
+		expect(exits).toBe(0);
+
+		unregister();
+		expect(handleExerciseChooserCtrlCKey(key("c", true).event, () => exits++)).toBe(true);
+		expect(exits).toBe(1);
 	});
 });

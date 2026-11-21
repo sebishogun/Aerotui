@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runCommandTreeArgv } from "../../integrations/process-runner";
@@ -47,17 +47,27 @@ for (const scenario of scenarios) {
 		const environment = { ...process.env, PATH: bin, AEROTUI_HOME: join(root, "home"), TMPDIR: root,
 			AEROTUI_RUN_GMSH_INTEGRATION: scenario.enabled && scenario.suite === "gmsh" ? "1" : "0",
 			AEROTUI_RUN_SU2_INTEGRATION: scenario.enabled && scenario.suite === "su2" ? "1" : "0" };
+		const reportPath = join(root, "junit.xml");
 		const result = await runCommandTreeArgv({
-			args: [process.execPath, "test", `src/__tests__/integration/${scenario.suite}-live.integration.test.ts`, "--isolate", "--timeout", "5000"],
+			args: [process.execPath, "test", `src/__tests__/integration/${scenario.suite}-live.integration.test.ts`, "--isolate", "--timeout", "5000",
+				"--reporter", "junit", "--reporter-outfile", reportPath],
 			env: environment, cwd: process.cwd(), stdin: "ignore", timeout: 10000, killGraceMs: 100, maxOutputBytes: 128 * 1024,
 		});
 		const output = result.stdout + result.stderr;
 		expect(result.timedOut).toBe(false);
 		expect(result.outputLimitExceeded).toBe(false);
 		expect(result.code, output.slice(-1000)).toBe(scenario.enabled ? 1 : 0);
-		expect(output).toContain(scenario.reason);
-		if (scenario.enabled) expect(output).not.toContain("(skip)");
-		else expect(output).toContain("(skip)");
+		if (scenario.enabled) {
+			expect(output).toContain(scenario.reason);
+			expect(output).not.toContain("(skip)");
+		} else {
+			// Console reporters can omit skipped names. The structured report
+			// retains the actual testcase reason and skip verdict.
+			const report = await readFile(reportPath, "utf8");
+			expect(report).toContain(scenario.reason);
+			expect(report).toContain("<skipped");
+			expect(report).toContain('failures="0"');
+		}
 		expect(await Bun.file(unexpected).exists()).toBe(false);
 	}, 15000);
 }

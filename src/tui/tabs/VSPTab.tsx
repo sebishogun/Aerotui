@@ -1,4 +1,4 @@
-import { vspLiftToDrag } from "../../integrations/openvsp/types";
+import { vspLiftToDrag, vspPythonApiLabel } from "../../integrations/openvsp/types";
 /**
  * VSP Tab - OpenVSP 3D Aircraft Geometry Integration
  *
@@ -726,7 +726,7 @@ export function BrowserPanel(props: {
 			<box height={1} flexShrink={0} />
 			<Show when={props.loading}><text height={1} flexShrink={0} fg="#ffaa00">Checking VSP...</text></Show>
 			<Show when={!props.loading && props.status && !props.status.error}>
-				<text height={1} flexShrink={0} fg={props.status?.pythonApiAvailable ? "#00ff88" : "#ffaa00"}>API: {props.status?.pythonApiAvailable ? "Available" : "Not found"}</text>
+				<text height={1} flexShrink={0} fg={props.status?.pythonApiAvailable ? "#00ff88" : "#ffaa00"}>API: {vspPythonApiLabel(props.status)}</text>
 				<text height={1} flexShrink={0} fg={props.status?.executablePath ? "#00ff88" : "#ffaa00"}>GUI: {props.status?.executablePath ? "Found" : "Not found"}</text>
 			</Show>
 			<Show when={!props.loading && props.status?.error}><text height={1} flexShrink={0} fg="#ffaa00">Status check failed</text></Show>
@@ -756,7 +756,9 @@ export function StatusView(props: {
 	const guiAvailable = () => checked() && !!props.status?.executablePath;
 	const apiAvailable = () => checked() && !!props.status?.pythonApiAvailable;
 	const canCreate = () => checked() && (apiAvailable() || !!props.scriptAvailable);
-	const needsInstall = () => checked() && (!guiAvailable() || !apiAvailable());
+	const apiCheckNeedsAttention = () => props.status?.pythonApiCheck?.state === "broken"
+		|| props.status?.pythonApiCheck?.state === "not-checked";
+	const needsInstall = () => checked() && !apiCheckNeedsAttention() && (!guiAvailable() || !apiAvailable());
 
 	useGuardedKeyboard("base", (key) => {
 		if (state.activeTab !== "vsp") return;
@@ -790,7 +792,10 @@ export function StatusView(props: {
 					<text flexShrink={0} fg="#ff4444">{props.status?.error}</text>
 				</Show>
 				<Show when={checked()}>
-					<text flexShrink={0} fg={apiAvailable() ? "#00ff88" : "#ffaa00"}>Python API: {apiAvailable() ? "Available" : "Not found"}</text>
+					<text flexShrink={0} fg={apiAvailable() ? "#00ff88" : "#ffaa00"}>Python API: {vspPythonApiLabel(props.status)}</text>
+					<Show when={apiCheckNeedsAttention()}>
+						<text flexShrink={0} fg="#ffaa00">{props.status?.pythonApiCheck?.reason}</text>
+					</Show>
 					<text flexShrink={0} fg={guiAvailable() ? "#00ff88" : "#ffaa00"}>Desktop GUI: {guiAvailable() ? "Found" : "Not found"}</text>
 					<text flexShrink={0} fg="#888888">VSPAERO: {props.status?.vspaeroAvailable ? "Found" : "Not found"}</text>
 					<text flexShrink={0} fg="#888888">vspscript: {props.scriptAvailable ? "Found" : "Not found"}</text>
@@ -815,6 +820,17 @@ export function StatusView(props: {
 			<text height={1} flexShrink={0} fg="#888888">r: Check · Esc: Views</text>
 		</box>
 	);
+}
+
+function vspSetupStatusMessage(status: VSPServiceStatus, scriptAvailable: boolean): string {
+	if (status.pythonApiAvailable) return "OpenVSP Python API available";
+	const backend = status.executablePath ? "OpenVSP GUI found"
+		: scriptAvailable ? "OpenVSP script backend found" : null;
+	if (status.pythonApiCheck?.state === "broken" || status.pythonApiCheck?.state === "not-checked") {
+		const issue = status.pythonApiCheck.state === "broken" ? "Python API import failed" : "Python API not checked";
+		return backend ? `${backend} — ${issue}` : `OpenVSP: ${issue} — r: Check status`;
+	}
+	return backend ?? "OpenVSP not found — i: Installer choices";
 }
 
 function ModelView(props: {
@@ -2942,14 +2958,12 @@ export function VSPTab() {
 			const [s, hasScript] = await Promise.all([vspService.checkAvailability(), checkVspscriptForSetup()]);
 			setScriptAvailable(hasScript);
 			setStatus(s);
+			setStatusMessage(vspSetupStatusMessage(s, hasScript));
 			if (s.available) {
-				setStatusMessage(s.pythonApiAvailable ? "OpenVSP Python API available" : "OpenVSP GUI found");
 				// Returning to the tab: the persisted store still holds the model,
 				// view and results — keep them (don't reload/reset). Only on a FRESH
 				// start (no model yet) restore a session model from disk, if any.
-				if (model()) {
-					setStatusMessage(s.pythonApiAvailable ? "OpenVSP Python API available" : "OpenVSP GUI found");
-				} else if (existsSync(VSP_TEMP_MODEL_PATH)) {
+				if (!model() && existsSync(VSP_TEMP_MODEL_PATH)) {
 					try {
 						const m = await loadVspModelIntoStore(VSP_TEMP_MODEL_PATH, {
 							loadModel: (path) => vspService.loadModel(path),
@@ -2964,7 +2978,6 @@ export function VSPTab() {
 					}
 				}
 			} else {
-				setStatusMessage(hasScript ? "OpenVSP script backend found" : "OpenVSP not found — i: Installer choices");
 				if (!model()) setView("status"); // don't yank a returning user off their view
 			}
 		} catch (err) {
@@ -2993,7 +3006,7 @@ export function VSPTab() {
 			const [s, hasScript] = await Promise.all([vspService.checkAvailability(), checkVspscriptForSetup()]);
 			setScriptAvailable(hasScript);
 			setStatus(s);
-			setStatusMessage(s.pythonApiAvailable ? "OpenVSP Python API available" : s.executablePath ? "OpenVSP GUI found" : hasScript ? "OpenVSP script backend found" : "OpenVSP not found");
+			setStatusMessage(vspSetupStatusMessage(s, hasScript));
 		} catch (err) {
 			setScriptAvailable(false);
 			setStatus({ available: false, pythonApiAvailable: false, vspaeroAvailable: false, error: String(err) });

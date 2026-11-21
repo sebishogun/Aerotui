@@ -30,7 +30,7 @@ export function CfdTab(store: CfdControlsStore = cfdControls) {
 	onCleanup(() => { mounted = false; });
 	createEffect(() => { if (!store.meshPreview()) setMeshOpen(false); });
 	const [selected, setSelected] = createSignal(0), [reference, setReference] = createSignal<CfdPreset | null>(null);
-	let details: ScrollBoxRenderable | undefined;
+	let details: ScrollBoxRenderable | undefined, actions: ScrollBoxRenderable | undefined;
 	const [detailsColumns, setDetailsColumns] = createSignal(40);
 	createEffect(() => {
 		const airfoil = state.selectedAirfoil ?? defaultAirfoil, reynolds = state.analysisSettings.Re;
@@ -144,9 +144,10 @@ export function CfdTab(store: CfdControlsStore = cfdControls) {
 			void openInParaView(path, viewCase() ? undefined : "artifact").then(result => setStatusMessage(result.ok ? "Opening ParaView…" : result.error ?? "ParaView could not open the result")); return;
 		}
 		if (meshOpen() ? meshViewer.handleKey(key, isPanelEngaged("main")) : viewer.handleKey(key, isPanelEngaged("main"))) { consume(); return; }
-		if (!meshOpen() && isPanelEngaged("main") && ["j", "k", "up", "down", "pageup", "pagedown"].includes(name)) {
-			consume(); const distance = name.startsWith("page") ? Math.max(1, (details?.viewport.height ?? 10) - 1) : 1;
-			details?.scrollBy(["k", "up", "pageup"].includes(name) ? -distance : distance); return;
+		const scroll = isPanelEngaged("results") ? actions : !meshOpen() && isPanelEngaged("main") ? details : undefined;
+		if (scroll && ["j", "k", "up", "down", "pageup", "pagedown"].includes(name)) {
+			consume(); const distance = name.startsWith("page") ? Math.max(1, scroll.viewport.height - 1) : 1;
+			scroll.scrollBy(["k", "up", "pageup"].includes(name) ? -distance : distance); return;
 		}
 		if (!isPanelEngaged("browser") || store.running()) return;
 		if (["j", "down", "k", "up"].includes(name)) { consume(); setSelected(index => (index + (["j", "down"].includes(name) ? 1 : controls.length - 1)) % controls.length); }
@@ -187,7 +188,7 @@ export function CfdTab(store: CfdControlsStore = cfdControls) {
 				</scrollbox>
 			}>{viewer.view()}</Show>}>{meshViewer.view()}</Show>
 		</box>,
-		results: <scrollbox height="100%" scrollX={false} contentOptions={{ paddingLeft: 1, paddingRight: 1 }}>
+		results: <scrollbox ref={node => { actions = node; }} height="100%" scrollX={false} contentOptions={{ paddingLeft: 1, paddingRight: 1 }}>
 			<Show when={meshOpen()} fallback={<box flexDirection="column" flexShrink={0}>
 			<text fg="#00aaff">CFD actions</text><text>r: run point</text><text>p: polar sweep</text><text>b: backend</text><text>Shift+B: compare both</text>
 			<text>m: mesh preview / return</text><text>Shift+M: regenerate mesh</text>

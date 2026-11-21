@@ -73,6 +73,36 @@ describe("createShutdownCoordinator", () => {
 		expect(calls).toEqual(["flush", "cleanup", "destroy", "restore", "exit:0"]);
 	});
 
+	test("starts owned shutdown before flushing and keeps the renderer until handoff", async () => {
+		const flush = deferred();
+		const handoff = deferred();
+		const cleanup = deferred();
+		const { deps, calls } = fakeDeps({
+			shutdownOwnedWork() {
+				calls.push("owned");
+				return handoff.promise;
+			},
+			async flushSession() {
+				calls.push("flush");
+				await flush.promise;
+			},
+			async cleanup() {
+				calls.push("cleanup");
+				cleanup.resolve();
+			},
+		});
+		const coordinator = createShutdownCoordinator(deps);
+		const shuttingDown = coordinator.requestShutdown(143);
+		await Promise.resolve();
+		expect(calls).toEqual(["owned", "flush"]);
+		flush.resolve();
+		await Promise.race([cleanup.promise, shuttingDown]);
+		expect(calls).toEqual(["owned", "flush", "cleanup"]);
+		handoff.resolve();
+		await shuttingDown;
+		expect(calls).toEqual(["owned", "flush", "cleanup", "destroy", "restore", "exit:143"]);
+	});
+
 	test("flush completes before the renderer is destroyed even when it is slow", async () => {
 		const gate = deferred();
 		const { deps, calls } = fakeDeps({

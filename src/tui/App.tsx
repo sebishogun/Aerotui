@@ -24,6 +24,7 @@ import { type PlotSpec, polarSpecs } from "../visualization/plot-adapters";
 import { spawnImageWindow } from "../visualization/plot-window";
 import { closePersistentSession } from "../analysis/xfoil/persistent-wrapper";
 import { shutdownXfoilPool } from "../analysis/xfoil/pool";
+import { terminateAllXfoil } from "../analysis/xfoil/wrapper";
 import { shutdownNeuralFoil } from "../analysis/neuralfoil/python-bridge";
 import { clearVspSessionModel, shutdownVSPAero } from "../integrations/openvsp/service";
 import {
@@ -37,7 +38,7 @@ import { GlobalSearchOverlay } from "./components/GlobalSearchOverlay";
 import { ModelPalette } from "./components/ModelPalette";
 import type { AICliTool } from "../integrations/ai-cli";
 import { prefetchAgentCommandHelp } from "../integrations/ai-cli/commands";
-import { handleGlobalCtrlCKey, handleGlobalEscapeKey, handleGlobalVimModeKey } from "./global-interrupt-keys";
+import { handleExerciseChooserCtrlCKey, handleGlobalCtrlCKey, handleGlobalEscapeKey, handleGlobalVimModeKey } from "./global-interrupt-keys";
 import {
 	handleAnalysisGraphicsChord,
 	type AnalysisGraphicsDeps,
@@ -1339,6 +1340,7 @@ export function App() {
 	// while a signal shuts down) joins the same in-flight shutdown.
 	const shutdown = installAppShutdown({
 		renderer,
+		shutdownOwnedWork: terminateAllXfoil,
 		flushSession: sessionPersistence.flush,
 		cleanup: async () => {
 			cancelActiveChatRequest();
@@ -1477,6 +1479,11 @@ export function App() {
 			return;
 		}
 		if (handleGlobalEscapeKey(key)) return;
+
+		// The chooser rejects control chords itself. Route its Ctrl+C before
+		// the overlay return, retaining the shared interrupt policy and any
+		// higher overlay's keyboard ownership.
+		if (handleExerciseChooserCtrlCKey(key, requestExit)) return;
 
 		// Don't process other keys when overlays are open — this prevents keys
 		// leaking to underlying views ('t' opening the tutorial list, digits

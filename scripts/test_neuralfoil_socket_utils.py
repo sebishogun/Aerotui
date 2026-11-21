@@ -16,18 +16,36 @@ Covered behaviors (finding 5):
 """
 
 import json
+import atexit
+import hashlib
 import os
 import socket
+import stat
 import sys
 import tempfile
 import threading
 import time
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import neuralfoil_socket_utils as u  # noqa: E402
 
 FAILURES = []
+TEMP_DIRECTORIES = []
+
+
+def socket_fixture_directory():
+    # Socket fixtures need a bounded sockaddr_un, not merely a valid filename.
+    base = tempfile.gettempdir()
+    if len(os.fsencode(os.path.join(base, "nft-XXXXXXXX/probe.sock"))) > 103:
+        base = "/tmp"
+    directory = tempfile.TemporaryDirectory(prefix="nft-", dir=base)
+    TEMP_DIRECTORIES.append(directory)
+    return directory.name
+
+
+atexit.register(lambda: [directory.cleanup() for directory in TEMP_DIRECTORIES])
 
 
 def check(name, cond):
@@ -40,13 +58,103 @@ def check(name, cond):
 
 def test_default_socket_path():
     p = u.default_socket_path()
-    check("default_socket_path under tempdir", os.path.dirname(p) == tempfile.gettempdir())
-    check("default_socket_path is uid-suffixed", f"aerotui-neuralfoil-{os.getuid()}.sock" in p)
+    candidate = os.path.join(tempfile.gettempdir(), f"aerotui-neuralfoil-{os.getuid()}.sock")
+    if len(os.fsencode(candidate)) <= 103:
+        check("fitting default_socket_path unchanged", p == candidate)
+    else:
+        digest = hashlib.sha256(os.path.realpath(tempfile.gettempdir()).encode()).hexdigest()[:32]
+        check("long default_socket_path uses private namespace", p == f"/tmp/aerotui-sockets-{os.getuid()}/{digest}.sock")
+    check("default_socket_path has per-user identity", str(os.getuid()) in p)
+    check("default_socket_path fits byte ceiling", len(os.fsencode(p)) <= 103)
     check("default_socket_path ends .sock", p.endswith(".sock"))
 
 
+def test_long_default_path():
+    temporary = socket_fixture_directory()
+    long = os.path.join(temporary, "µ" * 80)
+    os.mkdir(long, 0o700)
+    with mock.patch.object(tempfile, "tempdir", long):
+        path = u.default_socket_path()
+    fits = len(os.fsencode(path)) <= 103
+    check("long Unicode default fits AF_UNIX byte limit", fits)
+    if not fits:
+        return
+    info = os.lstat(os.path.dirname(path))
+    check("fallback is an owned real directory", stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid())
+    check("fallback directory is 0700", stat.S_IMODE(info.st_mode) == 0o700)
+    server = u.prepare_server_socket(path)
+    try:
+        check("long default binds and listens", u.is_socket_live(path))
+    finally:
+        u.unlink_if_owned(path, u.bound_socket_inode(path))
+        server.close()
+
+
+def test_unsafe_fallback_directory():
+    temporary = socket_fixture_directory()
+    long = os.path.join(temporary, "x" * 100)
+    os.mkdir(long, 0o700)
+    directory = f"/tmp/aerotui-sockets-{os.getuid()}"
+    safe = os.lstat(temporary)
+    real_lstat, real_mkdir = os.lstat, os.mkdir
+    for kind in ["symlink", "file", "permissions", "owner", "sticky", "setgid", "setuid"]:
+        fields = list(safe)
+        if kind == "symlink":
+            fields[0] = stat.S_IFLNK | 0o700
+        elif kind == "file":
+            fields[0] = stat.S_IFREG | 0o700
+        elif kind == "permissions":
+            fields[0] = stat.S_IFDIR | 0o755
+        elif kind in ["sticky", "setgid", "setuid"]:
+            fields[0] = stat.S_IFDIR | 0o700 | {"sticky": 0o1000, "setgid": 0o2000, "setuid": 0o4000}[kind]
+        else:
+            fields[4] += 1
+        unsafe = os.stat_result(fields)
+
+        def inspect(path, *args, **kwargs):
+            return unsafe if path == directory else real_lstat(path, *args, **kwargs)
+
+        def mkdir(path, *args, **kwargs):
+            if path == directory:
+                raise FileExistsError(path)
+            return real_mkdir(path, *args, **kwargs)
+
+        with mock.patch.object(tempfile, "tempdir", long), \
+                mock.patch.object(os, "lstat", side_effect=inspect), \
+                mock.patch.object(os, "mkdir", side_effect=mkdir), \
+                mock.patch.object(os, "chmod") as chmod, \
+                mock.patch.object(os, "unlink") as unlink:
+            refused = False
+            try:
+                u.default_socket_path()
+            except OSError:
+                refused = True
+            check(f"unsafe fallback {kind} refused", refused)
+            check(f"unsafe fallback {kind} not modified", not chmod.called and not unlink.called)
+
+
+def test_explicit_path_limits():
+    temporary = socket_fixture_directory()
+    path = os.path.join(temporary, "µ" * 60)
+    with open(path, "w") as stream:
+        stream.write("preserve")
+    refused = False
+    try:
+        u.prepare_server_socket(path)
+    except (OSError, ValueError) as error:
+        refused = "103" in str(error) and "bytes" in str(error)
+    check("oversized explicit socket has actionable byte error", refused)
+    check("oversized explicit socket rejected before stale unlink", os.path.exists(path))
+    nul_refused = False
+    try:
+        u.prepare_server_socket(os.path.join(temporary, "a\0b"))
+    except (OSError, ValueError) as error:
+        nul_refused = "NUL" in str(error)
+    check("explicit NUL pathname rejected", nul_refused)
+
+
 def test_is_socket_live():
-    tmp = tempfile.mkdtemp(prefix="aerotui-socktest-")
+    tmp = socket_fixture_directory()
     path = os.path.join(tmp, "probe.sock")
     check("is_socket_live False when missing", u.is_socket_live(path) is False)
 
@@ -66,7 +174,7 @@ def test_is_socket_live():
 
 
 def test_prepare_refuses_live_steal():
-    tmp = tempfile.mkdtemp(prefix="aerotui-socktest-")
+    tmp = socket_fixture_directory()
     path = os.path.join(tmp, "live.sock")
 
     first = u.prepare_server_socket(path)
@@ -86,7 +194,7 @@ def test_prepare_refuses_live_steal():
 
 
 def test_prepare_replaces_stale_file():
-    tmp = tempfile.mkdtemp(prefix="aerotui-socktest-")
+    tmp = socket_fixture_directory()
     path = os.path.join(tmp, "stale.sock")
     with open(path, "w") as f:
         f.write("stale")
@@ -99,7 +207,7 @@ def test_prepare_replaces_stale_file():
 
 
 def test_unlink_if_owned():
-    tmp = tempfile.mkdtemp(prefix="aerotui-socktest-")
+    tmp = socket_fixture_directory()
     path = os.path.join(tmp, "owned.sock")
 
     server = u.prepare_server_socket(path)
@@ -237,7 +345,7 @@ def _roundtrip(conn, tag, timeout=5.0):
 def test_concurrent_connections_do_not_starve():
     # A long-lived connection must not block OTHER clients: the serial accept
     # loop never accepts client B while client A holds its connection open.
-    tmp = tempfile.mkdtemp(prefix="aerotui-socktest-")
+    tmp = socket_fixture_directory()
     path = os.path.join(tmp, "concurrent.sock")
     server = u.prepare_server_socket(path)
 
@@ -282,7 +390,7 @@ def test_concurrent_connections_do_not_starve():
 def test_concurrent_model_calls_serialized():
     # The model is not thread-safe: even with concurrent connections, at most
     # one handle_request call may be in flight at a time.
-    tmp = tempfile.mkdtemp(prefix="aerotui-socktest-")
+    tmp = socket_fixture_directory()
     path = os.path.join(tmp, "serialized.sock")
     server = u.prepare_server_socket(path)
 
@@ -319,7 +427,7 @@ def test_concurrent_model_calls_serialized():
 
 def test_frame_cap_still_enforced_per_connection():
     # The frame cap moves into the per-connection handler — still enforced.
-    tmp = tempfile.mkdtemp(prefix="aerotui-socktest-")
+    tmp = socket_fixture_directory()
     path = os.path.join(tmp, "cap.sock")
     server = u.prepare_server_socket(path)
 
@@ -352,6 +460,9 @@ def main():
     only = sys.argv[1] if len(sys.argv) > 1 else None
     for name, fn in [
         ("test_default_socket_path", test_default_socket_path),
+        ("test_long_default_path", test_long_default_path),
+        ("test_unsafe_fallback_directory", test_unsafe_fallback_directory),
+        ("test_explicit_path_limits", test_explicit_path_limits),
         ("test_is_socket_live", test_is_socket_live),
         ("test_prepare_refuses_live_steal", test_prepare_refuses_live_steal),
         ("test_prepare_replaces_stale_file", test_prepare_replaces_stale_file),

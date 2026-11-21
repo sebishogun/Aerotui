@@ -468,6 +468,61 @@ describe("Cache key differentiation", () => {
 		engine: "auto",
 	};
 
+	for (const [field, first, second] of [
+		["alpha", 5.0001, 5.0002],
+		["Re", 1000000.1, 1000000.2],
+		["Mach", 0.1001, 0.1002],
+	] as const) {
+		test(`distinct exact ${field} values never reuse another condition`, () => {
+			const key = { ...base, [field]: first };
+			cache.set(key, generateMockAeroResult(1));
+			expect(cache.get({ ...base, [field]: second })).toBeUndefined();
+			expect(cache.get(key)?.CL).toBe(generateMockAeroResult(1).CL);
+		});
+	}
+
+	test("different model sizes do not share coefficients", () => {
+		const small = { ...base, modelSize: "small" as const };
+		const large = { ...base, modelSize: "large" as const };
+		cache.set(small, generateMockAeroResult(1));
+		expect(cache.get(large)).toBeUndefined();
+	});
+
+	test("fallback-enabled results cannot satisfy a no-fallback request", () => {
+		const enabled = { ...base, engine: "xfoil" as const, fallbackToNeuralFoil: true };
+		cache.set(enabled, generateMockAeroResult(1));
+		expect(cache.get({ ...enabled, fallbackToNeuralFoil: false })).toBeUndefined();
+		expect(cache.get({ ...base, engine: "xfoil" })).toBeUndefined();
+	});
+
+	test("omitted model and fallback policy normalize to the actual defaults", () => {
+		cache.set(base, generateMockAeroResult(1));
+		const explicit = { ...base, modelSize: "large" as const, fallbackToNeuralFoil: false };
+		expect(cache.get(explicit)?.CL).toBe(generateMockAeroResult(1).CL);
+	});
+
+	for (const engine of ["xfoil", "auto"] as const) {
+		const xfoil = { ...base, engine, autoEngine: "xfoil" as const };
+		test(`${engine} XFOIL fallback retains the requested model identity`, () => {
+			const key = { ...xfoil, fallbackToNeuralFoil: true, modelSize: "small" as const };
+			cache.set(key, generateMockAeroResult(1));
+			expect(cache.get({ ...key, modelSize: "large" })).toBeUndefined();
+			expect(cache.get({ ...key, fallbackToNeuralFoil: false })).toBeUndefined();
+		});
+		test(`${engine} XFOIL without fallback ignores model size`, () => {
+			const key = { ...xfoil, fallbackToNeuralFoil: false, modelSize: "small" as const };
+			cache.set(key, generateMockAeroResult(1));
+			expect(cache.get({ ...key, modelSize: "large" })?.CL).toBe(generateMockAeroResult(1).CL);
+			expect(cache.get({ ...key, fallbackToNeuralFoil: true })).toBeUndefined();
+		});
+	}
+
+	test("NeuralFoil ignores the XFOIL fallback flag", () => {
+		const key = { ...base, engine: "neuralfoil" as const, fallbackToNeuralFoil: false };
+		cache.set(key, generateMockAeroResult(1));
+		expect(cache.get({ ...key, fallbackToNeuralFoil: true })?.CL).toBe(generateMockAeroResult(1).CL);
+	});
+
 	test("auto→neuralfoil and auto→xfoil do NOT collide", () => {
 		cache.set({ ...base, autoEngine: "neuralfoil" }, generateMockAeroResult(1));
 		cache.set({ ...base, autoEngine: "xfoil" }, generateMockAeroResult(2));

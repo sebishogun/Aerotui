@@ -90,6 +90,33 @@ export function interruptAndExit(
 	return exit(interruptedExitCode(by));
 }
 
+/**
+ * Run XFOIL work under SIGINT/SIGTERM. The signal reaches the wrapper, which
+ * kills the solver's whole process tree and settles after it exits; only then
+ * does the CLI report and exit 130/143. A distinct error during abort is still
+ * reported rather than masked as an interruption.
+ */
+export async function withXfoilTerminalAbort<T>(
+	work: (signal: AbortSignal) => Promise<T>,
+	emitter: SignalEmitter = process,
+	exit: (code: number) => never = (code) => process.exit(code),
+): Promise<T> {
+	const term = createTerminalAbort(emitter);
+	try {
+		const result = await work(term.signal);
+		term.signal.throwIfAborted();
+		return result;
+	} catch (error) {
+		const by = term.terminatedBy;
+		if (!by) throw error;
+		if (error === term.signal.reason) console.error(reportInterrupted(by));
+		else console.error("Error:", error);
+	} finally {
+		term.dispose();
+	}
+	return exit(term.exitCode());
+}
+
 export type TerminalAbortOutcome<T> = {
 	/** the work's result when it resolved (null only when it threw on abort) */
 	result: T | null;

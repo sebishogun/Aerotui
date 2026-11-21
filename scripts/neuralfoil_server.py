@@ -34,8 +34,6 @@ from neuralfoil_socket_utils import (
     unlink_if_owned,
 )
 
-SOCKET_PATH = default_socket_path()
-
 def convert_result(result: dict) -> dict:
     """Convert numpy types to JSON-serializable types; non-finite -> None.
 
@@ -94,7 +92,7 @@ def run_server(socket_path: str):
     # second instance doesn't hijack the first's clients.
     try:
         server = prepare_server_socket(socket_path)
-    except OSError as e:
+    except (OSError, ValueError) as e:
         print(f"NeuralFoil server error: {e}", file=sys.stderr)
         sys.exit(1)
     bound_ino = bound_socket_inode(socket_path)
@@ -123,7 +121,11 @@ def run_server(socket_path: str):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='NeuralFoil Unix Socket Server')
-    parser.add_argument('--socket', '-s', default=SOCKET_PATH, help='Socket path')
+    parser.add_argument('--socket', '-s', help='Socket path')
     args = parser.parse_args()
 
-    run_server(args.socket)
+    try:
+        run_server(args.socket if args.socket is not None else default_socket_path())
+    except (OSError, ValueError) as e:
+        print(f"NeuralFoil server error: {e}", file=sys.stderr)
+        sys.exit(1)

@@ -59,6 +59,27 @@ for (const [width, height] of [[80, 24], [120, 40]]) test(`${width}x${height}: u
 	press("b"); await settle(); expect(store!.settings().backend).toBe("openfoam");
 });
 
+test("compact CFD actions are keyboard reachable only while Results is engaged", async () => {
+	makeStore(); await mount(80, 24);
+	const first = setup!.captureCharFrame();
+	expect(first).toContain("CFD actions");
+	expect(first).not.toContain(":foam <path>");
+	focusAndEngagePanel("results");
+	for (let page = 0; page < 4; page++) press("\u001b[6~");
+	await settle();
+	expect(setup!.captureCharFrame()).toContain(":foam <path>");
+
+	openHelp();
+	const blocked = setup!.captureCharFrame();
+	press("\u001b[5~"); await settle();
+	expect(setup!.captureCharFrame()).toBe(blocked);
+	closeHelp();
+	for (let page = 0; page < 4; page++) press("\u001b[5~");
+	await settle();
+	expect(setup!.captureCharFrame()).toContain("CFD actions");
+	expect(store!.running()).toBe(false);
+});
+
 // This complete mesh journey spans many frame-settle cycles. Give the journey
 // a bounded integration deadline; each OpenTUI flush keeps its own frame budget.
 for (const [width, height] of [[80, 24], [120, 40]]) test(`${width}x${height}: mesh controls draw, navigate, reuse and invalidate the selected preview`, async () => {

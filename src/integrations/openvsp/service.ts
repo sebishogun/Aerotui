@@ -206,7 +206,7 @@ export function createTempAirfoilDat(airfoil: string): TempAirfoilDat {
 /** Shared runtime facts revalidate interpreter, package and solver identities.
  * Display executable inspection remains separate from Python capability. */
 export async function checkVSPAvailability(signal?: AbortSignal): Promise<VSPServiceStatus> {
- return probeVSPStatus(signal);
+	return probeVSPStatus(signal);
 }
 
 async function fileExists(p: string): Promise<boolean> {
@@ -249,12 +249,12 @@ async function probeVSPStatus(signal?: AbortSignal): Promise<VSPServiceStatus> {
 			return resolveCommandPathAsync("vsp", { signal });
 		})(),
 		(async () => {
-            const facts = await inspectOpenVspRuntime(signal);
-            if (facts.state !== "detected") return null;
-            const bundled = facts.solverDirectory && join(facts.solverDirectory, process.platform === "win32" ? "vspaero.exe" : "vspaero");
-            return { version: facts.version, pythonPath: facts.pythonPath, pythonSource: facts.pythonSource,
-                hasBundledVspaero: !!bundled && await fileExists(bundled) };
-        })(),
+			const facts = await inspectOpenVspRuntime(signal);
+			const bundled = facts.state === "detected" && facts.solverDirectory
+				? join(facts.solverDirectory, process.platform === "win32" ? "vspaero.exe" : "vspaero")
+				: undefined;
+			return { facts, hasBundledVspaero: !!bundled && await fileExists(bundled) };
+		})(),
 		(async () => {
 			for (const p of vspaeroPaths) {
 				if (await fileExists(p)) return p;
@@ -267,13 +267,15 @@ async function probeVSPStatus(signal?: AbortSignal): Promise<VSPServiceStatus> {
 		status.executablePath = vspPath;
 		status.available = true;
 	}
-	if (pyProbe) {
+	const { facts, hasBundledVspaero } = pyProbe;
+	status.pythonApiCheck = { state: facts.state, reason: facts.reason };
+	status.pythonPath = facts.pythonPath;
+	status.pythonSource = facts.pythonSource;
+	if (facts.state === "detected") {
 		status.pythonApiAvailable = true;
-		status.version = pyProbe.version;
-		status.pythonPath = pyProbe.pythonPath;
-		status.pythonSource = pyProbe.pythonSource;
+		status.version = facts.version;
 		status.available = true;
-		if (pyProbe.hasBundledVspaero) status.vspaeroAvailable = true;
+		if (hasBundledVspaero) status.vspaeroAvailable = true;
 	}
 	if (vspaeroPath) status.vspaeroAvailable = true;
 

@@ -9,6 +9,53 @@
 /** Hard cap on points in any parametric sweep. */
 export const MAX_SWEEP_POINTS = 12;
 
+/** Total alpha/Re evaluations admitted by one ordinary analysis request. */
+export const MAX_ANALYSIS_POINTS = 1000;
+const ANALYSIS_LIMIT_MESSAGE = `Analysis allows at most ${MAX_ANALYSIS_POINTS} total alpha/Re points; split the request`;
+
+/**
+ * Resolve a polar's angles before fitting or dispatch. Explicit duplicates
+ * count as work. Use bounded stepping (not span/step arithmetic, which can
+ * overflow or change endpoint inclusion) and reject excess, never truncate it.
+ */
+export function polarAlphas(
+	range: { start: number; end: number; step: number },
+	explicit?: number[],
+	sweeps = 1,
+): number[] {
+	if (!Number.isSafeInteger(sweeps) || sweeps < 0 || sweeps > MAX_ANALYSIS_POINTS) {
+		throw new Error(`Analysis allows at most ${MAX_ANALYSIS_POINTS} Reynolds rows per request`);
+	}
+	if (sweeps === 0) return [];
+	const limit = Math.floor(MAX_ANALYSIS_POINTS / sweeps);
+	if (explicit && explicit.length > 0) {
+		if (explicit.length > limit) throw new Error(ANALYSIS_LIMIT_MESSAGE);
+		const out = new Array<number>(explicit.length);
+		for (let i = 0; i < explicit.length; i++) {
+			const alpha = explicit[i];
+			if (!Number.isFinite(alpha)) throw new Error("Explicit alpha values must be finite");
+			out[i] = alpha;
+		}
+		return out;
+	}
+	const { start, end, step } = range;
+	if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(step)) {
+		throw new Error("Alpha range values must be finite");
+	}
+	// Preserve the finite legacy single-point and descending-range behavior.
+	if (step <= 0) return [start];
+	const out: number[] = [];
+	for (let alpha = start; alpha <= end;) {
+		if (out.length === limit) throw new Error(ANALYSIS_LIMIT_MESSAGE);
+		out.push(alpha);
+		if (alpha === end) break;
+		const next = alpha + step;
+		if (next === alpha) throw new Error("Alpha step does not make floating-point progress");
+		alpha = next;
+	}
+	return out;
+}
+
 /**
  * `n` geometrically (log) spaced values from `min` to `max`, inclusive. Falls
  * back to a single value when the range is degenerate. Clamped to

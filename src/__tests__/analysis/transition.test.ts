@@ -96,6 +96,19 @@ describe("predictTransition", () => {
 		return pts;
 	}
 
+	test("reports the full surface peak without moving the first crossing", () => {
+		const pts = [
+			{ ...pt(1, 0.001, 2.7), N: 10 },
+			{ ...pt(0.2, 0.001, 2.7), N: 2 },
+			{ ...pt(0.6, 0.001, 2.7), N: 15 },
+			{ ...pt(0.4, 0.001, 2.7), N: 9 },
+		];
+		const before = structuredClone(pts);
+		expect(predictTransition(pts, 9)).toEqual({ xTransition: 0.4, nMax: 15 });
+		expect(predictTransition(pts, 20)).toEqual({ xTransition: null, nMax: 15 });
+		expect(pts).toEqual(before);
+	});
+
 	test("finds a transition x where N reaches a low Ncrit", () => {
 		const pts = amplifiedSurface();
 		const { xTransition, nMax } = predictTransition(pts, 3);

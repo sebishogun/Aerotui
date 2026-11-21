@@ -6,7 +6,7 @@
  */
 
 import type { AeroResult, Airfoil, Polar } from "../../core/types";
-import { type XfoilFlowConditions, XfoilWrapper } from "./wrapper";
+import { type XfoilFlowConditions, type XfoilRequestOptions, type XfoilResult, XfoilWrapper } from "./wrapper";
 
 // =============================================================================
 // Types
@@ -32,7 +32,9 @@ export interface PoolJob<T = unknown> {
 	 */
 	execute: (worker: XfoilWrapper) => Promise<T>;
 	resolve: (value: T) => void;
-	reject: (error: Error) => void;
+	reject: (reason: unknown) => void;
+	signal?: AbortSignal;
+	onAbort?: () => void;
 }
 
 export interface PoolStats {
@@ -40,6 +42,27 @@ export interface PoolStats {
 	queuedJobs: number;
 	completedJobs: number;
 	failedJobs: number;
+}
+
+function asAeroResult(result: XfoilResult): AeroResult {
+	return {
+		alpha: result.alpha,
+		CL: result.CL,
+		CD: result.CD,
+		CM: result.CM,
+		CDp: result.CDp,
+		Top_Xtr: result.Top_Xtr,
+		Bot_Xtr: result.Bot_Xtr,
+		source: "xfoil",
+		converged: result.converged,
+	};
+}
+
+function detachAbort(job: PoolJob): void {
+	if (job.onAbort) {
+		job.signal?.removeEventListener("abort", job.onAbort);
+		job.onAbort = undefined;
+	}
 }
 
 // =============================================================================
@@ -90,9 +113,11 @@ export class XfoilProcessPool {
 	async shutdown(): Promise<void> {
 		// Clear queue
 		for (const job of this.jobQueue) {
+			detachAbort(job);
 			job.reject(new Error("Pool shutdown"));
 		}
 		this.jobQueue = [];
+		this.stats.queuedJobs = 0;
 
 		// Clear workers
 		this.workers = [];
@@ -118,11 +143,8 @@ export class XfoilProcessPool {
 	/**
 	 * Acquire a worker from the pool
 	 */
-	private async acquireWorker(): Promise<XfoilWrapper | null> {
-		if (this.availableWorkers.length > 0) {
-			return this.availableWorkers.pop()!;
-		}
-		return null;
+	private acquireWorker(): XfoilWrapper | undefined {
+		return this.availableWorkers.pop();
 	}
 
 	/**
@@ -141,17 +163,18 @@ export class XfoilProcessPool {
 	/**
 	 * Process the job queue
 	 */
-	private async processQueue(): Promise<void> {
+	private processQueue(): void {
 		while (this.jobQueue.length > 0 && this.availableWorkers.length > 0) {
 			const job = this.jobQueue.shift()!;
-			const worker = await this.acquireWorker();
-
-			if (!worker) {
-				this.jobQueue.unshift(job);
-				break;
-			}
-
 			this.stats.queuedJobs--;
+			detachAbort(job);
+			if (job.signal?.aborted) {
+				job.reject(job.signal.reason);
+				continue;
+			}
+			// Dequeue, reserve and start in the same turn. A dispatched
+			// request releases its worker only when its operation settles.
+			const worker = this.acquireWorker()!;
 
 			// Execute job with the worker reserved above
 			job
@@ -173,8 +196,9 @@ export class XfoilProcessPool {
 	/**
 	 * Submit a job to the pool
 	 */
-	private submit<T>(execute: (worker: XfoilWrapper) => Promise<T>): Promise<T> {
+	private submit<T>(execute: (worker: XfoilWrapper) => Promise<T>, signal?: AbortSignal): Promise<T> {
 		return new Promise((resolve, reject) => {
+			signal?.throwIfAborted();
 			if (this.jobQueue.length >= this.options.maxQueueSize) {
 				reject(new Error("Pool queue full"));
 				return;
@@ -185,10 +209,22 @@ export class XfoilProcessPool {
 				execute,
 				resolve: resolve as (value: unknown) => void,
 				reject,
+				signal,
 			};
 
 			this.jobQueue.push(job as PoolJob);
 			this.stats.queuedJobs++;
+			if (signal) {
+				job.onAbort = () => {
+					const index = this.jobQueue.indexOf(job as PoolJob);
+					if (index < 0) return;
+					this.jobQueue.splice(index, 1);
+					this.stats.queuedJobs--;
+					detachAbort(job as PoolJob);
+					reject(signal.reason);
+				};
+				signal.addEventListener("abort", job.onAbort, { once: true });
+			}
 			this.processQueue();
 		});
 	}
@@ -203,41 +239,24 @@ export class XfoilProcessPool {
 	async analyze(
 		airfoil: Airfoil,
 		options: XfoilFlowConditions,
+		request?: XfoilRequestOptions,
 	): Promise<AeroResult> {
+		const signal = request?.signal;
+		signal?.throwIfAborted();
 		await this.initialize();
+		signal?.throwIfAborted();
+		const execution = signal && { signal };
 
-		const worker = await this.acquireWorker();
+		const worker = this.acquireWorker();
 		if (!worker) {
-			// Queue the job
-			return this.submit(async (w) => {
-				const result = await w.analyze(airfoil, options);
-				return {
-					alpha: result.alpha,
-					CL: result.CL,
-					CD: result.CD,
-					CM: result.CM,
-					CDp: result.CDp,
-					Top_Xtr: result.Top_Xtr,
-					Bot_Xtr: result.Bot_Xtr,
-					source: "xfoil" as const,
-					converged: result.converged,
-				};
-			});
+			return this.submit(
+				async (w) => asAeroResult(await w.analyze(airfoil, options, execution)),
+				signal,
+			);
 		}
 
 		try {
-			const result = await worker.analyze(airfoil, options);
-			return {
-				alpha: result.alpha,
-				CL: result.CL,
-				CD: result.CD,
-				CM: result.CM,
-				CDp: result.CDp,
-				Top_Xtr: result.Top_Xtr,
-				Bot_Xtr: result.Bot_Xtr,
-				source: "xfoil" as const,
-				converged: result.converged,
-			};
+			return asAeroResult(await worker.analyze(airfoil, options, execution));
 		} finally {
 			this.releaseWorker(worker);
 		}
