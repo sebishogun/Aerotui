@@ -14,7 +14,7 @@ export const openfoamSetupPlan: OpenFOAMSetupPlan = {
 		checkMesh: snapshot("/tools/checkMesh"), foamToVTK: snapshot("/tools/foamToVTK"),
 	},
 	operation: { revision: "foundation13-owned-fields-v2", casePathPolicy: "owned-compatible-alias-v1",
-		solverVersion: "13", gmshVersion: "4.15.2", geometryDigest: hash, gmshDigest: hash, caseDigest: hash, iterations: 1, fields: ["p", "U"] },
+		solverVersion: "13", gmshVersion: "4.15.2", geometryDigest: hash, meshSpecDigest: hash, caseDigest: hash, iterations: 1, fields: ["p", "U"] },
 };
 export const openfoamSetupActivation: OpenFOAMActivation = {
 	schemaVersion: 1, generation: "00000000-0000-0000-0000-000000000001", activatedAt: "2026-09-07T00:00:00Z",

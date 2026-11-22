@@ -12,7 +12,7 @@ export const setupPlan: Su2SetupPlan = {
 	solver: { path: "/tools/SU2_CFD", realPath: "/tools/SU2_CFD", metadata: "fixture", bytes: 20, sha256: hash },
 	gmsh: { path: "/tools/gmsh", realPath: "/tools/gmsh", metadata: "fixture", bytes: 20, sha256: hash },
 	operation: { revision: "su2-owned-naca0012-step-v1", solverVersion: "8.5.0", gmshVersion: "4.15.2",
-		geometryDigest: hash, gmshDigest: hash, configDigest: hash, iterations: 1, threads: 2 },
+		geometryDigest: hash, meshSpecDigest: hash, configDigest: hash, iterations: 1, threads: 2 },
 };
 export const setupActivation: Su2Activation = {
 	schemaVersion: 1, generation: "00000000-0000-0000-0000-000000000001", activatedAt: "2026-09-07T00:00:00Z",
