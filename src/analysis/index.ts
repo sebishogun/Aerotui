@@ -69,6 +69,12 @@ export class AnalysisService {
 		config: AnalysisConfig = {},
 	): Promise<AeroResult> {
 		const { engine = "auto", Mach = 0 } = config;
+		const autoEngine = resolveAutoEngine(config.autoEngine);
+		const targetEngine = engine === "auto" ? autoEngine : engine;
+		const xfoilSignal = targetEngine === "xfoil" ? config.signal : undefined;
+
+		// A cache hit bypasses the router's cancellation check.
+		xfoilSignal?.throwIfAborted();
 
 		// Check cache first
 		const cacheKey: AnalysisCacheKey = {
@@ -82,12 +88,14 @@ export class AnalysisService {
 			xtrBot: config.xtrBot,
 			// "auto" resolves to autoEngine downstream, and PPAR changes the result — both
 			// must key the cache or a config switch returns a stale hit at the same α/Re.
-			autoEngine: resolveAutoEngine(config.autoEngine),
+			autoEngine,
 			panelParams: config.panelParams,
+			modelSize: config.modelSize,
+			fallbackToNeuralFoil: config.fallbackToNeuralFoil,
 		};
 
 		// Explicit CFD must recheck current runtime/qualification on every request.
-		// Its result store retains evidence; this coarse, rounded cache cannot key it.
+		// Its result store retains evidence; this cache has no runtime identity.
 		const cacheable = !isCfdEngine(engine);
 		const cached = cacheable ? this.cache.get(cacheKey) : undefined;
 		if (cached && (engine !== "auto" || isAutoEngine(cached.source))) {
@@ -113,7 +121,8 @@ export class AnalysisService {
 			config,
 		);
 
-		// Cache the result
+		// The request can abort after the router resolves but before publication.
+		xfoilSignal?.throwIfAborted();
 		if (cacheable) this.cache.set(cacheKey, result);
 
 		return result;
@@ -134,14 +143,7 @@ export class AnalysisService {
 		Mach = 0,
 		config: AnalysisConfig = {},
 	): Promise<Polar> {
-		// Fit Kulfan params from coordinates when missing (UIUC airfoils lack them).
-		if (!isCfdEngine(config.engine)) airfoil = ensureKulfan(airfoil);
-		if (!isCfdEngine(config.engine) && !airfoil.kulfan) {
-			throw new Error(
-				"Airfoil must have Kulfan parameters or coordinates for polar generation",
-			);
-		}
-
+		// Router admission must precede coordinate fitting and engine dispatch.
 		const { generatePolar: routePolar } = await import("./router");
 		return routePolar(airfoil, alphaRange, Re, {
 			...config,

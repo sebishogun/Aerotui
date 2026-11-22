@@ -9,6 +9,7 @@ import { getAnalysisService } from "../../analysis";
 import { logError } from "../logger";
 import { XfoilWrapper } from "../../analysis/xfoil/wrapper";
 import { exportAirfoilDat } from "../../core/airfoil";
+import { distributeAlphas } from "../../core/alpha-distribution";
 import { isAutoEngine, isCfdEngine } from "../../core/engines";
 import type {
 	AeroResult,
@@ -247,6 +248,24 @@ export interface AnalysisContext {
 
 let _analysisGeneration = 0;
 let _cfdAnalysisController: AbortController | null = null;
+let _xfoilPointController: AbortController | null = null;
+
+interface XfoilSweepRequest {
+	controller: AbortController;
+	mode: "CL" | "alpha" | "Reynolds" | "Mach";
+}
+
+// An XFOIL sweep owns the analysis slot until settlement.
+// Only the existing CL-to-CL replacement path allows a queued request.
+let _activeXfoilSweep: XfoilSweepRequest | null = null;
+let _queuedClSweep: PromiseWithResolvers<void> | null = null;
+
+function dropQueuedClSweep(): boolean {
+	const queued = _queuedClSweep;
+	_queuedClSweep = null;
+	queued?.resolve();
+	return queued !== null;
+}
 
 /** Ctrl-C cancels a generic CFD point/polar and suppresses late publication. */
 export function cancelCfdAnalysis(): boolean {
@@ -255,13 +274,35 @@ export function cancelCfdAnalysis(): boolean {
 	return true;
 }
 
+/** Keep Ctrl+C owned by the point request until its transport settles. */
+export function cancelXfoilPointAnalysis(): boolean {
+	const controller = _xfoilPointController;
+	if (!controller) return false;
+	controller.abort();
+	setStatusMessage("Cancelling XFOIL point analysis — waiting for transport", false);
+	return true;
+}
+
+export function cancelXfoilSweep(): boolean {
+	const active = _activeXfoilSweep;
+	if (!active && !_queuedClSweep) return false;
+	if (_queuedClSweep || !active?.controller.signal.aborted) invalidateAnalysisOutputs();
+	if (active) setStatusMessage(`Cancelling XFOIL ${active.mode} sweep — waiting for transport`, false);
+	else setStatusMessage("XFOIL CL sweep cancelled");
+	return true;
+}
+
 function invalidateAnalysisOutputs(): void {
+	const droppedClSweep = dropQueuedClSweep();
+	_activeXfoilSweep?.controller.abort();
 	_cfdAnalysisController?.abort();
 	_analysisGeneration++;
 	setState("currentResult", null);
 	setState("currentPolar", null);
 	setState("currentCp", null);
 	setState("currentBLData", null);
+	// The settling owner can leave loading held for the queued request.
+	if (droppedClSweep && !_activeXfoilSweep) setLoading(false);
 }
 
 export function captureAnalysisContext(): AnalysisContext | null {
@@ -1832,12 +1873,16 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 	setStatusMessage(`Analyzing ${airfoil.name} (${settings.engine})...`);
 	clearError();
 
+	const usesXfoil = settings.engine === "xfoil" ||
+		(settings.engine === "auto" && settings.viscous && settings.autoEngine === "xfoil");
+	const xfoilController = usesXfoil ? new AbortController() : undefined;
+	if (xfoilController) _xfoilPointController = xfoilController;
 	const controller = isCfdEngine(settings.engine) ? new AbortController() : undefined;
 	if (controller) _cfdAnalysisController = controller;
 	try {
 		let result: AeroResult;
 
-		if (settings.engine === "xfoil") {
+		if (settings.engine === "xfoil" && xfoilController) {
 			// Use XFOIL - doesn't need Kulfan params
 			const xfoil = new XfoilWrapper();
 			const xResult = await xfoil.analyze(airfoil, {
@@ -1848,10 +1893,10 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 				xtrTop: settings.xtrTop,
 				xtrBot: settings.xtrBot,
 				panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
-					chordSegments: settings.chordSegments,
+				chordSegments: settings.chordSegments,
 				vacc: settings.vacc,
 				wakeLength: settings.wakeLength,
-			});
+			}, { signal: xfoilController.signal });
 			result = {
 				alpha: xResult.alpha,
 				CL: xResult.CL,
@@ -1880,10 +1925,11 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 				airfoil,
 				alpha,
 				settings.Re,
-				buildAnalysisConfig(settings, controller?.signal),
+				buildAnalysisConfig(settings, (xfoilController ?? controller)?.signal),
 			);
 		}
 
+		xfoilController?.signal.throwIfAborted();
 		if (!isAnalysisContextCurrent(analysisContext)) return;
 		setCurrentResult(result);
 		const cfdFailure = cfdPointFailure(result);
@@ -1903,6 +1949,15 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 					: ""),
 		);
 	} catch (err) {
+		if (xfoilController?.signal.aborted) {
+			if (err === xfoilController.signal.reason) {
+				setStatusMessage("XFOIL point analysis cancelled");
+			} else {
+				setError(`XFOIL point analysis failed during cancellation: ${err instanceof Error ? err.message : String(err)}`);
+				setStatusMessage(null);
+			}
+			return;
+		}
 		if (controller?.signal.aborted) return;
 		const airfoilName = airfoil?.name ?? "unknown";
 		const engineName = settings.engine;
@@ -1931,6 +1986,7 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 			setStatusMessage(null);
 		});
 	} finally {
+		if (_xfoilPointController === xfoilController) _xfoilPointController = null;
 		if (controller && _cfdAnalysisController === controller) _cfdAnalysisController = null;
 		if (controller?.signal.aborted && state.statusMessage?.startsWith("Cancelling CFD")) setStatusMessage("CFD analysis cancelled");
 		setLoading(false);
@@ -2125,8 +2181,19 @@ export async function fetchHingeMoment(alpha: number, hingeX: number): Promise<v
 export async function runPolarAnalysis(): Promise<void> {
 	// Guard against concurrent analyses using module-level atomic flag
 	if (_isAnalyzing || state.loading) {
-		setStatusMessage("Analysis already in progress");
-		return;
+		const active = _activeXfoilSweep;
+		if (active?.mode !== "CL" || !active.controller.signal.aborted || state.analysisSettings.engine !== "xfoil" ||
+			state.analysisSettings.sweepMode !== "cl" || !state.selectedAirfoil) {
+			setStatusMessage("Analysis already in progress");
+			return;
+		}
+		if (_queuedClSweep) return;
+		const queued = Promise.withResolvers<void>();
+		_queuedClSweep = queued;
+		setStatusMessage("XFOIL CL sweep queued — waiting for previous transport", false);
+		await queued.promise;
+		if (_queuedClSweep !== queued) return;
+		_queuedClSweep = null;
 	}
 	_isAnalyzing = true;
 
@@ -2184,14 +2251,15 @@ export async function runPolarAnalysis(): Promise<void> {
 
 	// Piecewise alpha distribution (shared by all engines). When segments are
 	// defined it overrides the uniform alphaMin/Max/Step for the ALPHA sweep.
-	const { distributeAlphas } = await import("../../core/alpha-distribution");
 	if (!isAnalysisContextCurrent(analysisContext)) {
 		setLoading(false);
 		_isAnalyzing = false;
 		return;
 	}
 	const distAlphas =
-		settings.alphaSegments.length > 0 ? distributeAlphas(settings.alphaSegments) : null;
+		!isClSweep && settings.alphaSegments.length > 0
+			? distributeAlphas(settings.alphaSegments)
+			: null;
 
 	// Calculate expected number of points for progress tracking. Cap to the SAME limits
 	// the solver enforces (Re/Mach sweeps → MAX_SWEEP_POINTS = 12, alpha → 1000 in the
@@ -2233,14 +2301,22 @@ export async function runPolarAnalysis(): Promise<void> {
 			? " · CL sweep needs XFOIL — running an alpha sweep instead"
 			: "";
 
-	setStatusMessage(
-		`Generating ${numPoints}-point polar for ${airfoil.name} (${sweepDesc}${presetInfo})...${clFallbackNote}`,
-	);
-	clearError();
-
-	const controller = isCfdEngine(settings.engine) ? new AbortController() : undefined;
-	if (controller) _cfdAnalysisController = controller;
+	const autoXfoilSweep = settings.engine === "auto" && settings.autoEngine === "xfoil";
+	const xfoilSweep: XfoilSweepRequest | undefined = settings.engine === "xfoil" || autoXfoilSweep
+		? {
+				controller: new AbortController(),
+				mode: isClSweep ? "CL" : isReSweep ? "Reynolds" : isMachSweep ? "Mach" : "alpha",
+			}
+		: undefined;
+	const controller = xfoilSweep?.controller ?? (isCfdEngine(settings.engine) ? new AbortController() : undefined);
+	if (xfoilSweep) _activeXfoilSweep = xfoilSweep;
+	else if (controller) _cfdAnalysisController = controller;
+	let xfoilCancellationFailed = false;
 	try {
+		setStatusMessage(
+			`Generating ${numPoints}-point polar for ${airfoil.name} (${sweepDesc}${presetInfo})...${clFallbackNote}`,
+		);
+		clearError();
 		let polar: Polar;
 
 		if (isReSweep || isMachSweep) {
@@ -2300,11 +2376,13 @@ export async function runPolarAnalysis(): Promise<void> {
 						Mach: settings.Mach,
 						Ncrit: settings.Ncrit,
 						panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
-					chordSegments: settings.chordSegments,
+						chordSegments: settings.chordSegments,
 						vacc: settings.vacc,
 						wakeLength: settings.wakeLength,
 					},
+					{ signal: controller?.signal },
 				);
+				controller?.signal.throwIfAborted();
 
 				polar = {
 					airfoil,
@@ -2340,7 +2418,7 @@ export async function runPolarAnalysis(): Promise<void> {
 						Mach: settings.Mach,
 						Ncrit: settings.Ncrit,
 						panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
-					chordSegments: settings.chordSegments,
+						chordSegments: settings.chordSegments,
 						vacc: settings.vacc,
 						wakeLength: settings.wakeLength,
 					},
@@ -2353,7 +2431,9 @@ export async function runPolarAnalysis(): Promise<void> {
 					},
 					// The point distribution (when set) overrides the uniform range.
 					distAlphas ?? undefined,
+					{ signal: controller?.signal },
 				);
+				controller?.signal.throwIfAborted();
 
 				polar = {
 					airfoil,
@@ -2376,7 +2456,7 @@ export async function runPolarAnalysis(): Promise<void> {
 				};
 			}
 		} else {
-			// NeuralFoil (default) - always uses alpha sweep
+			// Routed alpha sweep, including Auto when its target is XFOIL.
 			const service = getAnalysisService();
 			polar = await service.generatePolar(
 				airfoil,
@@ -2392,6 +2472,7 @@ export async function runPolarAnalysis(): Promise<void> {
 			);
 		}
 
+		xfoilSweep?.controller.signal.throwIfAborted();
 		if (!isAnalysisContextCurrent(analysisContext)) return;
 
 		// Any engine can return zero converged points (e.g. XFOIL on a coarse or
@@ -2449,7 +2530,16 @@ export async function runPolarAnalysis(): Promise<void> {
 			}
 		}
 	} catch (err) {
-		if (controller?.signal.aborted) return;
+		if (controller?.signal.aborted) {
+			// A distinct transport failure is not a clean cancellation and
+			// cannot authorize dispatch of the replacement.
+			if (xfoilSweep && err !== controller.signal.reason) {
+				xfoilCancellationFailed = true;
+				setError(`XFOIL ${xfoilSweep.mode} sweep failed during cancellation: ${err instanceof Error ? err.message : String(err)}`);
+				setStatusMessage(null);
+			}
+			return;
+		}
 		const airfoilName = airfoil?.name ?? "unknown";
 		const engineName = settings.engine;
 		const errMsg = err instanceof Error ? err.message : "Unknown error";
@@ -2479,10 +2569,28 @@ export async function runPolarAnalysis(): Promise<void> {
 			setStatusMessage(null);
 		});
 	} finally {
-		if (controller && _cfdAnalysisController === controller) _cfdAnalysisController = null;
-		if (controller?.signal.aborted && state.statusMessage?.startsWith("Cancelling CFD")) setStatusMessage("CFD analysis cancelled");
-		setLoading(false);
-		_isAnalyzing = false;
+		if (xfoilSweep) {
+			if (_activeXfoilSweep === xfoilSweep) {
+				_activeXfoilSweep = null;
+				if (xfoilCancellationFailed) dropQueuedClSweep();
+				_isAnalyzing = false;
+				if (_queuedClSweep) {
+					_queuedClSweep.resolve();
+				} else {
+					batch(() => {
+						if (!xfoilCancellationFailed && xfoilSweep.controller.signal.aborted) {
+							setStatusMessage(`XFOIL ${xfoilSweep.mode} sweep cancelled`);
+						}
+						setLoading(false);
+					});
+				}
+			}
+		} else {
+			if (controller && _cfdAnalysisController === controller) _cfdAnalysisController = null;
+			if (controller?.signal.aborted && state.statusMessage?.startsWith("Cancelling CFD")) setStatusMessage("CFD analysis cancelled");
+			setLoading(false);
+			_isAnalyzing = false;
+		}
 	}
 }
 

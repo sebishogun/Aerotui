@@ -203,6 +203,7 @@ src/__tests__/analysis/xfoil-cleanup.test.ts	3	pending
 src/__tests__/analysis/xfoil-commands.test.ts	3	pending
 src/__tests__/analysis/xfoil-parsers.test.ts	3	pending
 src/__tests__/analysis/xfoil-persistent-session.test.ts	3	pending
+src/__tests__/analysis/xfoil-process-tree.test.ts	3	pending
 src/__tests__/analysis/xfoil-selection.test.ts	5	pending
 src/__tests__/chat/artifacts-filmstrip.test.ts	7	pending
 src/__tests__/chat/artifacts-render.test.ts	7	pending
@@ -222,6 +223,7 @@ src/__tests__/cli/registry.test.ts	8	pending
 src/__tests__/cli/signal-forwarding.test.ts	8	pending
 src/__tests__/cli/standalone.test.ts	8	pending
 src/__tests__/cli/terminal-abort.test.ts	7	pending
+src/__tests__/cli/xfoil-signal-forwarding.test.ts	8	pending
 src/__tests__/config/loader.test.ts	4	pending
 src/__tests__/config/theme.test.ts	4	pending
 src/__tests__/core/airfoil.test.ts	8	pending
@@ -258,10 +260,13 @@ src/__tests__/docs/security-audit.test.ts	8	fixed
 src/__tests__/fixtures/cfd/coefficient-backend.ts	3	pending
 src/__tests__/fixtures/cfd/preview-loader-cli.ts	3	pending
 src/__tests__/fixtures/vsp/fake-python.sh	3	pending
+src/__tests__/fixtures/xfoil/cli-xfoil-transport.ts	3	pending
 src/__tests__/fixtures/xfoil/eof-xfoil.sh	3	pending
 src/__tests__/fixtures/xfoil/fake-xfoil.sh	3	pending
+src/__tests__/fixtures/xfoil/mcp-polar-transport.ts	3	pending
 src/__tests__/fixtures/xfoil/slow-alfa-xfoil.sh	3	pending
 src/__tests__/fixtures/xfoil/slow-banner-xfoil.sh	3	pending
+src/__tests__/fixtures/xfoil/stubborn-xfoil.sh	3	pending
 src/__tests__/fixtures/xfoil/trailing-stats-xfoil.sh	3	pending
 src/__tests__/fixtures/xfoil/visc-toggle-xfoil.sh	3	pending
 src/__tests__/golden/chat-workspace.golden.test.tsx	7	pending
@@ -400,6 +405,7 @@ src/__tests__/mcp/tools-registry.parity.test.ts	8	pending
 src/__tests__/mcp/tools-registry.test.ts	8	pending
 src/__tests__/mcp/vault-schema.test.ts	5	pending
 src/__tests__/mcp/vsp-session-race.test.ts	5	pending
+src/__tests__/mcp/xfoil-polar-cancellation.test.ts	8	pending
 src/__tests__/optimization/ga-determinism.test.ts	5	pending
 src/__tests__/optimization/headless.test.ts	5	pending
 src/__tests__/optimization/mach-threading.test.ts	5	pending
@@ -429,6 +435,7 @@ src/__tests__/tui/cfd-viewer-store.test.ts	3	pending
 src/__tests__/tui/chat-engagement-interaction.test.tsx	5	pending
 src/__tests__/tui/chat-session-actions.test.ts	5	pending
 src/__tests__/tui/chat-setup-layout.test.tsx	5	pending
+src/__tests__/tui/cl-sweep-cancellation.test.ts	8	pending
 src/__tests__/tui/command-actions.test.ts	4	pending
 src/__tests__/tui/command-match.test.ts	4	pending
 src/__tests__/tui/command-set.test.ts	4	pending
@@ -475,6 +482,9 @@ src/__tests__/tui/vsp-create.test.ts	8	pending
 src/__tests__/tui/vsp-nav.test.ts	8	pending
 src/__tests__/tui/vsp-status-layout.test.tsx	8	pending
 src/__tests__/tui/vsp-store.test.ts	8	pending
+src/__tests__/tui/xfoil-alpha-sweep-cancellation.test.ts	8	pending
+src/__tests__/tui/xfoil-parametric-sweep-cancellation.test.ts	8	pending
+src/__tests__/tui/xfoil-point-cancellation.test.ts	8	pending
 src/__tests__/tutorials/definitions.test.ts	5	pending
 src/__tests__/tutorials/store.test.ts	8	pending
 src/__tests__/utils/sim.ts	8	pending

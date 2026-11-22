@@ -3,7 +3,8 @@
  * Reduces redundant computations for frequently analyzed conditions
  */
 
-import type { AeroResult, EngineType, PanelParameters } from "../core/types";
+import type { AeroResult, EngineType, NeuralFoilModelSize, PanelParameters } from "../core/types";
+import { resolveAutoEngine } from "../core/engines";
 
 // =============================================================================
 // Cache Key Types
@@ -33,6 +34,10 @@ export interface AnalysisCacheKey {
 	/** XFOIL paneling (PPAR) — changing panels/bunching/refinement changes the result,
 	 * so it must key the cache (else a re-paneled run collides with the default one). */
 	panelParams?: PanelParameters;
+	/** NeuralFoil model used directly or through an XFOIL fallback. */
+	modelSize?: NeuralFoilModelSize;
+	/** A cached fallback must not satisfy a request that prohibits fallback. */
+	fallbackToNeuralFoil?: boolean;
 }
 
 interface CacheEntry {
@@ -64,12 +69,8 @@ export class AnalysisCache {
 	 * Generate a unique key string from cache key object
 	 */
 	private keyToString(key: AnalysisCacheKey): string {
-		// Round alpha to 2 decimal places for consistent keying
-		const alphaRounded = Math.round(key.alpha * 100) / 100;
-		// Round Re to avoid floating point issues
-		const ReRounded = Math.round(key.Re);
-		// Round Mach to 3 decimal places
-		const MachRounded = Math.round(key.Mach * 1000) / 1000;
+		// Key the exact conditions that reach the engine. Rounding only the key
+		// reuses another condition's coefficients in fine alpha/Re/Mach sweeps.
 		// Ncrit defaults to 9 (XFOIL's default) when unset, so old callers key the same.
 		const Ncrit = key.Ncrit ?? 9;
 		// Forced transition defaults to 1 (free) — keeps old free-transition keys stable.
@@ -82,8 +83,11 @@ export class AnalysisCache {
 		const pp = p
 			? `:P${p.numPanels ?? ""}_${p.bunching ?? ""}_${p.teLeDensityRatio ?? ""}_${p.refineRatio ?? ""}_${p.refineStart ?? ""}_${p.refineEnd ?? ""}`
 			: "";
+		const target = key.engine === "auto" ? resolveAutoEngine(key.autoEngine) : key.engine;
+		const fallback = target === "xfoil" && (key.fallbackToNeuralFoil ?? false);
+		const modelSize = target === "neuralfoil" || fallback ? key.modelSize ?? "large" : "";
 
-		return `${key.airfoilId}:${alphaRounded}:${ReRounded}:${MachRounded}:${key.engine}${ae}:n${Ncrit}:xt${xt}:xb${xb}${pp}`;
+		return `${key.airfoilId}:${key.alpha}:${key.Re}:${key.Mach}:${key.engine}${ae}:n${Ncrit}:xt${xt}:xb${xb}${pp}:model${modelSize}:fallback${fallback}`;
 	}
 
 	/**

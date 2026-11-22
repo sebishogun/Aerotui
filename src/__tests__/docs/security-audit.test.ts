@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "../../..");
 const read = (path: string): string => readFileSync(resolve(root, path), "utf8");
@@ -29,8 +31,9 @@ const VALID_STATUSES = new Set([
 ]);
 
 function inAuditScope(path: string): boolean {
-	if (/^src\/.*\.(ts|tsx|py|sh)$/.test(path)) return true;
+	if (/^src\/.*\.(ts|tsx|py|sh|c|h)$/.test(path)) return true;
 	if (/^tests\/.*\.(ts|tsx|py|sh)$/.test(path)) return true;
+	if (/^native\/.*\.(c|h)$/.test(path)) return true;
 	if (/^scripts\/.*\.(ts|py|sh|ps1|patch|json|c|C|cs|h|tmpl)$/.test(path)) return true;
 	if (/^scripts\/cfd\/wall-distance\/Make\//.test(path)) return true;
 	if (/^packaging\/.*\.tmpl$/.test(path)) return true;
@@ -117,12 +120,38 @@ function validateAuditGate(auditContent: string, inventory: string | InventoryRo
 }
 
 describe("private readiness security audit", () => {
+	test("lint excludes retained worktrees while still rejecting invalid shipped source", async () => {
+		const fixture = await mkdtemp(join(tmpdir(), "aerotui-lint-boundary-"));
+		try {
+			await mkdir(join(fixture, "src"));
+			await mkdir(join(fixture, ".worktrees", "retained"), { recursive: true });
+			await writeFile(join(fixture, "biome.json"), read("biome.json"));
+			await writeFile(join(fixture, "src", "probe.ts"), "export const answer = 42;\n");
+			await writeFile(join(fixture, ".worktrees", "retained", "probe.ts"), "if (true) {}\n");
+			const lint = () => Bun.spawnSync(
+				[process.execPath, resolve(root, "node_modules/@biomejs/biome/bin/biome"), "check", "."],
+				{ cwd: fixture, stdout: "pipe", stderr: "pipe", timeout: 10_000 },
+			);
+			const retained = lint();
+			expect(new TextDecoder().decode(retained.stderr)).not.toContain(".worktrees/retained/probe.ts");
+			expect(retained.exitCode).toBe(0);
+
+			await writeFile(join(fixture, "src", "probe.ts"), "if (true) {}\n");
+			const shipped = lint();
+			expect(shipped.exitCode).toBe(1);
+			expect(new TextDecoder().decode(shipped.stderr)).toContain("src/probe.ts");
+		} finally {
+			await rm(fixture, { recursive: true, force: true });
+		}
+	}, 30_000);
+
 	test("durable security documents exist", () => {
 		for (const path of requiredDocs) expect(existsSync(resolve(root, path)), path).toBe(true);
 	});
 
-	test("inventory covers every current shipped source and workflow", () => {
-		const git = Bun.spawnSync(["git", "ls-files"], { cwd: root, stdout: "pipe" });
+	test("inventory covers every current source and workflow, including new worktree files", () => {
+		const git = Bun.spawnSync(["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+			{ cwd: root, stdout: "pipe", timeout: 5000 });
 		expect(git.exitCode).toBe(0);
 		const tracked = new TextDecoder()
 			.decode(git.stdout)
@@ -252,41 +281,48 @@ describe("dependency remediation contract", () => {
 
 		const expectedOverrides: Record<string, string> = {
 			"@babel/core": "^7.29.7",
-			"@hono/node-server": "^1.19.17",
+			"@hono/node-server": "^2.1.8",
 			"@xmldom/xmldom": "0.9.12",
 			ajv: "^8.20.0",
-			"body-parser": "^2.3.0",
+			"body-parser": "^2.4.0",
 			browserslist: "^4.28.8",
-			"brace-expansion": "^2.1.4",
 			"express-rate-limit": "^8.7.0",
-			"fast-uri": "^3.1.6",
+			"fast-uri": "^3.1.7",
 			fflate: "^0.8.3",
-			hono: "^4.13.5",
-			"ip-address": "^10.7.0",
-			minimatch: "^8.0.7",
+			glob: "^14.0.6",
+			hono: "^4.13.18",
+			"ip-address": "^10.7.6",
 			"path-to-regexp": "^8.4.2",
-			qs: "^6.16.0",
+			"proxy-addr": "^2.0.8",
+			qs: "^6.17.1",
 		};
 
 		expect(pkg.overrides).toEqual(expectedOverrides);
+		expect(pkg.dependencies["@modelcontextprotocol/sdk"]).toBe("^1.32.2");
+		expect(pkg.dependencies["solid-js"]).toBe("^1.9.19");
+		expect(pkg.dependencies.zod).toBe("^4.6.7");
 
 		const expectedResolvedMarkers = [
 			`"@babel/core": ["@babel/core@7.29.7",`,
-			`"@hono/node-server": ["@hono/node-server@1.19.17",`,
+			`"@hono/node-server": ["@hono/node-server@2.1.8",`,
+			`"@modelcontextprotocol/sdk": ["@modelcontextprotocol/sdk@1.32.2",`,
 			`"@xmldom/xmldom": ["@xmldom/xmldom@0.9.12",`,
 			`"ajv": ["ajv@8.20.0",`,
-			`"body-parser": ["body-parser@2.3.0",`,
+			`"body-parser": ["body-parser@2.4.0",`,
 			`"browserslist": ["browserslist@4.28.8",`,
-			`"brace-expansion": ["brace-expansion@2.1.4",`,
 			`"express-rate-limit": ["express-rate-limit@8.7.0",`,
-			`"fast-uri": ["fast-uri@3.1.6",`,
+			`"fast-uri": ["fast-uri@3.1.9",`,
 			`"fflate": ["fflate@0.8.3",`,
-			`"hono": ["hono@4.13.5",`,
-			`"ip-address": ["ip-address@10.7.0",`,
-			`"minimatch": ["minimatch@8.0.7",`,
+			`"glob": ["glob@14.0.6",`,
+			`"hono": ["hono@4.13.18",`,
+			`"ip-address": ["ip-address@10.7.6",`,
+			`"minimatch": ["minimatch@11.0.8",`,
 			`"path-to-regexp": ["path-to-regexp@8.4.2",`,
-			`"qs": ["qs@6.16.0",`,
-			`"seroval": ["seroval@1.5.6",`,
+			`"proxy-addr": ["proxy-addr@2.0.8",`,
+			`"qs": ["qs@6.17.1",`,
+			`"seroval": ["seroval@1.6.12",`,
+			`"solid-js": ["solid-js@1.9.19",`,
+			`"zod": ["zod@4.6.7",`,
 		];
 
 		for (const marker of expectedResolvedMarkers) {

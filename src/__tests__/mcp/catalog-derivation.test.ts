@@ -129,7 +129,7 @@ describe("deriveParameters wrapper hardening (finding 8)", () => {
 			branded: z.number().describe("branded number").brand<"positive">(),
 			caught: z.number().describe("caught number").catch(0),
 			readonlyArr: z.array(z.number()).readonly().describe("readonly array"),
-			piped: z.string().pipe(z.number()).describe("piped string→number"),
+			piped: z.string().transform(Number).pipe(z.number()).describe("piped string→number"),
 		});
 		expect(params).toEqual([
 			{ name: "refined", type: "string", description: "refined string", required: true },

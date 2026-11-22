@@ -5,6 +5,8 @@ import { exitTutorial, isTutorialActive } from "../tutorials/store";
 import { interruptActiveChatRequest } from "./chat-session-actions";
 import {
 	cancelCfdAnalysis,
+	cancelXfoilPointAnalysis,
+	cancelXfoilSweep,
 	closeCommandMode,
 	closeExport,
 	closeHelp,
@@ -17,6 +19,7 @@ import {
 	setEditorVimMode,
 	setStatusMessage,
 	state,
+	topOverlayScope,
 } from "./stores/appStore";
 import { cancelCfdRun } from "./stores/cfdViewerStore";
 
@@ -136,6 +139,10 @@ export function handleGlobalCtrlCKey(
 		key.stopPropagation();
 		return true;
 	}
+	if (cancelXfoilPointAnalysis() || cancelXfoilSweep()) {
+		key.stopPropagation();
+		return true;
+	}
 	if (cancelCfdRun()) {
 		setStatusMessage("Cancelling active CFD run — waiting for solver cleanup");
 		key.stopPropagation();
@@ -158,4 +165,20 @@ export function handleGlobalCtrlCKey(
 	requestExit();
 	if (state.inputMode) key.stopPropagation();
 	return true;
+}
+
+/**
+ * Ctrl+C while the first-run exercise chooser is the TOP keyboard owner.
+ *
+ * App calls this before its general overlay return. The common top-owner
+ * selector preserves higher Setup ownership; the shared handler preserves
+ * active-work interruption and focused Vim-editor pass-through.
+ */
+export function handleExerciseChooserCtrlCKey(
+	key: GlobalInterruptKeyEvent,
+	requestExit: () => void,
+): boolean {
+	if (!key.ctrl || key.name !== "c") return false;
+	if (topOverlayScope() !== "exercise-chooser") return false;
+	return handleGlobalCtrlCKey(key, requestExit);
 }

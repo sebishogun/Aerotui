@@ -3,7 +3,7 @@
  * Subprocess-based interface to XFOIL for high-fidelity analysis
  */
 
-import { existsSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { copyFile, mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve as resolvePath } from "node:path";
@@ -15,6 +15,7 @@ import { exportAirfoilDat } from "../../core/airfoil";
 import { parseAirfoilDat } from "../../core/airfoil";
 import type { AlphaSegment } from "../../core/alpha-distribution";
 import { chordDistPanelNodes } from "../../core/paneling";
+import { MAX_ANALYSIS_POINTS, polarAlphas } from "../../core/sweep";
 import type {
 	Airfoil,
 	BoundaryLayerData,
@@ -47,6 +48,141 @@ const uniqueTmp = (prefix: string, ext: string): string =>
 const XFOIL_INPUT_FILE = Symbol("xfoilInputFile");
 type XfoilCommandList = string[] & { [XFOIL_INPUT_FILE]?: string };
 
+/** Bound native work before builders; return the existing reporting/recovery count. */
+function xfoilSweepPoints(
+	range: { start: number; end: number; step: number },
+	mode: "alpha" | "CL",
+): number {
+	const { start, end, step } = range;
+	if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(step)) {
+		throw new Error("XFOIL sweep range values must be finite");
+	}
+	if (step === 0) throw new Error("XFOIL sweep step must be non-zero");
+	const magnitude = Math.abs(step);
+	const span = Math.abs(end - start);
+	if (!Number.isFinite(span)) throw new Error("XFOIL sweep span must be finite");
+	const direction = Math.sign(end - start);
+	if (direction !== 0 && (start + direction * magnitude === start || end - direction * magnitude === end)) {
+		throw new Error("XFOIL sweep step does not make floating-point progress");
+	}
+	// Bound the native sequence even when the tiny-step recovery path below
+	// treats it as one point. Otherwise that special case hides the work.
+	const intervals = span / magnitude;
+	const count = (mode === "alpha" ? Math.ceil(intervals) : Math.floor(intervals + 1e-9)) + 1;
+	if (!Number.isSafeInteger(count) || count > MAX_ANALYSIS_POINTS) {
+		throw new Error(`XFOIL allows at most ${MAX_ANALYSIS_POINTS} sweep points; split the request`);
+	}
+	if (!Number.isFinite(start + (count - 1) * magnitude * direction)) {
+		throw new Error("XFOIL sweep point arithmetic must remain finite");
+	}
+	// Keep the existing tiny-step recovery policy. Expanding it to `count`
+	// would repeat hundreds of identical toFixed(6) fallback angles.
+	return magnitude > 1e-12 ? count : 1;
+}
+
+function validateSweepReynolds(Re: number): void {
+	if (!Number.isFinite(Re) || Re <= 0) throw new Error("Reynolds number must be finite and positive");
+}
+
+// =============================================================================
+// Process-tree termination
+// =============================================================================
+//
+// Batch XFOIL runs under `script -qefc xfoil` so gfortran line-buffers its
+// output. script(1) puts its child in a NEW session (setsid), so xfoil is not in
+// script's process group: killing script alone, or script's group, can leave the
+// solver running in a deleted workspace. Kill every descendant of script first,
+// then script itself, and only settle after it has exited.
+
+/** Grace period for the killed tree to exit before settlement proceeds. */
+const XFOIL_KILL_SETTLE_MS = 2000;
+
+/** Running batch XFOIL processes, so app shutdown can stop them all. */
+const activeXfoilProcesses = new Set<Subprocess>();
+
+/** pid → ppid for every visible process: /proc on Linux, ps(1) on other POSIX. */
+function readProcessParents(): Map<number, number> {
+	const parents = new Map<number, number>();
+	if (process.platform === "win32") return parents;
+	if (process.platform !== "linux") {
+		// Runs once per kill, never per output chunk.
+		const ps = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid="], { stdout: "pipe", stderr: "ignore" });
+		for (const line of ps.stdout.toString().split("\n")) {
+			const [pid, ppid] = line.trim().split(/\s+/).map(Number);
+			if (Number.isSafeInteger(pid) && Number.isSafeInteger(ppid)) parents.set(pid!, ppid!);
+		}
+		return parents;
+	}
+	let entries: string[];
+	try {
+		entries = readdirSync("/proc");
+	} catch {
+		return parents;
+	}
+	for (const entry of entries) {
+		const pid = Number(entry);
+		if (!Number.isSafeInteger(pid) || pid <= 0) continue;
+		try {
+			// Field 4 of /proc/<pid>/stat is the ppid. The comm field (2) is in
+			// parentheses and may contain spaces, so parse after the LAST ')'.
+			const stat = readFileSync(`/proc/${pid}/stat`, "latin1");
+			const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+			const ppid = Number(fields[1]);
+			if (Number.isSafeInteger(ppid)) parents.set(pid, ppid);
+		} catch {
+			// The process exited while scanning.
+		}
+	}
+	return parents;
+}
+
+/** All descendants of `root`, children before grandchildren. */
+export function descendantPids(root: number, parents = readProcessParents()): number[] {
+	const children = new Map<number, number[]>();
+	for (const [pid, ppid] of parents) {
+		const list = children.get(ppid);
+		if (list) list.push(pid);
+		else children.set(ppid, [pid]);
+	}
+	const out: number[] = [];
+	const queue = [root];
+	for (let i = 0; i < queue.length; i++) {
+		for (const child of children.get(queue[i]!) ?? []) {
+			out.push(child);
+			queue.push(child);
+		}
+	}
+	return out;
+}
+
+/** SIGKILL `proc` and everything it spawned. Safe to call more than once. */
+function killXfoilTree(proc: Subprocess): void {
+	if (proc.exitCode !== null || proc.signalCode !== null) return;
+	for (const pid of descendantPids(proc.pid)) {
+		try {
+			process.kill(pid, "SIGKILL");
+		} catch {
+			// Already gone.
+		}
+	}
+	try {
+		proc.kill("SIGKILL");
+	} catch {
+		// Already gone.
+	}
+}
+
+/** Kill and wait (bounded) for one batch XFOIL process tree. */
+async function terminateXfoilTree(proc: Subprocess): Promise<void> {
+	killXfoilTree(proc);
+	await Promise.race([proc.exited, Bun.sleep(XFOIL_KILL_SETTLE_MS)]);
+}
+
+/** Stop every running batch XFOIL process. Used by app shutdown. */
+export async function terminateAllXfoil(): Promise<void> {
+	await Promise.all([...activeXfoilProcesses].map(terminateXfoilTree));
+}
+
 // Stock XFOIL's MDES/QDES specify the target Qspec through the GUI cursor (MODI/MARK),
 // which can't be driven from a headless stdin stream — so the target Cp never reaches the
 // solver and it only smooths the airfoil toward its own baseline distribution. Surfaced on
@@ -71,7 +207,12 @@ export interface XfoilConfig {
 	panelParams?: PanelParameters;
 }
 
-interface XfoilExecutionOptions {
+export interface XfoilRequestOptions {
+	/** Aborting kills the running XFOIL process tree and rejects with the abort reason. */
+	readonly signal?: AbortSignal;
+}
+
+interface XfoilExecutionOptions extends XfoilRequestOptions {
 	timeoutMs?: number;
 	inactivityMs?: number;
 	/** Called with accumulated stdout after every chunk. */
@@ -341,9 +482,13 @@ export class XfoilWrapper {
 	async analyze(
 		airfoil: Airfoil | string,
 		conditions: XfoilFlowConditions,
+		request?: XfoilRequestOptions,
 	): Promise<XfoilResult> {
+		const signal = request?.signal;
+		signal?.throwIfAborted();
 		const commands = this.buildAnalysisCommands(airfoil, conditions);
-		const output = await this.execute(commands);
+		const output = await this.execute(commands, signal && { signal });
+		signal?.throwIfAborted();
 		return parseAnalysisOutput(output, conditions);
 	}
 
@@ -354,12 +499,16 @@ export class XfoilWrapper {
 	async analyzeWithRetry(
 		airfoil: Airfoil | string,
 		conditions: XfoilFlowConditions,
+		request?: XfoilRequestOptions,
 	): Promise<XfoilResult> {
+		const signal = request?.signal;
+		const execution = signal && { signal };
 		const strategy = conditions.retryStrategy ?? DEFAULT_RETRY_STRATEGY;
 		let lastResult: XfoilResult | null = null;
 		let currentIterations = this.config.maxIterations;
 
 		for (let attempt = 0; attempt <= strategy.maxRetries; attempt++) {
+			signal?.throwIfAborted();
 			try {
 				// Build conditions for this attempt
 				const attemptConditions: XfoilFlowConditions = {
@@ -395,7 +544,8 @@ export class XfoilWrapper {
 					attemptConditions.useBLINI,
 					attemptConditions.blinIAlpha,
 				);
-				const output = await this.execute(commands);
+				const output = await this.execute(commands, execution);
+				signal?.throwIfAborted();
 				const result = parseAnalysisOutput(output, attemptConditions);
 
 				lastResult = result;
@@ -407,6 +557,8 @@ export class XfoilWrapper {
 
 				// Not converged, continue to next retry
 			} catch (error) {
+				// Cancellation never authorizes a retry.
+				if (signal?.aborted) throw error;
 				// Execution error, continue to next retry. (Spawn errors are deliberately
 				// retried too — a transient failure often recovers on the next attempt; a
 				// permanently-dead binary falls through to the non-converged result, which
@@ -415,6 +567,7 @@ export class XfoilWrapper {
 		}
 
 		// Return last result even if not converged
+		signal?.throwIfAborted();
 		if (lastResult) {
 			return lastResult;
 		}
@@ -495,18 +648,20 @@ export class XfoilWrapper {
 		/** Explicit non-uniform alpha list (the point distribution). ASEQ can
 		 *  only do uniform sweeps, so a custom list runs per point. */
 		alphas?: number[],
+		request?: XfoilRequestOptions,
 	): Promise<XfoilPolarResult> {
+		const signal = request?.signal;
+		signal?.throwIfAborted();
+		validateSweepReynolds(Re);
 		if (alphas && alphas.length > 0) {
-			return this.generatePolarPerPoint(airfoil, alphas, Re, options, onProgress);
+			const admitted = polarAlphas(alphaRange, alphas);
+			return this.generatePolarPerPoint(airfoil, admitted, Re, options, onProgress, signal);
 		}
+		alphaRange = { start: alphaRange.start, end: alphaRange.end, step: alphaRange.step };
+		// Bounded and finite before any command is built (a zero/near-zero step
+		// used to divide to Infinity and hang the sweep).
+		const nPoints = xfoilSweepPoints(alphaRange, "alpha");
 		const commands = this.buildPolarCommands(airfoil, alphaRange, Re, options);
-		// Guard a zero/near-zero step: |step|→0 divides to Infinity → nPoints Infinity →
-		// setTimeout(Infinity) throws a TimeoutOverflowWarning and the sweep hangs.
-		const aStep = Math.abs(alphaRange.step);
-		const nPoints =
-			aStep > 1e-12
-				? Math.ceil(Math.abs(alphaRange.end - alphaRange.start) / aStep) + 1
-				: 1;
 		let reported = 0;
 		try {
 			// Phase 1: the whole sweep in one warm-started ASEQ run (fast path —
@@ -514,12 +669,14 @@ export class XfoilWrapper {
 			// one poison post-stall point can grind the BL march indefinitely
 			// (measured: ag19 α≈9°, vacc 0.01 — 860 s and still computing).
 			const output = await this.execute(commands, {
+				signal,
 				timeoutMs: Math.min(this.polarTimeout(nPoints), 60_000 + 8_000 * nPoints),
 				// Arm the inactivity watchdog — no caller passed inactivityMs, so it never
 				// fired. A healthy sweep prints iteration output continuously; 90s of
 				// silence means a poison point stalled the BL march (bail early).
 				inactivityMs: 90_000,
 				onChunk: (acc) => {
+					if (signal?.aborted) return;
 					// PACC prints this line once per stored (converged) point.
 					const done = (acc.match(/Point added to stored polar/g) ?? []).length;
 					if (done > reported) {
@@ -528,8 +685,11 @@ export class XfoilWrapper {
 					}
 				},
 			});
+			signal?.throwIfAborted();
 			return parsePolarOutput(output, Re, options, alphaRange);
 		} catch (err) {
+			// Cancellation never authorizes recovery, even if the reason reads like a timeout.
+			if (signal?.aborted) throw err;
 			if (!(err instanceof Error && /timed out/i.test(err.message))) throw err;
 			// Phase 2: the sweep hit a poison point. Re-run per point so one
 			// impossible alpha can't sink the polar — each point is independent
@@ -546,7 +706,7 @@ export class XfoilWrapper {
 					),
 				);
 			}
-			return this.generatePolarPerPoint(airfoil, rangeAlphas, Re, options, onProgress);
+			return this.generatePolarPerPoint(airfoil, rangeAlphas, Re, options, onProgress, signal);
 		}
 	}
 
@@ -558,28 +718,33 @@ export class XfoilWrapper {
 		Re: number,
 		options: Partial<XfoilFlowConditions>,
 		onProgress?: (done: number, total: number) => void,
+		signal?: AbortSignal,
 	): Promise<XfoilPolarResult> {
 		const nPoints = alphas.length;
 		const points: XfoilResult[] = [];
 		const failedAlphas: number[] = [];
+		const request = signal && { signal };
 		for (const alpha of alphas) {
+			signal?.throwIfAborted();
 			try {
 				const r = await this.analyze(airfoil, {
 					...options,
 					alpha,
 					Re,
 					viscous: true,
-				} as XfoilFlowConditions);
+				} as XfoilFlowConditions, request);
 				if (r.converged && r.CL !== null && Number.isFinite(r.CL)) {
 					points.push(r);
 					onProgress?.(points.length, nPoints);
 				} else {
 					failedAlphas.push(alpha);
 				}
-			} catch {
+			} catch (err) {
+				if (signal?.aborted) throw err;
 				failedAlphas.push(alpha);
 			}
 		}
+		signal?.throwIfAborted();
 		points.sort((a, b) => a.alpha - b.alpha);
 		const name = typeof airfoil === "string" ? airfoil : airfoil.name;
 		return {
@@ -607,23 +772,26 @@ export class XfoilWrapper {
 		clRange: { start: number; end: number; step: number },
 		Re: number,
 		options: Partial<XfoilFlowConditions> = {},
+		request?: XfoilRequestOptions,
 	): Promise<XfoilPolarResult> {
-		const commands = this.buildCseqCommands(airfoil, clRange, Re, options);
+		const signal = request?.signal;
+		signal?.throwIfAborted();
+		validateSweepReynolds(Re);
+		clRange = { start: clRange.start, end: clRange.end, step: clRange.step };
 		// Grid points from start to end inclusive, stepping by |step|: floor(range/step)+1,
 		// matching XFOIL's CSEQ (it stops at the last on-grid point, NOT the requested end).
 		// `ceil+1` overcounted by one when cl_end is off-grid (e.g. 0→1.05 step 0.1 → 11
 		// points, not 12), which then falsely flagged a fully-converged sweep as "not
 		// converged" (pass-10 #3). The +1e-9 absorbs float error on exact multiples.
-		const cStep = Math.abs(clRange.step);
-		const nPoints =
-			cStep > 1e-12
-				? Math.floor(Math.abs(clRange.end - clRange.start) / cStep + 1e-9) + 1
-				: 1;
+		const nPoints = xfoilSweepPoints(clRange, "CL");
+		const commands = this.buildCseqCommands(airfoil, clRange, Re, options);
 		const output = await this.execute(commands, {
+			signal,
 			// Cap the budget like the alpha sweep — a single poison CL point could
 			// otherwise burn the full polarTimeout (~28 min for a long sweep).
 			timeoutMs: Math.min(this.polarTimeout(nPoints), 60_000 + 8_000 * nPoints),
 		});
+		signal?.throwIfAborted();
 		// Pass the requested CL count: XFOIL drops a non-converging CL target with no
 		// "alpha = …" failure line, so the parser can't otherwise tell a point was
 		// requested-but-missing. This makes convergedCount/totalPoints show the gap.
@@ -1772,6 +1940,7 @@ export class XfoilWrapper {
 		opts?: XfoilExecutionOptions,
 	): Promise<string> {
 		try {
+			opts?.signal?.throwIfAborted();
 			return await this.executeProcess(commands, opts);
 		} finally {
 			this.removeCommandInput(commands);
@@ -1785,9 +1954,13 @@ export class XfoilWrapper {
 		// XFOIL's command buffer truncates long filenames and splits spaces.
 		// Materialize files in a private working directory, then use short names
 		// in solver input regardless of the user's temp directory or airfoil path.
+		// The workspace is removed only after executeInDirectory settles, which
+		// happens after the XFOIL process tree has exited or been killed.
+		const signal = opts?.signal;
 		const directory = await mkdtemp(join(tmpdir(), "xfoil-run-"));
 		const outputs: { local: string; destination: string }[] = [];
 		try {
+			signal?.throwIfAborted();
 			const localCommands: string[] = [];
 			for (const command of commands) {
 				const fileCommand = /^(LOAD|CPWR|DUMP|SAVE) (.+)$/.exec(command);
@@ -1801,6 +1974,7 @@ export class XfoilWrapper {
 				localCommands.push(`${operation} ${name}`);
 			}
 			const output = await this.executeInDirectory(localCommands, opts, directory);
+			signal?.throwIfAborted();
 			for (const { local, destination } of outputs) {
 				try { await rename(local, destination); }
 				catch (error) {
@@ -1819,7 +1993,10 @@ export class XfoilWrapper {
 	): Promise<string> {
 		const timeoutMs = opts?.timeoutMs;
 		const inactivityMs = opts?.inactivityMs;
-		const selected = this.defaultExecutable ? await findScientificExecutable("xfoil") : undefined;
+		const signal = opts?.signal;
+		signal?.throwIfAborted();
+		const selected = this.defaultExecutable ? await findScientificExecutable("xfoil", signal) : undefined;
+		signal?.throwIfAborted();
 		if (selected && selected.state !== "found") throw new Error(selected.reason);
 		const requestedBinary = selected?.path ?? this.config.binary;
 		// Disable xfoil's plotting for every batch session (PLOP → G toggles the
@@ -1861,22 +2038,33 @@ export class XfoilWrapper {
 				stderr: "pipe",
 				env,
 			});
+			activeXfoilProcesses.add(proc);
 
 			let stdout = "";
 			let stderr = "";
-			let resolved = false;
+			let settled = false;
 			let lastActivity = Date.now();
+
+			// Timeout, stall and cancellation all end the same way: kill the whole
+			// process tree, wait for it to exit (bounded), THEN reject. The caller
+			// removes the workspace only after this settles, so no solver keeps
+			// running in a deleted directory.
+			const stop = (error: unknown) => {
+				if (settled) return;
+				settled = true;
+				clearTimeout(timer);
+				clearInterval(watchdog);
+				signal?.removeEventListener("abort", onAbort);
+				void terminateXfoilTree(proc).then(() => reject(error));
+			};
+			const onAbort = () => stop(signal?.reason);
 
 			// Absolute cap — for sweeps this is set generously; the real hang
 			// detector is the inactivity watchdog below.
-			const timer = setTimeout(() => {
-				if (!resolved) {
-					resolved = true;
-					proc.kill();
-					clearInterval(watchdog);
-					reject(new Error(`XFOIL timed out after ${timeoutMs ?? this.config.timeout}ms`));
-				}
-			}, timeoutMs ?? this.config.timeout);
+			const timer = setTimeout(
+				() => stop(new Error(`XFOIL timed out after ${timeoutMs ?? this.config.timeout}ms`)),
+				timeoutMs ?? this.config.timeout,
+			);
 
 			// Inactivity watchdog: a healthy sweep prints iteration output
 			// continuously — however slow. Only a genuinely stuck process (e.g.
@@ -1884,19 +2072,14 @@ export class XfoilWrapper {
 			// total duration (a 21-point vacc-0.01 sweep legitimately runs 6+ min).
 			const watchdog = inactivityMs
 				? setInterval(() => {
-						if (!resolved && Date.now() - lastActivity > inactivityMs) {
-							resolved = true;
-							proc.kill();
-							clearTimeout(timer);
-							clearInterval(watchdog);
-							reject(
-								new Error(
-									`XFOIL stalled (no output for ${Math.round(inactivityMs / 1000)}s)`,
-								),
-							);
+						if (Date.now() - lastActivity > inactivityMs) {
+							stop(new Error(`XFOIL stalled (no output for ${Math.round(inactivityMs / 1000)}s)`));
 						}
 					}, Math.max(1000, Math.floor(inactivityMs / 4)))
 				: undefined;
+
+			signal?.addEventListener("abort", onAbort, { once: true });
+			if (signal?.aborted) onAbort();
 
 			// Read stdout
 			const readStdout = async () => {
@@ -1931,11 +2114,13 @@ export class XfoilWrapper {
 
 			// Handle exit
 			proc.exited.then(async (code) => {
+				activeXfoilProcesses.delete(proc);
 				clearTimeout(timer);
 				clearInterval(watchdog);
+				signal?.removeEventListener("abort", onAbort);
 				await Promise.allSettled([stdoutDone, stderrDone]);
-				if (!resolved) {
-					resolved = true;
+				if (!settled) {
+					settled = true;
 					// code alone decides: script -e propagates the child's exit code,
 					// and the PTY echoes our own commands into stdout, so the old
 					// `stdout.includes("QUIT")` heuristic would mask a dead process
@@ -2043,9 +2228,10 @@ export async function generateCLPolarWithXfoil(
 	clRange: { start: number; end: number; step: number },
 	Re: number,
 	options: Partial<XfoilFlowConditions> = {},
+	request?: XfoilRequestOptions,
 ): Promise<XfoilPolarResult> {
 	const wrapper = getXfoil();
-	return wrapper.generateCLPolar(airfoil, clRange, Re, options);
+	return wrapper.generateCLPolar(airfoil, clRange, Re, options, request);
 }
 
 /**

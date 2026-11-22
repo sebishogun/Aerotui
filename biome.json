@@ -8,6 +8,7 @@
 			"aerotui-vault/**",
 			".opencode/**",
 			".claude/**",
+			".worktrees/**",
 			"weights/**",
 			"scripts/**",
 			"*.json",

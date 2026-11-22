@@ -82,7 +82,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "Ctrl+t", description: "Toggle theme (dark/light)" },
 			{ key: "Esc", description: "Close overlay/cancel" },
 			{ key: "q", description: "Quit application" },
-			{ key: "Ctrl+c", description: "Interrupt Chat → cancel CFD → focused Vim editor insert/visual → normal → else quit (overlay blocks quit)" },
+			{ key: "Ctrl+c", description: "Interrupt Chat → cancel CFD or XFOIL point/sweep → focused Vim editor insert/visual → normal → else quit (overlay blocks quit)" },
 		],
 	},
 	{
