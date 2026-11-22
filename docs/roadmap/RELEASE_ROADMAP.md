@@ -440,8 +440,11 @@ measured y+ 0.16 / 0.37 (the previous coarse mesh measured ~125). Both runs
 remain unconverged by the app's residual/window criteria. The medium α 10°
 solve from uniform flow was driven by the start-up transient into a
 negative-lift state (CL -0.36 at 4,000 iterations) on a mesh that passes all
-checks; solver initialization is the open item. Fixtures regenerate offline
-with `bun run cfd:generate-meshes`.
+checks. The same case started from `potentialFoam` has no such transient: CL
+rises monotonically to 0.97 at 3,000 iterations and is still converging.
+Adopting a potential-flow start and an iteration budget that reaches the
+convergence criteria on medium/fine is the next solver item. Fixtures
+regenerate offline with `bun run cfd:generate-meshes`.
 
 The fresh 620,809-cell fine study completed all 9,000 iterations with exit zero
 inside its fixed five-hour budget. All 16 inputs remained unchanged. Residual,
