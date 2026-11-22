@@ -494,16 +494,14 @@ export function createSu2Backend(dependencies: Su2BackendDependencies = {}): Cfd
 			try {
 				const preparedAt = now().toISOString();
 				emit(emitEvent, "preparing-geometry", "Preparing normalized airfoil geometry");
-				emit(emitEvent, "meshing", retainedMesh ? "Reusing and converting the inspected mesh" : "Generating and converting the shared Gmsh mesh");
+				emit(emitEvent, "meshing", retainedMesh ? "Reusing and converting the inspected mesh" : "Generating and converting the structured C-grid mesh");
 				const generatedMesh = await generateGmshAirfoilMesh({
 					retainedMesh,
 					caseDir,
 					geometry: request.geometry,
 					preset: request.mesh,
 					chord: request.chord,
-					executable: selectedGmsh,
 					signal: request.signal,
-					run: gmshRun,
 				});
 				const convertedMesh = await convertGmshToSu2({
 					sourceMeshPath: generatedMesh.meshPath,
@@ -682,7 +680,7 @@ export function createSu2Backend(dependencies: Su2BackendDependencies = {}): Cfd
 					mesh: {
 						cellCount: convertedMesh.cellCount,
 						dimensionality: generatedMesh.metadata.dimensionality,
-						generator: `Gmsh ${generatedMesh.gmshVersion}`,
+						generator: generatedMesh.generatorVersion,
 						digest: convertedMesh.convertedMeshDigest,
 						physicalChord: generatedMesh.metadata.physicalChord,
 						span: generatedMesh.metadata.span,
@@ -717,7 +715,7 @@ export function createSu2Backend(dependencies: Su2BackendDependencies = {}): Cfd
 						configDigest,
 						geometryDigest: request.geometry.digest,
 						meshDigest: convertedMesh.convertedMeshDigest,
-						meshGenerator: `Gmsh ${generatedMesh.gmshVersion}`,
+						meshGenerator: generatedMesh.generatorVersion,
 						conditions: {
 							alpha: request.alpha,
 							reynolds: request.reynolds,

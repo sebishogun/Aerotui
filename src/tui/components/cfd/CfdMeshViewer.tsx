@@ -118,7 +118,7 @@ export function createCfdMeshViewer(props: MeshViewerProps) {
 			<text>Neighbour volume ratio: {preview().mesh.maximumAdjacentVolumeRatio.toPrecision(4)}</text>
 			<text>Skewness: {preview().mesh.inspection.maximumSkewness?.toPrecision(4) ?? "unavailable"}</text>
 			<text>Non-orthogonality: {preview().mesh.inspection.maximumNonOrthogonality === undefined ? "unavailable" : `${preview().mesh.inspection.maximumNonOrthogonality}°`}</text>
-			<text fg="#777777">Gmsh {preview().files.gmshVersion} · {preview().mesh.inspection.digest.slice(0, 10)}</text>
+			<text fg="#777777">{preview().files.generatorVersion} · {preview().mesh.inspection.digest.slice(0, 10)}</text>
 			<text fg="#777777">Mesh inspection does not establish CFD accuracy.</text>
 		</box>}</Show>
 	</box>;

@@ -312,6 +312,7 @@ src/__tests__/integrations/cfd-vtk-timeout.test.ts	3	pending
 src/__tests__/integrations/cfd/backend-registry.test.ts	3	pending
 src/__tests__/integrations/cfd/canonical-fixtures.test.ts	3	pending
 src/__tests__/integrations/cfd/case-store.test.ts	3	pending
+src/__tests__/integrations/cfd/cgrid.test.ts	3	pending
 src/__tests__/integrations/cfd/contracts.test.ts	3	pending
 src/__tests__/integrations/cfd/convergence.test.ts	3	pending
 src/__tests__/integrations/cfd/geometry.test.ts	3	pending
@@ -612,8 +613,9 @@ src/integrations/cfd/catalog.ts	3	pending
 src/integrations/cfd/convergence.ts	3	pending
 src/integrations/cfd/errors.ts	3	reviewed-clean
 src/integrations/cfd/geometry.ts	3	pending
+src/integrations/cfd/mesh/cgrid-mesh.ts	3	pending
+src/integrations/cfd/mesh/cgrid.ts	3	pending
 src/integrations/cfd/mesh/convert.ts	3	pending
-src/integrations/cfd/mesh/gmsh-template.ts	3	pending
 src/integrations/cfd/mesh/gmsh.ts	3	pending
 src/integrations/cfd/mesh/inspect.ts	3	pending
 src/integrations/cfd/mesh/planar.ts	3	pending
@@ -621,6 +623,7 @@ src/integrations/cfd/mesh/prepare-preview.ts	3	pending
 src/integrations/cfd/mesh/preview-loader.ts	3	pending
 src/integrations/cfd/mesh/preview-worker.ts	3	pending
 src/integrations/cfd/mesh/reuse.ts	3	reviewed-clean
+src/integrations/cfd/mesh/spec.ts	3	pending
 src/integrations/cfd/mesh/types.ts	3	reviewed-clean
 src/integrations/cfd/openfoam/case.ts	3	pending
 src/integrations/cfd/openfoam/command.ts	3	pending

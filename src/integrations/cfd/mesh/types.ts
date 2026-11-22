@@ -29,25 +29,38 @@ export interface CfdMeshQualityLimits {
 	readonly maximumNonOrthogonality: number;
 }
 
+/**
+ * Structured C-grid presets (see ./cgrid.ts). Lengths are chord ratios.
+ * Levels refine by 2 in every direction (cells per side, normal cells, wall
+ * spacing, LE/TE spacing; wake growth by its square root) for grid studies.
+ * First cells of 1e-6 / 5e-7 / 2.5e-7 chord keep y+ below 1 up to Re ≈ 9e6.
+ */
 export interface CfdMeshParameters {
-	readonly surfaceSize: number;
-	readonly farfieldSize: number;
+	/** Cells along each surface, trailing edge to leading edge. */
+	readonly surfaceCellsPerSide: number;
+	/** Cells from the wall (and wake cut) to the farfield. */
+	readonly normalCells: number;
 	readonly firstCellHeight: number;
-	readonly boundaryLayerThickness: number;
-	readonly boundaryLayerGrowth: number;
-	readonly upstreamExtent: number;
-	readonly downstreamExtent: number;
-	readonly verticalExtent: number;
+	/** Leading edge to upstream boundary; the outer arc radius is this plus half a chord. */
+	readonly farfieldDistance: number;
+	/** Trailing edge to outflow boundary. */
+	readonly wakeLength: number;
+	readonly leadingEdgeSpacing: number;
+	readonly trailingEdgeSpacing: number;
+	readonly wakeGrowth: number;
 	readonly span: number;
 	readonly spanwiseCells: 1;
 	readonly qualityLimits: CfdMeshQualityLimits;
 }
 
 function meshParameters(
-	values: Omit<CfdMeshParameters, "qualityLimits" | "spanwiseCells">,
+	values: Omit<CfdMeshParameters, "qualityLimits" | "spanwiseCells" | "farfieldDistance" | "wakeLength" | "span">,
 ): CfdMeshParameters {
 	return Object.freeze({
 		...values,
+		farfieldDistance: 10,
+		wakeLength: 19,
+		span: 0.1,
 		spanwiseCells: 1 as const,
 		qualityLimits: Object.freeze({
 			minimumQuality: 1e-4,
@@ -60,37 +73,28 @@ function meshParameters(
 export const CFD_MESH_PARAMETERS: Readonly<Record<CfdMeshPresetId, CfdMeshParameters>> =
 	Object.freeze({
 		coarse: meshParameters({
-			surfaceSize: 0.025,
-			farfieldSize: 1,
-			firstCellHeight: 5e-4,
-			boundaryLayerThickness: 0.03,
-			boundaryLayerGrowth: 1.25,
-			upstreamExtent: 10,
-			downstreamExtent: 20,
-			verticalExtent: 10,
-			span: 0.1,
+			surfaceCellsPerSide: 64,
+			normalCells: 64,
+			firstCellHeight: 1e-6,
+			leadingEdgeSpacing: 2e-3,
+			trailingEdgeSpacing: 4e-3,
+			wakeGrowth: 1.3,
 		}),
 		medium: meshParameters({
-			surfaceSize: 0.0125,
-			farfieldSize: 0.5,
-			firstCellHeight: 2.5e-4,
-			boundaryLayerThickness: 0.04,
-			boundaryLayerGrowth: 1.2,
-			upstreamExtent: 10,
-			downstreamExtent: 20,
-			verticalExtent: 10,
-			span: 0.1,
+			surfaceCellsPerSide: 128,
+			normalCells: 128,
+			firstCellHeight: 5e-7,
+			leadingEdgeSpacing: 1e-3,
+			trailingEdgeSpacing: 2e-3,
+			wakeGrowth: 1.14,
 		}),
 		fine: meshParameters({
-			surfaceSize: 0.00625,
-			farfieldSize: 0.25,
-			firstCellHeight: 1.25e-4,
-			boundaryLayerThickness: 0.05,
-			boundaryLayerGrowth: 1.15,
-			upstreamExtent: 10,
-			downstreamExtent: 20,
-			verticalExtent: 10,
-			span: 0.1,
+			surfaceCellsPerSide: 256,
+			normalCells: 256,
+			firstCellHeight: 2.5e-7,
+			leadingEdgeSpacing: 5e-4,
+			trailingEdgeSpacing: 1e-3,
+			wakeGrowth: 1.068,
 		}),
 	});
 
@@ -110,8 +114,7 @@ export function getCfdMeshParameters(preset: CfdMeshPresetId, chord = 1): CfdMes
 	if (chord === 1) return base;
 	const scaled = { ...base };
 	for (const key of [
-		"surfaceSize", "farfieldSize", "firstCellHeight", "boundaryLayerThickness",
-		"upstreamExtent", "downstreamExtent", "verticalExtent", "span",
+		"firstCellHeight", "farfieldDistance", "wakeLength", "leadingEdgeSpacing", "trailingEdgeSpacing", "span",
 	] as const) {
 		const length = base[key] * chord;
 		if (!Number.isFinite(length) || length <= 0) {
@@ -126,7 +129,8 @@ export type CfdArgvRunner = (
 	options: RunCommandTreeArgvOptions,
 ) => Promise<RunCommandTreeResult>;
 
-export interface GmshRenderResult {
+/** Canonical generator input: its digest identifies the mesh a case or preview uses. */
+export interface MeshSpecRender {
 	readonly text: string;
 	readonly digest: string;
 	readonly parameters: CfdMeshParameters;
@@ -156,13 +160,9 @@ export interface GenerateGmshAirfoilMeshOptions {
 	readonly preset: CfdMeshPresetId;
 	/** Physical chord in metres; canonical geometry remains normalized. */
 	readonly chord?: number;
-	readonly executable?: string;
 	readonly signal?: AbortSignal;
-	readonly timeoutMs?: number;
-	readonly maximumOutputBytes?: number;
 	readonly maximumMeshBytes?: number;
-	readonly run?: CfdArgvRunner;
-	/** Copy these verified preview bytes instead of launching the mesher again. */
+	/** Copy these verified preview bytes instead of generating the mesh again. */
 	readonly retainedMesh?: RetainedGmshMesh;
 }
 
@@ -174,15 +174,15 @@ export interface RetainedGmshMesh {
 	readonly preset: CfdMeshPresetId;
 	readonly chord: number;
 	readonly scriptDigest: string;
-	readonly gmshVersion: string;
-	readonly executable: string;
+	readonly generatorVersion: string;
 }
 
 /** Native output before structural/quality inspection; never solver acceptance. */
 export interface GeneratedGmshMeshFiles {
-	readonly geoPath: string;
+	/** The canonical generator input written beside the mesh. */
+	readonly specPath: string;
 	readonly meshPath: string;
-	readonly gmshVersion: string;
+	readonly generatorVersion: string;
 	readonly scriptDigest: string;
 	readonly parameters: CfdMeshParameters;
 }
@@ -202,6 +202,8 @@ export interface MeshConversionMetadata {
 	readonly topologyChanged: boolean | null;
 	readonly maximumSkewness?: number;
 	readonly maximumNonOrthogonality?: number;
+	/** checkMesh's measure; wall-resolved meshes exceed its 1000:1 warning threshold by design. */
+	readonly maximumAspectRatio?: number;
 }
 
 export interface MeshConversionOutput {
@@ -212,4 +214,5 @@ export interface MeshConversionOutput {
 	readonly topologyChanged: boolean | null;
 	readonly maximumSkewness?: number;
 	readonly maximumNonOrthogonality?: number;
+	readonly maximumAspectRatio?: number;
 }

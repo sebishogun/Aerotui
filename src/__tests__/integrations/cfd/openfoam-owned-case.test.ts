@@ -18,7 +18,8 @@ import {
 import type { CfdCapabilityReport } from "../../../integrations/cfd/backend";
 import { CASE_MARKER_FILE } from "../../../integrations/cfd/case-store";
 import type { CfdArgvRunner } from "../../../integrations/cfd/mesh/types";
-import type { GeneratedGmshMesh, MeshConversionMetadata } from "../../../integrations/cfd/mesh/types";
+import { CFD_MESH_PARAMETERS, type GeneratedGmshMesh, type MeshConversionMetadata } from "../../../integrations/cfd/mesh/types";
+import { CGRID_GENERATOR_LABEL } from "../../../integrations/cfd/mesh/spec";
 import { prepareCfdMeshPreview } from "../../../integrations/cfd/mesh/prepare-preview";
 import type {
 	OpenFOAMCapabilityProbeResult,
@@ -221,7 +222,7 @@ function capability(
 describe("owned OpenFOAM low-speed case", () => {
 	test("OpenFOAM converts and checks the exact preview without another mesher invocation", async () => {
 		const calls: RunCommandTreeArgvOptions[] = [], cfdRequest = request(), tools = capability();
-		const preview = await prepareCfdMeshPreview(cfdRequest, { executable: tools.executablePaths.gmsh, temporaryRoot: home, run: fakeOpenFOAMTools([]) });
+		const preview = await prepareCfdMeshPreview(cfdRequest, { temporaryRoot: home });
 		try {
 			const backend = createOpenFOAMBackend({ gmshRun: fakeOpenFOAMTools(calls), solverRun: async () => { throw new Error("Unexpected solve"); } });
 			const prepared = await backend.prepare(cfdRequest, tools, undefined, preview.source);
@@ -237,7 +238,8 @@ describe("owned OpenFOAM low-speed case", () => {
 	});
 	test.each([false, true])("retains bounded plain-text failed checkMesh criteria (oversized: %s)", async (oversized) => {
 		const original = fakeOpenFOAMTools([]);
-		const reason = "High aspect ratio cells found, Max aspect ratio: 5912.257781, number of cells 22";
+		// Aspect ratio alone is accepted for wall-resolved meshes; this is a real defect.
+		const reason = "Error in face pyramids: 22 faces are incorrectly oriented.";
 		const report = `cells: 11026\n \x1b[31m***${reason}\x1b[0m\x00\x07\n`
 			+ (oversized ? Array.from({ length: 40 }, () => ` ***${"x".repeat(1000)}\n`).join("") : "")
 			+ "Mesh non-orthogonality Max: 29.42344637 average: 3.3\nMax skewness = 0.4342941872 OK.\nFailed 1 mesh checks.\n";
@@ -664,16 +666,6 @@ describe("owned OpenFOAM low-speed case", () => {
 				"gmshToFoam was not proven by the OpenFOAM utility probe",
 			],
 			[
-				capability("foundation", {
-					executablePaths: {
-						foamRun: "/opt/OpenFOAM 13/bin/foamRun",
-						gmshToFoam: "/opt/OpenFOAM/bin/gmshToFoam",
-						checkMesh: "/opt/OpenFOAM/bin/checkMesh",
-					},
-				}),
-				"Gmsh was not proven by the OpenFOAM capability probe",
-			],
-			[
 				capability("foundation", { fieldConverters: [] }),
 				"foamToVTK was not proven by the OpenFOAM field-converter probe",
 			],
@@ -726,35 +718,22 @@ describe("owned OpenFOAM low-speed case", () => {
 
 		expect(dirname(prepared.caseDir)).toBe(join(home, "cfd", "runs", "openfoam"));
 		expect(existsSync(join(prepared.caseDir, CASE_MARKER_FILE))).toBe(true);
-		expect(calls.slice(0, 2).map(({ args }) => args)).toEqual([
-			["/opt/Gmsh 4.15/bin/gmsh", "--version"],
-			[
-				"/opt/Gmsh 4.15/bin/gmsh",
-				join(prepared.caseDir, "airfoil.geo"),
-				"-3",
-				"-format",
-				"msh2",
-				"-o",
-				join(prepared.caseDir, "airfoil.msh"),
-				"-v",
-				"2",
-			],
-		]);
-		expect(calls).toHaveLength(4);
-		expect(readFileSync(join(prepared.caseDir, "airfoil.geo"), "utf8")).toContain("Point(1) = { 1.5, 0, 0, surfaceSize };");
-		for (const call of calls.slice(2)) {
+		// The mesh is generated in-process: no Gmsh call, only OpenFOAM's reader and checker.
+		expect(calls).toHaveLength(2);
+		expect(JSON.parse(readFileSync(join(prepared.caseDir, "airfoil.mesh.json"), "utf8"))).toMatchObject({ generator: "aerotui-cgrid", chord: 1.5 });
+		for (const call of calls) {
 			expect(call.args[0]).toBe("bash");
 			expect(call.args[1]).toBe("-c");
 			expect(call.args[3]).toBe("aerotui-openfoam-command");
 			expect(call.args[4]).toBe("/opt/OpenFOAM 13/etc/bashrc");
 		}
-		expect(calls[2].args.slice(5)).toEqual([
+		expect(calls[0].args.slice(5)).toEqual([
 			"/opt/OpenFOAM/bin/gmshToFoam",
 			"-case",
 			prepared.caseDir,
 			join(prepared.caseDir, "airfoil.msh"),
 		]);
-		expect(calls[3].args.slice(5)).toEqual([
+		expect(calls[1].args.slice(5)).toEqual([
 			"/opt/OpenFOAM/bin/checkMesh",
 			"-case",
 			prepared.caseDir,
@@ -790,7 +769,6 @@ describe("owned OpenFOAM low-speed case", () => {
 		const backend = createOpenFOAMBackend({
 			gmshRun: fakeOpenFOAMTools(toolCalls),
 			solverRun: fakeOpenFOAMSolver(solverCalls),
-			gmshExecutable: "/opt/Gmsh 4.15/bin/gmsh",
 			solverTimeoutMs: 123_456,
 			now: () => new Date(Date.UTC(2026, 8, 2, 0, 0, tick++)),
 			aerotuiVersion: "test-version",
@@ -830,7 +808,8 @@ describe("owned OpenFOAM low-speed case", () => {
 			backend: "openfoam",
 			status: "completed",
 			support: "diagnostic-only",
-			mesh: { cellCount: 1, dimensionality: "3d", generator: "Gmsh 4.15.2", physicalChord: 1.5, span: 0.1 * 1.5, firstCellHeight: 0.00025 * 1.5 },
+			mesh: { cellCount: 1, dimensionality: "3d", generator: CGRID_GENERATOR_LABEL, physicalChord: 1.5, span: 0.1 * 1.5,
+				firstCellHeight: CFD_MESH_PARAMETERS.medium.firstCellHeight * 1.5 },
 			yPlus: { minimum: 0.2, maximum: 1.5, average: 0.8 },
 			wallResolution: { state: "failed", maximumYPlus: 1, measuredMaximumYPlus: 1.5 },
 		});

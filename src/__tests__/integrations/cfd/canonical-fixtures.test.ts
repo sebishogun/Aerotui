@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { z } from "zod";
 import { canonicalizeCfdGeometry } from "../../../integrations/cfd/geometry";
-import { renderGmshAirfoilGeo } from "../../../integrations/cfd/mesh/gmsh-template";
+import { renderAirfoilMeshSpec } from "../../../integrations/cfd/mesh/spec";
 import { inspectGmshMesh } from "../../../integrations/cfd/mesh/inspect";
 import {
 	CFD_MESH_PARAMETERS,
@@ -134,14 +134,14 @@ const referenceSchema = z
 
 const meshParametersSchema = z
 	.object({
-		surfaceSize: z.number().positive(),
-		farfieldSize: z.number().positive(),
+		surfaceCellsPerSide: z.number().int().positive(),
+		normalCells: z.number().int().positive(),
 		firstCellHeight: z.number().positive(),
-		boundaryLayerThickness: z.number().positive(),
-		boundaryLayerGrowth: z.number().gt(1),
-		upstreamExtent: z.number().positive(),
-		downstreamExtent: z.number().positive(),
-		verticalExtent: z.number().positive(),
+		farfieldDistance: z.number().positive(),
+		wakeLength: z.number().positive(),
+		leadingEdgeSpacing: z.number().positive(),
+		trailingEdgeSpacing: z.number().positive(),
+		wakeGrowth: z.number().gt(1),
 		span: z.number().positive(),
 		spanwiseCells: z.literal(1),
 		qualityLimits: z
@@ -173,12 +173,10 @@ const meshFamilySchema = z
 		refinementRatio: z.literal(2),
 		generator: z
 			.object({
-				name: z.literal("Gmsh"),
-				version: z.literal("4.15.2"),
-				templatePath: z.literal(
-					"src/integrations/cfd/assets/templates/gmsh/airfoil-2d.geo.tmpl",
-				),
-				templateSha256: sha256,
+				name: z.literal("aerotui-cgrid"),
+				version: z.literal("1"),
+				sourcePath: z.literal("src/integrations/cfd/mesh/cgrid.ts"),
+				sourceSha256: sha256,
 			})
 			.strict(),
 		compression: z
@@ -200,7 +198,7 @@ const meshFamilySchema = z
 						uncompressedBytes: z.number().int().positive(),
 						cellCount: z.number().int().positive(),
 						dimensionality: z.literal("3d"),
-						topology: z.literal("mixed"),
+						topology: z.literal("hexahedron"),
 						spanwiseCells: z.literal(1),
 						minimumVolume: z.number().positive(),
 						markerCounts: markerCountsSchema,
@@ -295,7 +293,7 @@ describe("canonical CFD qualification fixtures", () => {
 		expect(license).toContain(reference.redistribution.licenseSha256);
 	});
 
-	test("ships one bounded, checksummed coarse/medium/fine Gmsh family", async () => {
+	test("ships one bounded, checksummed coarse/medium/fine C-grid family", async () => {
 		const referenceBytes = await readFile(new URL("reference.json", fixtureRootUrl));
 		const reference = referenceSchema.parse(JSON.parse(new TextDecoder().decode(referenceBytes)));
 		const family = await parseJsonFile("mesh-family.json", meshFamilySchema);
@@ -304,8 +302,9 @@ describe("canonical CFD qualification fixtures", () => {
 		expect(family.geometryDigest).toBe(geometry.digest);
 		expect(family.geometryPointCount).toBe(geometry.x.length);
 		expect(family.levels.map((level) => level.level)).toEqual(["coarse", "medium", "fine"]);
-		const templateBytes = await readFile(new URL(family.generator.templatePath, repositoryRootUrl));
-		expect(digest(templateBytes)).toBe(family.generator.templateSha256);
+		// Any generator source change must regenerate the fixtures (bun run cfd:generate-meshes).
+		const generatorBytes = await readFile(new URL(family.generator.sourcePath, repositoryRootUrl));
+		expect(digest(generatorBytes)).toBe(family.generator.sourceSha256);
 
 		const checksumText = await readFile(new URL("SHA256SUMS", fixtureRootUrl), "utf8");
 		const checksumLines = checksumText.trimEnd().split("\n");
@@ -355,7 +354,7 @@ describe("canonical CFD qualification fixtures", () => {
 				expect(inspection.markerCounts[marker]).toBeGreaterThan(0);
 			}
 			expect(level.parameters).toEqual(CFD_MESH_PARAMETERS[level.level]);
-			expect(renderGmshAirfoilGeo(geometry, level.level).digest).toBe(level.scriptDigest);
+			expect(renderAirfoilMeshSpec(geometry, level.level).digest).toBe(level.scriptDigest);
 			expect(level.cellCount).toBeGreaterThan(previousCellCount);
 			previousCellCount = level.cellCount;
 		}
@@ -363,15 +362,17 @@ describe("canonical CFD qualification fixtures", () => {
 		for (let index = 1; index < family.levels.length; index++) {
 			const coarse = family.levels[index - 1].parameters;
 			const fine = family.levels[index].parameters;
-			expect(coarse.surfaceSize / fine.surfaceSize).toBe(family.refinementRatio);
-			expect(coarse.farfieldSize / fine.farfieldSize).toBe(family.refinementRatio);
+			expect(fine.surfaceCellsPerSide / coarse.surfaceCellsPerSide).toBe(family.refinementRatio);
+			expect(fine.normalCells / coarse.normalCells).toBe(family.refinementRatio);
 			expect(coarse.firstCellHeight / fine.firstCellHeight).toBe(family.refinementRatio);
+			expect(coarse.leadingEdgeSpacing / fine.leadingEdgeSpacing).toBe(family.refinementRatio);
+			expect(coarse.trailingEdgeSpacing / fine.trailingEdgeSpacing).toBe(family.refinementRatio);
 		}
 	});
 
 	test("documents deterministic offline regeneration", async () => {
 		const readme = await readFile(new URL("README.md", fixtureRootUrl), "utf8");
-		expect(readme).toContain("bun run cfd:generate-meshes --gmsh-version 4.15.2");
+		expect(readme).toContain("bun run cfd:generate-meshes");
 		expect(readme).toMatch(/no network|offline/i);
 		expect(readme).toMatch(/not.*qualified|does not.*qualification/i);
 		const generator = await readFile(

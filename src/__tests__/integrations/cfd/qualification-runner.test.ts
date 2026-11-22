@@ -809,13 +809,13 @@ describe("CFD qualification runner", () => {
 		expect(stdout).toContain("CFD qualification dry run: naca0012-re6m-m015 / su2");
 		expect(stdout).toContain("backend=su2 distribution=su2 version=8.5.0 platform=linux architecture=x64");
 		expect(stdout).toContain("geometry=4d9c8f32fc2993e9da0368b174ee73dd19082decd08090214e415dc188e14ade");
-		expect(stdout).toContain("mesh-level=coarse first-cell-height=0.0005");
-		expect(stdout).toContain("mesh-level=medium first-cell-height=0.00025");
-		expect(stdout).toContain("mesh-level=fine first-cell-height=0.000125");
+		expect(stdout).toContain("mesh-level=coarse first-cell-height=0.000001");
+		expect(stdout).toContain("mesh-level=medium first-cell-height=5e-7");
+		expect(stdout).toContain("mesh-level=fine first-cell-height=2.5e-7");
 		for (const meshDigest of [
-			"b3cbd5b258ace4cbf11dd275d0ce020a5947987e304c573d193892eeec7ede0d",
-			"cd834abba44670efa0f18f969ed3acd7f96ceb1616470030c45706771eea7a6c",
-			"1e5ef59632680fa5dc4a75095166f6ae421e90225b79da0380f92d3ae4d6be15",
+			"c69401e00d5fcf0416bb7af2a5683ed0d19cf85b7740cb51928f89d9b4ce8943",
+			"3e66ac1a1d8bcc0a55388ad58c3e0823d1607124d1ecba4284e24003de59c712",
+			"d014e79015b160e5a68e33d0f7bc0c59f0dcff873939edc072e864b684457c23",
 		]) {
 			expect(stdout).toContain(`mesh=${meshDigest}`);
 		}

@@ -254,18 +254,22 @@ export function createCfdDependencyProbe(options: CfdDependencyProbeOptions = {}
 			const directory = await mkdtemp(join(tmpdir(), "aerotui-gmsh-check-"));
 			let interrupted = false;
 			try {
+				// AeroTUI generates its own mesh; Gmsh's job is converting it for SU2.
 				const { generateGmshAirfoilMesh } = await import("../cfd/mesh/gmsh");
+				const { convertGmshToSu2 } = await import("../cfd/mesh/convert");
 				const geometry = canonicalizeCfdGeometry({ name: "Gmsh setup check", x: [1, 0.75, 0.5, 0.25, 0, 0.25, 0.5, 0.75, 1], y: [0, 0.03, 0.05, 0.04, 0, -0.04, -0.05, -0.03, 0] });
-				await generateGmshAirfoilMesh({ caseDir: directory, geometry, preset: "coarse", executable: path, run: async command => {
-					const result = await execute(command);
-					interrupted ||= stopped(result);
-					return result;
-				}, signal: context.signal, timeoutMs: 20_000, maximumOutputBytes: 1024 * 1024 });
+				const generated = await generateGmshAirfoilMesh({ caseDir: directory, geometry, preset: "coarse", signal: context.signal });
+				await convertGmshToSu2({ sourceMeshPath: generated.meshPath, targetPath: join(directory, "airfoil.su2"), source: generated.metadata,
+					executable: path, run: async command => {
+						const result = await execute(command);
+						interrupted ||= stopped(result);
+						return result;
+					}, signal: context.signal, timeoutMs: 20_000, maximumOutputBytes: 1024 * 1024 });
 				if (!await current()) return observation(id, "not-checked", "Gmsh setup changed or check was cancelled", checks, path);
-				return observation(id, "operational", "Generated and validated an owned airfoil mesh", [...checks, check("owned Gmsh mesh", "operation", "passed", "Generated mesh passed structural and geometric validation")], path);
+				return observation(id, "operational", "Converted an owned airfoil mesh for SU2", [...checks, check("owned mesh conversion", "operation", "passed", "Gmsh converted the owned C-grid mesh to SU2 format")], path);
 			} catch {
 				const inconclusive = interrupted || !await current();
-				return observation(id, inconclusive ? "not-checked" : "broken", inconclusive ? "Gmsh verification did not finish or setup changed" : "Owned Gmsh mesh generation or validation failed", checks, path);
+				return observation(id, inconclusive ? "not-checked" : "broken", inconclusive ? "Gmsh verification did not finish or setup changed" : "Gmsh could not convert the owned mesh for SU2", checks, path);
 			} finally { await rm(directory, { recursive: true, force: true }); }
 		}
 		const result = await execute({ args: [path, "--version"], signal: context.signal, stdin: "ignore", timeout: 5000, killGraceMs: 150, maxOutputBytes: 32 * 1024 });

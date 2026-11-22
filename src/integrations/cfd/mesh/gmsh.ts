@@ -1,49 +1,37 @@
+/**
+ * Owned airfoil mesh files in Gmsh MSH 2.2 format.
+ *
+ * The mesh is AeroTUI's structured C-grid (./cgrid.ts), generated in-process;
+ * Gmsh is only the file format here (SU2 conversion still runs the Gmsh
+ * executable on it). Downstream inspection and OpenFOAM/SU2 conversion are
+ * format-level and unchanged.
+ */
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
-import { runCommandTreeArgv, type RunCommandTreeResult } from "../../process-runner";
 import { CfdError } from "../errors";
-import { renderGmshAirfoilGeo } from "./gmsh-template";
+import { generateCGrid } from "./cgrid";
+import { cgridTopology, writeCGridMsh } from "./cgrid-mesh";
 import { inspectGmshMesh } from "./inspect";
 import { copyRetainedMesh, validateRetainedMesh } from "./reuse";
-import type {
-	CfdArgvRunner,
-	GenerateGmshAirfoilMeshOptions,
-	GeneratedGmshMesh,
-	GeneratedGmshMeshFiles,
+import { CGRID_GENERATOR_LABEL, renderAirfoilMeshSpec } from "./spec";
+import {
+	CFD_MESH_PARAMETERS,
+	type GenerateGmshAirfoilMeshOptions,
+	type GeneratedGmshMesh,
+	type GeneratedGmshMeshFiles,
 } from "./types";
 
-const DEFAULT_TIMEOUT_MS = 120_000;
-const DEFAULT_MAXIMUM_OUTPUT_BYTES = 1024 * 1024;
 const DEFAULT_MAXIMUM_MESH_BYTES = 256 * 1024 * 1024;
-
-function processFailure(result: RunCommandTreeResult, operation: string): never {
-	if (result.cancelled) {
-		throw new CfdError("cancellation", `${operation} was cancelled`, { retryable: true });
-	}
-	if (result.timedOut) {
-		throw new CfdError("timeout", `${operation} timed out`, { retryable: true });
-	}
-	if (result.outputLimitExceeded) {
-		throw new CfdError("malformed-output", `${operation} output exceeded its safe limit`, {
-			retryable: false,
-		});
-	}
-	if (result.spawnFailed && result.spawnErrorCode === "ENOENT") {
-		throw new CfdError("missing-dependency", "Gmsh executable was not found", {
-			retryable: false,
-		});
-	}
-	throw new CfdError("launch-failure", `${operation} failed with exit code ${result.code}`, {
-		retryable: true,
-		details: Object.freeze({ stderr: result.stderr }),
-	});
-}
 
 function requireBound(value: number, name: string): void {
 	if (!Number.isSafeInteger(value) || value <= 0) {
 		throw new TypeError(`${name} must be a positive safe integer`);
 	}
+}
+
+function cancelled(): never {
+	throw new CfdError("cancellation", "Airfoil mesh generation was cancelled", { retryable: true });
 }
 
 async function atomicWrite(path: string, contents: string): Promise<void> {
@@ -57,109 +45,56 @@ async function atomicWrite(path: string, contents: string): Promise<void> {
 	}
 }
 
-async function runChecked(
-	run: CfdArgvRunner,
-	options: Parameters<CfdArgvRunner>[0],
-	operation: string,
-): Promise<RunCommandTreeResult> {
-	const result = await run(options);
-	if (!result.success) processFailure(result, operation);
-	return result;
-}
-
 /** Produce native files; callers must inspect them before using them. */
 export async function generateGmshAirfoilMeshFiles(
 	options: GenerateGmshAirfoilMeshOptions,
 ): Promise<GeneratedGmshMeshFiles> {
-	const timeout = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-	const maximumOutputBytes = options.maximumOutputBytes ?? DEFAULT_MAXIMUM_OUTPUT_BYTES;
 	const maximumMeshBytes = options.maximumMeshBytes ?? DEFAULT_MAXIMUM_MESH_BYTES;
-	requireBound(timeout, "timeoutMs");
-	requireBound(maximumOutputBytes, "maximumOutputBytes");
 	requireBound(maximumMeshBytes, "maximumMeshBytes");
-	if (options.signal?.aborted) {
-		throw new CfdError("cancellation", "Gmsh mesh generation was cancelled", {
-			retryable: true,
-		});
-	}
-
+	if (options.signal?.aborted) cancelled();
 	const caseDir = resolve(options.caseDir);
-	const executable = options.executable ?? "gmsh";
-	const run = options.run ?? runCommandTreeArgv;
-	const rendered = renderGmshAirfoilGeo(options.geometry, options.preset, options.chord);
-	const geoPath = join(caseDir, "airfoil.geo");
+	const rendered = renderAirfoilMeshSpec(options.geometry, options.preset, options.chord);
+	const specPath = join(caseDir, "airfoil.mesh.json");
 	const meshPath = join(caseDir, "airfoil.msh");
 	const retained = options.retainedMesh ? Object.freeze({ ...options.retainedMesh }) : undefined;
 	if (retained) validateRetainedMesh(retained, options, rendered, meshPath);
 	await mkdir(caseDir, { recursive: true });
-	await atomicWrite(geoPath, rendered.text);
-	if (!retained) await rm(meshPath, { force: true });
-
-	const common = {
-		cwd: caseDir,
-		timeout,
-		maxOutputBytes: maximumOutputBytes,
-		signal: options.signal,
-		stdio: "pipe" as const,
-		stdin: "ignore" as const,
-	};
-	const versionResult = await runChecked(
-		run,
-		{ ...common, args: [executable, "--version"] },
-		"Gmsh version probe",
-	);
-	const gmshVersion = versionResult.stdout.trim().split(/\s+/)[0] ?? "";
-	if (!/^\d+\.\d+(?:\.\d+)?$/.test(gmshVersion)) {
-		throw new CfdError("malformed-output", "Gmsh returned a malformed version", {
-			retryable: false,
-			details: Object.freeze({ stdout: versionResult.stdout }),
-		});
-	}
+	await atomicWrite(specPath, rendered.text);
 	if (retained) {
-		if (gmshVersion !== retained.gmshVersion) throw new CfdError("invalid-mesh", "Gmsh version changed; regenerate the mesh preview", { retryable: false });
+		if (retained.generatorVersion !== CGRID_GENERATOR_LABEL) {
+			throw new CfdError("invalid-mesh", "Mesh generator changed; regenerate the mesh preview", { retryable: false });
+		}
 		await copyRetainedMesh(retained, meshPath, maximumMeshBytes, options.signal);
-	} else await runChecked(
-		run,
-		{
-			...common,
-			args: [
-				executable,
-				geoPath,
-				"-3",
-				"-format",
-				"msh2",
-				"-o",
-				meshPath,
-				"-v",
-				"2",
-			],
-		},
-		"Gmsh mesh generation",
-	);
+	} else {
+		await rm(meshPath, { force: true });
+		const grid = generateCGrid(options.geometry, CFD_MESH_PARAMETERS[options.preset]);
+		if (options.signal?.aborted) cancelled();
+		const text = writeCGridMsh(cgridTopology(grid), options.chord ?? 1, rendered.parameters.span);
+		if (text.length > maximumMeshBytes) {
+			throw new CfdError("invalid-mesh", `Airfoil mesh size ${text.length} is outside the allowed range`, { retryable: false });
+		}
+		if (options.signal?.aborted) cancelled();
+		await atomicWrite(meshPath, text);
+	}
 
 	let meshSize: number;
 	try {
 		meshSize = (await stat(meshPath)).size;
 	} catch (cause) {
-		throw new CfdError("malformed-output", "Gmsh did not create its declared mesh output", {
-			retryable: false,
-			cause,
-		});
+		throw new CfdError("malformed-output", "Airfoil mesh output was not created", { retryable: false, cause });
 	}
 	if (meshSize <= 0 || meshSize > maximumMeshBytes) {
-		throw new CfdError(
-			"invalid-mesh",
-			`Gmsh mesh size ${meshSize} is outside the allowed range`,
-			{ retryable: false },
-		);
+		throw new CfdError("invalid-mesh", `Airfoil mesh size ${meshSize} is outside the allowed range`, { retryable: false });
 	}
-	return Object.freeze({ geoPath, meshPath, gmshVersion, scriptDigest: rendered.digest, parameters: rendered.parameters });
+	return Object.freeze({
+		specPath, meshPath, generatorVersion: CGRID_GENERATOR_LABEL, scriptDigest: rendered.digest, parameters: rendered.parameters,
+	});
 }
 
 export async function generateGmshAirfoilMesh(options: GenerateGmshAirfoilMeshOptions): Promise<GeneratedGmshMesh> {
 	const retainedMesh = options.retainedMesh ? Object.freeze({ ...options.retainedMesh }) : undefined;
 	const files = await generateGmshAirfoilMeshFiles({ ...options, retainedMesh });
-	const { geoPath, meshPath, gmshVersion, scriptDigest, parameters } = files;
+	const { specPath, meshPath, generatorVersion, scriptDigest, parameters } = files;
 	const inspection = inspectGmshMesh(await readFile(meshPath), {
 		maximumBytes: options.maximumMeshBytes ?? DEFAULT_MAXIMUM_MESH_BYTES,
 		qualityLimits: parameters.qualityLimits,
@@ -175,16 +110,16 @@ export async function generateGmshAirfoilMesh(options: GenerateGmshAirfoilMeshOp
 	}
 	const metadata = Object.freeze({
 		...inspection,
-		generatorVersion: gmshVersion,
+		generatorVersion,
 		physicalChord: options.chord ?? 1,
 		firstCellHeight: parameters.firstCellHeight,
 		parameters,
 		scriptDigest,
 	});
 	return Object.freeze({
-		geoPath,
+		specPath,
 		meshPath,
-		gmshVersion,
+		generatorVersion,
 		scriptDigest,
 		metadata,
 	});

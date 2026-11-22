@@ -195,7 +195,7 @@ describe("CFD orchestration", () => {
 		const retainedMeshes: (RetainedGmshMesh | undefined)[] = [];
 		registerCfdBackend(fakeBackend("openfoam", { retainedMeshes })); registerCfdBackend(fakeBackend("su2", { retainedMeshes }));
 		const source = { meshPath: "/owned/preview.msh", meshDigest: "a".repeat(64), geometryDigest: createCfdRequest(input).geometry.digest,
-			preset: "medium" as const, chord: 1, scriptDigest: "b".repeat(64), gmshVersion: "4.15.2", executable: "/selected/gmsh" };
+			preset: "medium" as const, chord: 1, scriptDigest: "b".repeat(64), generatorVersion: "AeroTUI C-grid 1" };
 		const original = { ...source }, options = { retainedMesh: source, onRequest: () => { source.meshPath = "/changed"; source.meshDigest = "c".repeat(64); } };
 		if (kind === "point") await runCfd(input, options);
 		else if (kind === "sweep") await runCfdSweep(input, [2, 7], options);
@@ -209,22 +209,13 @@ describe("CFD orchestration", () => {
 		registerCfdBackend(fakeBackend("openfoam", { support: "diagnostic-only", events }));
 		registerCfdBackend(fakeBackend("su2", { support: "diagnostic-only", events }));
 		const retainedMesh: RetainedGmshMesh = { meshPath: "/owned/preview.msh", meshDigest: "a".repeat(64), geometryDigest: createCfdRequest(input).geometry.digest,
-			preset: "medium", chord: 1, scriptDigest: "b".repeat(64), gmshVersion: "4.15.2", executable: "/selected/gmsh" };
+			preset: "medium", chord: 1, scriptDigest: "b".repeat(64), generatorVersion: "AeroTUI C-grid 1" };
 		await expect(runCfd(input, { retainedMesh })).rejects.toMatchObject({ code: "unsupported-request" });
 		await expect(runOpenFoamTutorialCfd(input, { retainedMesh })).rejects.toThrow("fixed tutorial");
 		await expect(runCfdSweep(input, [2, 7], { retainedMesh, tutorial: true })).rejects.toThrow("fixed tutorial");
 		expect(events.some(event => event.endsWith(":prepare") || event.endsWith(":execute"))).toBe(false);
 	});
 
-	test("a comparison with different Gmsh selections rejects before preparing either case", async () => {
-		const events: string[] = [], other = fakeBackend("su2", { events });
-		registerCfdBackend(fakeBackend("openfoam", { events }));
-		registerCfdBackend({ ...other, probe: async () => ({ ...await other.probe(), executablePaths: { SU2_CFD: "/bin/su2", gmsh: "/other/gmsh" } }) });
-		const retainedMesh: RetainedGmshMesh = { meshPath: "/owned/preview.msh", meshDigest: "a".repeat(64), geometryDigest: createCfdRequest(input).geometry.digest,
-			preset: "medium", chord: 1, scriptDigest: "b".repeat(64), gmshVersion: "4.15.2", executable: "/selected/gmsh" };
-		await expect(compareCfd(input, { retainedMesh })).rejects.toThrow("su2 selects a different Gmsh");
-		expect(events).toEqual(["openfoam:validate", "su2:validate"]);
-	});
 	test.each(["openfoam", "su2"] as const)("rechecks wall evidence from a raw %s backend result", async (id) => {
 		const backend = fakeBackend(id);
 		registerCfdBackend({ ...backend, async execute(prepared, emit) {

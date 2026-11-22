@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateNACA4 } from "../../core/airfoil";
 import { canonicalizeCfdGeometry } from "../../integrations/cfd/geometry";
+import { convertGmshToSu2 } from "../../integrations/cfd/mesh/convert";
 import { generateGmshAirfoilMesh } from "../../integrations/cfd/mesh/gmsh";
 import { runCommandTreeArgv } from "../../integrations/process-runner";
 
@@ -31,43 +32,23 @@ if (enabled && skipReason) throw new Error(`Gmsh live integration prerequisites 
 const liveTest = enabled ? test : test.skip;
 const liveTestName = skipReason
 	? `Gmsh live integration skipped: ${skipReason}`
-	: "generates the deterministic thin-span mesh with Gmsh 4.15.2";
+	: "Gmsh 4.15.2 converts the owned C-grid mesh to SU2";
 liveTest(liveTestName, async () => {
 	const caseDir = await mkdtemp(join(tmpdir(), "aerotui-gmsh-live-"));
 	const signal = AbortSignal.timeout(30000);
 	try {
 		const airfoil = generateNACA4("0012");
 		const geometry = canonicalizeCfdGeometry({ name: airfoil.name, ...airfoil.coordinates! });
-		const generated = await generateGmshAirfoilMesh({
-			caseDir,
-			geometry,
-			preset: "coarse",
-			executable: executable!,
-			signal,
+		const generated = await generateGmshAirfoilMesh({ caseDir, geometry, preset: "coarse", signal });
+		expect(generated.metadata.topology).toBe("hexahedron");
+		const converted = await convertGmshToSu2({
+			sourceMeshPath: generated.meshPath, targetPath: join(caseDir, "mesh.su2"), source: generated.metadata,
+			executable: executable!, signal,
 		});
-		expect(generated.gmshVersion).toBe("4.15.2");
-		expect(generated.metadata.cellCount).toBeGreaterThan(0);
-		expect(generated.metadata.topology).toBe("mixed");
-		expect(generated.metadata.spanwiseCells).toBe(1);
-		expect(generated.metadata.span).toBeCloseTo(0.1, 12);
-		expect(generated.metadata.minimumVolume).toBeGreaterThan(0);
-		// Triangles outside the quad boundary layer extrude into prisms;
-		// layer quads extrude into hexahedra. Account for every volume cell.
-		const elements = (await readFile(generated.meshPath, "utf8")).split("$Elements\n")[1].split("$EndElements")[0].trim().split("\n");
-		const count = Number(elements.shift());
-		expect(elements).toHaveLength(count);
-		const types = elements.map(line => Number(line.trim().split(/\s+/)[1]));
-		const hexahedra = types.filter(type => type === 5).length;
-		const prisms = types.filter(type => type === 6).length;
-		expect(hexahedra).toBeGreaterThan(0);
-		expect(prisms).toBeGreaterThan(0);
-		expect(hexahedra + prisms).toBe(generated.metadata.cellCount);
-		for (const marker of ["farfield", "airfoil-wall", "front", "back"] as const) {
-			expect(generated.metadata.markerCounts[marker]).toBeGreaterThan(0);
-		}
-		const repeated = await generateGmshAirfoilMesh({ caseDir: join(caseDir, "repeat"), geometry, preset: "coarse", executable: executable!, signal });
-		expect(repeated.metadata.digest).toBe(generated.metadata.digest);
-		console.info("Gmsh live mesh", JSON.stringify({ hexahedra, prisms, ...generated.metadata }));
+		expect(converted.cellCount).toBe(generated.metadata.cellCount);
+		const su2 = await readFile(join(caseDir, "mesh.su2"), "utf8");
+		for (const marker of ["farfield", "airfoil-wall", "front", "back"]) expect(su2).toContain(`MARKER_TAG= ${marker}`);
+		console.info("Gmsh live SU2 conversion", JSON.stringify(converted));
 	} finally {
 		if (process.env.AEROTUI_RETAIN_GMSH_EVIDENCE === "1") console.info(`Retained native Gmsh evidence: ${caseDir}`);
 		else await rm(caseDir, { recursive: true, force: true });

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createCfdRequest, type CfdRequestInput } from "../../../integrations/cfd/types";
-import { renderGmshAirfoilGeo } from "../../../integrations/cfd/mesh/gmsh-template";
+import { renderAirfoilMeshSpec } from "../../../integrations/cfd/mesh/spec";
 import { CFD_MESH_PARAMETERS } from "../../../integrations/cfd/mesh/types";
 import {
 	createOpenFOAMLowSpeedCaseDefinition,
@@ -47,17 +47,18 @@ describe("physical section reference contract", () => {
 			expect(request.reference.area).toBeCloseTo(0.1 * chord * chord, 14);
 			expect(request.reference.momentCenter).toEqual([chord / 4, 0, 0]);
 			expect(request.geometry.digest).toBe(unit.geometry.digest);
-			const mesh = renderGmshAirfoilGeo(request.geometry, "medium", chord);
+			const mesh = renderAirfoilMeshSpec(request.geometry, "medium", chord);
 			const parameters = mesh.parameters;
-			for (const key of ["surfaceSize", "farfieldSize", "firstCellHeight",
-				"boundaryLayerThickness", "upstreamExtent", "downstreamExtent",
-				"verticalExtent", "span"] as const) {
+			for (const key of ["firstCellHeight", "farfieldDistance", "wakeLength",
+				"leadingEdgeSpacing", "trailingEdgeSpacing", "span"] as const) {
 				expect(parameters[key]).toBe(CFD_MESH_PARAMETERS.medium[key] * chord);
 			}
-			expect(parameters.boundaryLayerGrowth).toBe(CFD_MESH_PARAMETERS.medium.boundaryLayerGrowth);
+			for (const key of ["surfaceCellsPerSide", "normalCells", "wakeGrowth"] as const) {
+				expect(parameters[key]).toBe(CFD_MESH_PARAMETERS.medium[key]);
+			}
 			expect(parameters.qualityLimits).toEqual(CFD_MESH_PARAMETERS.medium.qualityLimits);
 			expect(parameters.spanwiseCells).toBe(1);
-			expect(mesh.text).toContain(`Point(1) = { ${chord}, 0, 0, surfaceSize };`);
+			expect(JSON.parse(mesh.text)).toMatchObject({ chord, span: parameters.span });
 			const foam = createOpenFOAMLowSpeedCaseDefinition(request, "foundation");
 			const su2 = createSu2LowSpeedConfig(request);
 			expect(foam.reference.area).toBe(parameters.span * chord);
@@ -84,7 +85,7 @@ describe("physical section reference contract", () => {
 			expect(() => createCfdRequest({ ...input, chord })).toThrow();
 		}
 		for (const chord of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, Number.MIN_VALUE, Number.MAX_VALUE]) {
-			expect(() => renderGmshAirfoilGeo(createCfdRequest(input).geometry, "medium", chord)).toThrow();
+			expect(() => renderAirfoilMeshSpec(createCfdRequest(input).geometry, "medium", chord)).toThrow();
 		}
 	});
 

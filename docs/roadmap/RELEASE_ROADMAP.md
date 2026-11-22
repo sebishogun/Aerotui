@@ -420,6 +420,29 @@ editing. General setup and feature-specific setup use the same plans.
 
 ### R3 — Working meshes and qualified low-speed CFD
 
+**2026-11-22: structured C-grid replaces the Gmsh mesh (#432).** The owned
+mesh is now generated in-process by `src/integrations/cfd/mesh/cgrid.ts`: one
+structured C block of hexahedra (plus a graded gap block behind a blunt
+trailing edge), written as Gmsh MSH 2.2 so inspection and OpenFOAM/SU2
+conversion are unchanged. Each grid line is a Hermite curve from the wall to a
+C-shaped outer boundary, re-spaced by arc length: the first cell is exactly
+1e-6 / 5e-7 / 2.5e-7 chord (coarse/medium/fine) and orthogonal at the wall,
+wake lines run straight to the boundary. There are no quad/triangle joins, so
+the 321x-1127x volume jumps are gone: the worst neighbour area ratio is 1.67
+(coarse) to 1.19 (fine). Real OpenFOAM 14 `checkMesh` on NACA 0012/2412/4412,
+Clark Y and S1223: non-orthogonality 12.6-31° (S1223 55-59°), skewness
+0.17-0.79; the only flagged check is aspect ratio, inherent to y+ < 1 wall
+spacing, which the OpenFOAM gate now accepts when it is the single failure
+(recorded as `maximumAspectRatio`). Gmsh is no longer needed for OpenFOAM
+(SU2 still converts with it). Coarse NACA 0012 (TMR), Re 6e6, M 0.15, 2,000
+SA iterations: α 0° CL 0.0005, CD 0.00877; α 10° CL 1.050, CD 0.0180;
+measured y+ 0.16 / 0.37 (the previous coarse mesh measured ~125). Both runs
+remain unconverged by the app's residual/window criteria. The medium α 10°
+solve from uniform flow was driven by the start-up transient into a
+negative-lift state (CL -0.36 at 4,000 iterations) on a mesh that passes all
+checks; solver initialization is the open item. Fixtures regenerate offline
+with `bun run cfd:generate-meshes`.
+
 The fresh 620,809-cell fine study completed all 9,000 iterations with exit zero
 inside its fixed five-hour budget. All 16 inputs remained unchanged. Residual,
 force-stability, wall-resolution and the three diagnostic lift/drag reference
