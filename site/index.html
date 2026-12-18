@@ -4,14 +4,29 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AeroTUI — Aerodynamic Analysis in Your Terminal</title>
-  <meta name="description" content="Keyboard-first terminal UI, headless CLI, and 59-tool MCP server for aerodynamic analysis — XFOIL, NeuralFoil, OpenVSP, and experimental OpenFOAM/SU2 CFD. Active work in progress.">
+  <meta name="description" content="Keyboard-first terminal UI built with OpenTUI, SolidJS, and Bun — headless CLI and 59-tool MCP server for aerodynamic analysis with XFOIL, NeuralFoil, OpenVSP, and experimental OpenFOAM/SU2 CFD.">
+  <meta name="keywords" content="AeroTUI, OpenTUI, @opentui/core, @opentui/solid, SolidJS, Bun, TUI, terminal UI, aerodynamics, airfoil, XFOIL, NeuralFoil, OpenVSP, OpenFOAM, SU2, MCP">
   <meta name="theme-color" content="#060913">
   <meta property="og:title" content="AeroTUI — Aerodynamic Analysis in Your Terminal">
-  <meta property="og:description" content="Fast, keyboard-driven aerodynamic analysis in the terminal. XFOIL, NeuralFoil, OpenVSP 3D, CalculiX FEA, built-in Learn course, CLI, and 59 MCP tools.">
+  <meta property="og:description" content="Built with OpenTUI, SolidJS, and Bun. Fast, keyboard-driven aerodynamic analysis in the terminal — XFOIL, NeuralFoil, OpenVSP 3D, CalculiX FEA, built-in Learn course, CLI, and 59 MCP tools.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://sebishogun.github.io/Aerotui/">
   <meta property="og:image" content="https://sebishogun.github.io/Aerotui/screenshots/vsp-3d-solid.png">
   <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "AeroTUI",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "Linux, macOS, Windows",
+    "license": "https://opensource.org/licenses/MIT",
+    "url": "https://sebishogun.github.io/Aerotui/",
+    "codeRepository": "https://github.com/sebishogun/Aerotui",
+    "keywords": "OpenTUI, SolidJS, Bun, TUI, aerodynamics, XFOIL, NeuralFoil, OpenVSP, CFD, MCP",
+    "softwareRequirements": "Standalone binary (built with OpenTUI, SolidJS, and Bun)"
+  }
+  </script>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -34,6 +49,7 @@
         <a href="#screenshots">Screenshots</a>
         <a href="#onboarding">Onboarding</a>
         <a href="#status">Status</a>
+        <a href="#stack">Built With</a>
         <a href="https://github.com/sebishogun/Aerotui/tree/main/docs/learn" target="_blank" rel="noopener">Learn</a>
         <a class="nav-cta" href="https://github.com/sebishogun/Aerotui" target="_blank" rel="noopener">GitHub</a>
       </nav>
@@ -70,11 +86,16 @@
             </a>
           </div>
           <div class="hero-meta">
+            <a class="built-with-pill" href="https://github.com/anomalyco/opentui" target="_blank" rel="noopener">
+              <span class="pill-dot" aria-hidden="true"></span>
+              Built with <strong>OpenTUI</strong>
+            </a>
+            <a class="stack-pill" href="https://www.solidjs.com/" target="_blank" rel="noopener">SolidJS</a>
+            <a class="stack-pill" href="https://bun.sh/" target="_blank" rel="noopener">Bun</a>
+            <span class="sep" aria-hidden="true">/</span>
             <span>Linux &middot; macOS &middot; Windows</span>
             <span class="sep" aria-hidden="true">/</span>
             <span>MIT License</span>
-            <span class="sep" aria-hidden="true">/</span>
-            <span>Standalone binary &mdash; no Bun or Zig required</span>
           </div>
         </div>
 
@@ -442,13 +463,67 @@ aerotui polar "NACA 2412" -e xfoil -o polar.xlsx</code></pre>
         </div>
       </div>
     </section>
+
+    <section id="stack" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="eyebrow">06 / Built With</div>
+          <h2>Powered by OpenTUI, SolidJS &amp; Bun</h2>
+          <p>AeroTUI is built on <a href="https://github.com/anomalyco/opentui" target="_blank" rel="noopener"><strong>OpenTUI</strong></a> — the native Zig-backed terminal UI framework that also powers <a href="https://opencode.ai" target="_blank" rel="noopener">OpenCode</a> and <a href="https://terminal.shop" target="_blank" rel="noopener">terminal.shop</a> — paired with <a href="https://www.solidjs.com/" target="_blank" rel="noopener">SolidJS</a>, <a href="https://bun.sh/" target="_blank" rel="noopener">Bun</a>, and open aerospace solvers.</p>
+        </div>
+
+        <div class="stack-grid">
+          <a class="stack-card stack-card-featured" href="https://github.com/anomalyco/opentui" target="_blank" rel="noopener">
+            <div class="stack-card-top">
+              <span class="stack-name">OpenTUI</span>
+              <span class="stack-tag">@opentui/core &middot; @opentui/solid</span>
+            </div>
+            <p>Native Zig terminal rendering engine driving AeroTUI's 3-panel layout, keyboard focus guards, Kitty/Sixel graphics, and flicker-free resize handling.</p>
+            <span class="stack-link">github.com/anomalyco/opentui &rarr;</span>
+          </a>
+
+          <a class="stack-card" href="https://www.solidjs.com/" target="_blank" rel="noopener">
+            <div class="stack-card-top">
+              <span class="stack-name">SolidJS</span>
+              <span class="stack-tag">fine-grained reactivity</span>
+            </div>
+            <p>Zero-VDOM reactive state layer keeping fuzzy search across 1,500+ airfoils, Figure Studio sliders, and live GDES geometry updates instantaneous.</p>
+            <span class="stack-link">solidjs.com &rarr;</span>
+          </a>
+
+          <a class="stack-card" href="https://bun.sh/" target="_blank" rel="noopener">
+            <div class="stack-card-top">
+              <span class="stack-name">Bun</span>
+              <span class="stack-tag">runtime &middot; sqlite &middot; compiler</span>
+            </div>
+            <p>TypeScript execution, embedded SQLite airfoil database, and single-file standalone compilation for Linux, macOS, and Windows releases.</p>
+            <span class="stack-link">bun.sh &rarr;</span>
+          </a>
+
+          <a class="stack-card" href="https://modelcontextprotocol.io/" target="_blank" rel="noopener">
+            <div class="stack-card-top">
+              <span class="stack-name">MCP + Open Aero Solvers</span>
+              <span class="stack-tag">59 stdio tools &middot; physics</span>
+            </div>
+            <p>Model Context Protocol SDK paired with <span class="inline-em">NeuralFoil</span>, <span class="inline-em">XFOIL</span>, <span class="inline-em">OpenVSP</span>, <span class="inline-em">CalculiX</span>, and experimental <span class="inline-em">OpenFOAM / SU2</span>.</p>
+            <span class="stack-link">modelcontextprotocol.io &rarr;</span>
+          </a>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer class="site-footer">
     <div class="container footer-inner">
       <div>
         <div class="footer-brand">AeroTUI</div>
-        <p class="footer-sub">MIT License &middot; Built with OpenTUI, SolidJS, and Bun &middot; Active work in progress.</p>
+        <p class="footer-sub">
+          MIT License &middot; Built with
+          <a href="https://github.com/anomalyco/opentui" target="_blank" rel="noopener">OpenTUI</a>,
+          <a href="https://www.solidjs.com/" target="_blank" rel="noopener">SolidJS</a>, and
+          <a href="https://bun.sh/" target="_blank" rel="noopener">Bun</a>
+          &middot; Active work in progress.
+        </p>
       </div>
       <div class="footer-links">
         <a href="https://github.com/sebishogun/Aerotui" target="_blank" rel="noopener">GitHub</a>
