@@ -53,6 +53,8 @@ try {
 
 	# Extract the exact Python supervision snippets from src/integrations/openvsp/vspaero-supervision.ts via Bun.
 	$snippetsJson = Join-Path $workRoot "snippets.json"
+	$emptyBunfig = Join-Path $workRoot "empty-bunfig.toml"
+	Write-Utf8NoBom -Path $emptyBunfig -Text ""
 	Push-Location $RepoRoot
 	try {
 		$bunExpr = @"
@@ -60,7 +62,7 @@ import { writeFileSync } from "node:fs";
 import { VSPAERO_SUPERVISION_SETUP, VSPAERO_SUPERVISION_VERIFY } from "./src/integrations/openvsp/vspaero-supervision.ts";
 writeFileSync(process.argv[1], JSON.stringify({ setup: VSPAERO_SUPERVISION_SETUP, verify: VSPAERO_SUPERVISION_VERIFY }));
 "@
-		& bun -e $bunExpr -- $snippetsJson
+		& bun "--config=$emptyBunfig" -e $bunExpr -- $snippetsJson
 		Assert-True ($LASTEXITCODE -eq 0) "Failed to export VSPAERO supervision Python snippets via bun"
 	} finally {
 		Pop-Location

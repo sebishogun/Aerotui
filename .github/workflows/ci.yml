@@ -250,10 +250,12 @@ jobs:
       - name: Build and verify native Windows VSPAERO supervisor
         run: |
           set -euo pipefail
+          EMPTY_BUNFIG="$RUNNER_TEMP/empty-bunfig.toml"
+          : > "$EMPTY_BUNFIG"
           SUP_OUT="$RUNNER_TEMP/vspaero-supervisor.exe"
           FAKE_OUT="$RUNNER_TEMP/fake-vspaero-solver.exe"
-          bun run scripts/windows/build-vspaero-supervisor.ts --outfile "$SUP_OUT"
-          bun run scripts/windows/build-vspaero-supervisor.ts \
+          bun --config="$EMPTY_BUNFIG" run scripts/windows/build-vspaero-supervisor.ts --outfile "$SUP_OUT"
+          bun --config="$EMPTY_BUNFIG" run scripts/windows/build-vspaero-supervisor.ts \
             --source scripts/windows/test-fake-solver.c \
             --outfile "$FAKE_OUT"
           WIN_SUP="$(cygpath -w "$SUP_OUT")"
