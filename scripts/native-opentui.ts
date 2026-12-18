@@ -2,6 +2,7 @@
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { availableParallelism } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { NATIVE_TARGETS, OPENTUI_VERSION, PATCHES, RELEASE_TARGETS, SOURCE, ZIG_HOSTS, ZIG_VERSION, type NativeTarget, type ReleaseTarget } from "./native-opentui-manifest";
@@ -32,9 +33,15 @@ export async function atomicCopy(source: string, destination: string): Promise<v
 }
 
 /** Every command owns its process group; timeout/cancellation terminates descendants too. */
-export async function run(command: string[], cwd: string, signal?: AbortSignal, timeout = 600_000): Promise<void> {
+export async function run(
+	command: string[],
+	cwd: string,
+	signal?: AbortSignal,
+	timeout = 600_000,
+	extraEnv?: Readonly<Record<string, string>>,
+): Promise<void> {
 	signal?.throwIfAborted();
-	const env = { ...process.env, GIT_CEILING_DIRECTORIES: dirname(cwd) };
+	const env = { ...process.env, ...extraEnv, GIT_CEILING_DIRECTORIES: dirname(cwd) };
 	delete (env as NodeJS.ProcessEnv).GIT_DIR;
 	delete (env as NodeJS.ProcessEnv).GIT_WORK_TREE;
 	await new Promise<void>((accept, reject) => {
@@ -189,13 +196,31 @@ export async function prepareNative(target: ReleaseTarget, signal?: AbortSignal)
 	const cache = resolve(process.env.AEROTUI_NATIVE_CACHE || join(ROOT, "node_modules/.cache/aerotui-native"));
 	await mkdir(cache, { recursive: true });
 	if ((await lstat(cache)).isSymbolicLink()) throw new Error(`Refusing native cache symlink: ${cache}`);
-	const artifacts: NativeArtifact[] = [];
-	for (const nativeTarget of targets) {
-		signal?.throwIfAborted();
+	const entries = await Promise.all(targets.map(async (nativeTarget) => {
 		const key = sha256(JSON.stringify({ ...recipe, target: nativeTarget, specification: NATIVE_TARGETS[nativeTarget] }));
 		const directory = join(cache, `${nativeTarget}-${key}`);
 		const cached = await readArtifact(directory, nativeTarget, key);
-		if (cached) { artifacts.push(cached); console.log(`[native] verified cache ${nativeTarget}`); continue; }
+		if (cached) console.log(`[native] verified cache ${nativeTarget}`);
+		return { nativeTarget, key, directory, cached };
+	}));
+	const uncached = entries.filter((entry) => !entry.cached);
+	if (uncached.length === 0) return entries.map((entry) => entry.cached!);
+
+	signal?.throwIfAborted();
+	const extension = process.platform === "win32" ? "zip" : "tar.xz";
+	const downloadsDir = join(cache, "downloads");
+	const [sourceArchive, zigArchive] = await Promise.all([
+		verifiedDownload(SOURCE, downloadsDir, signal),
+		verifiedDownload({ ...host, url: `https://ziglang.org/download/${ZIG_VERSION}/zig-${host.name}-${ZIG_VERSION}.${extension}` }, downloadsDir, signal),
+	]);
+	const zigGlobalCache = join(cache, "zig-global-cache");
+	await mkdir(zigGlobalCache, { recursive: true });
+	const totalJobs = Math.max(4, Math.min(12, availableParallelism()));
+	const jobsPerTarget = Math.max(2, Math.floor(totalJobs / uncached.length));
+
+	const builtByTarget = new Map<NativeTarget, NativeArtifact>();
+	await Promise.all(uncached.map(async ({ nativeTarget, key, directory }) => {
+		signal?.throwIfAborted();
 		const lock = `${directory}.lock`;
 		// Do not steal a lock based solely on age; another install may still be compiling.
 		try { await mkdir(lock); } catch (error) {
@@ -206,15 +231,14 @@ export async function prepareNative(target: ReleaseTarget, signal?: AbortSignal)
 		try {
 			staging = await mkdtemp(join(cache, ".building-"));
 			await writeFile(join(lock, "owner.json"), JSON.stringify({ pid: process.pid, started: new Date().toISOString() }));
-			console.log(`[native] building ${nativeTarget} with verified Zig ${ZIG_VERSION}`);
-			const sourceArchive = await verifiedDownload(SOURCE, join(cache, "downloads"), signal);
-			const extension = process.platform === "win32" ? "zip" : "tar.xz";
-			const zigArchive = await verifiedDownload({ ...host, url: `https://ziglang.org/download/${ZIG_VERSION}/zig-${host.name}-${ZIG_VERSION}.${extension}` }, join(cache, "downloads"), signal);
+			console.log(`[native] building ${nativeTarget} with verified Zig ${ZIG_VERSION} (-j${jobsPerTarget})`);
 			const source = join(staging, "source");
 			const compiler = join(staging, "compiler");
 			await mkdir(source); await mkdir(compiler);
-			await run(["tar", "-xf", sourceArchive, "-C", source, "--strip-components=1"], staging, signal, 60_000);
-			await run(["tar", "-xf", zigArchive, "-C", compiler, "--strip-components=1"], staging, signal, 60_000);
+			await Promise.all([
+				run(["tar", "-xf", sourceArchive, "-C", source, "--strip-components=1"], staging, signal, 60_000),
+				run(["tar", "-xf", zigArchive, "-C", compiler, "--strip-components=1"], staging, signal, 60_000),
+			]);
 			for (const patch of patches) {
 				const path = join(staging, patch.file);
 				await writeFile(path, patch.bytes);
@@ -225,7 +249,13 @@ export async function prepareNative(target: ReleaseTarget, signal?: AbortSignal)
 			await mkdir(join(native, "zig-deps"));
 			await run(["tar", "-xzf", join(native, "src/vendor/zig-deps.tar.gz"), "-C", join(native, "zig-deps")], staging, signal, 60_000);
 			const zig = join(compiler, process.platform === "win32" ? "zig.exe" : "zig");
-			await run([zig, "build", "-Doptimize=ReleaseFast", `-Dlibrary-target=${NATIVE_TARGETS[nativeTarget].zig}`, "-j4", "--summary", "all", ...(sdk ? [`-Dmacos-sdk=${sdk.path}`] : [])], native, signal);
+			await run(
+				[zig, "build", "-Doptimize=ReleaseFast", `-Dlibrary-target=${NATIVE_TARGETS[nativeTarget].zig}`, `-j${jobsPerTarget}`, "--summary", "all", ...(sdk ? [`-Dmacos-sdk=${sdk.path}`] : [])],
+				native,
+				signal,
+				600_000,
+				{ ZIG_GLOBAL_CACHE_DIR: zigGlobalCache },
+			);
 			const result = join(staging, "result");
 			await mkdir(result);
 			const library = join(result, NATIVE_TARGETS[nativeTarget].file);
@@ -236,13 +266,13 @@ export async function prepareNative(target: ReleaseTarget, signal?: AbortSignal)
 			await rename(result, directory);
 			const artifact = await readArtifact(directory, nativeTarget, key);
 			if (!artifact) throw new Error(`Native build validation failed: ${nativeTarget}`);
-			artifacts.push(artifact);
+			builtByTarget.set(nativeTarget, artifact);
 		} finally {
 			try { if (staging) await rm(staging, { recursive: true, force: true }); }
 			finally { await rm(lock, { recursive: true, force: true }); }
 		}
-	}
-	return artifacts;
+	}));
+	return entries.map((entry) => entry.cached ?? builtByTarget.get(entry.nativeTarget)!);
 }
 
 export async function installHost(artifacts: NativeArtifact[], root = ROOT): Promise<void> {

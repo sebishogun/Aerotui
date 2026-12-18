@@ -9,8 +9,8 @@ preload = ["@opentui/solid/preload"]
 frozenLockfile = false
 
 [test]
-# Test configuration
-coverage = true
+# Test configuration (run `bun run test:coverage` when generating coverage)
+coverage = false
 coverageDir = "coverage"
 # Same SolidJS JSX transform as bun run (top-level preload) — golden tests
 # render real OpenTUI components, which need the babel-preset-solid pass.

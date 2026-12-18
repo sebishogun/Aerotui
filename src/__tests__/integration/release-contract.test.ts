@@ -66,7 +66,7 @@ describe("release integrity contract", () => {
 		for (const target of ["bun-linux-x64", "bun-linux-arm64"]) expect(linuxStep).toContain(`--target ${target}`);
 		expect(linuxStep).toContain('--revision "$GITHUB_SHA"');
 		expect(linuxStep).toContain('--candidate-dir "$GITHUB_WORKSPACE/dist"');
-		expect(linuxStep).toContain('--candidate-cache "$GITHUB_WORKSPACE/node_modules/.cache/aerotui-native"');
+		expect(linuxStep).toContain('--candidate-cache "${AEROTUI_NATIVE_CACHE:-$GITHUB_WORKSPACE/node_modules/.cache/aerotui-native}"');
 		// macOS and Windows compile and smoke-test natively on their own runners
 		expect(releaseWorkflow).toContain("runs-on: macos-latest");
 		expect(releaseWorkflow).toContain("Verify native macOS binary");
