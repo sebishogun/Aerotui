@@ -972,6 +972,102 @@ registerTool(
 	},
 );
 
+// Longitudinal static stability & coupled trim analyzer
+registerTool(
+	"analyze_longitudinal_stability",
+	TOOL_CATALOG.analyze_longitudinal_stability.schema,
+	async (
+		{
+			tail_area_m2,
+			tail_arm_m,
+			cg_position_mac,
+			airfoil,
+			span,
+			root_chord,
+			aspect_ratio,
+			taper_ratio,
+			wing_area_m2,
+			mac_m,
+			wing_cm_ac,
+			wing_incidence_deg,
+			tail_aspect_ratio,
+			tail_efficiency,
+			tail_incidence_deg,
+			elevator_chord_ratio,
+			max_elevator_deg,
+			fuselage_cm_alpha,
+			target_cl,
+			engine,
+			output_format = "both",
+		},
+		context,
+	) => {
+		try {
+			const { analyzeLongitudinalStability, formatStabilityReport } = await import(
+				"../analysis/stability"
+			);
+			const report = await analyzeLongitudinalStability({
+				wing: {
+					llt:
+						span !== undefined
+							? {
+									span,
+									rootChord: root_chord,
+									aspectRatio: aspect_ratio,
+									taperRatio: taper_ratio,
+									airfoil,
+									engine,
+								}
+							: undefined,
+					areaM2: wing_area_m2,
+					macM: mac_m,
+					aspectRatio: aspect_ratio,
+					cmAc: wing_cm_ac,
+					incidenceDeg: wing_incidence_deg,
+				},
+				tail: {
+					areaM2: tail_area_m2,
+					armM: tail_arm_m,
+					aspectRatio: tail_aspect_ratio,
+					efficiency: tail_efficiency,
+					incidenceDeg: tail_incidence_deg,
+					elevatorChordRatio: elevator_chord_ratio,
+					maxElevatorDeflectionDeg: max_elevator_deg,
+				},
+				cgPositionMac: cg_position_mac,
+				fuselageCmAlphaPerRad: fuselage_cm_alpha,
+				targetCl: target_cl,
+				signal: context?.signal,
+			});
+			const text = formatStabilityReport(report);
+			if (output_format === "json") {
+				return { content: [{ type: "text", text: JSON.stringify(report, null, 2) }] };
+			}
+			if (output_format === "text") {
+				return { content: [{ type: "text", text }] };
+			}
+			return {
+				content: [
+					{
+						type: "text",
+						text: `${text}\n\n\`\`\`json\n${JSON.stringify(report, null, 2)}\n\`\`\``,
+					},
+				],
+			};
+		} catch (error) {
+			return {
+				content: [
+					{
+						type: "text",
+						text: `Error analyzing longitudinal stability: ${error instanceof Error ? error.message : String(error)}`,
+					},
+				],
+				isError: true,
+			};
+		}
+	},
+);
+
 // Compare multiple airfoils
 registerTool(
 	"compare_airfoils",

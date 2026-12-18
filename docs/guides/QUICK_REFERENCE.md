@@ -104,7 +104,7 @@ aerotui flap "NACA 0012" 10 0.75 -o flapped.dat
 
 ### Start Server
 ```bash
-# Standard mode (62 tools)
+# Standard mode (63 tools)
 bun run src/mcp/server.ts
 
 # Lazy mode (3 meta-tools, for local models)
@@ -130,7 +130,7 @@ opencode run -m opencode/grok-code "Create OpenVSP wing, span=10m, save and open
 ### Tool Categories
 | Category | Tools | Description |
 |----------|-------|-------------|
-| `analysis` | 14 | Airfoil aerodynamics, 3D LLT wings, Breguet mission & CFD |
+| `analysis` | 15 | Airfoil aero, 3D LLT, Breguet mission, stability & CFD |
 | `geometry` | 6 | Airfoil generation |
 | `advanced` | 11 | Optimization, design history & environment |
 | `batch` | 3 | Batch & sweep analysis |

@@ -20,6 +20,7 @@ import {
 	PROPULSION_TYPES,
 	type PropulsionType,
 } from "../analysis/mission-performance";
+import { analyzeLongitudinalStability } from "../analysis/stability";
 import { screenAirfoils, type ScreeningObjective } from "../analysis/screener";
 import { createAirfoil } from "../core/airfoil";
 import { getDefaultVaultDir } from "../core/paths";
@@ -318,6 +319,30 @@ export const CHAT_TOOL_DEFINITIONS: readonly ChatToolDefinition[] = Object.freez
 				cruise_airspeed_ms: { type: "number", description: "Optional cruise true airspeed (m/s)." },
 			},
 			required: ["takeoff_mass_kg", "propulsion_type"],
+		},
+	},
+	{
+		name: "analyze_longitudinal_stability",
+		description:
+			"Compute aircraft longitudinal static stability and coupled trim (tail volume V_H, stick-fixed neutral point x_np, static margin, Cm_α, elevator deflection δ_e, trim drag CD_trim, and forward/aft CG envelope) for conventional-tail or canard layouts.",
+		tier: "compute",
+		inputSchema: {
+			type: "object",
+			properties: {
+				tail_area_m2: { type: "number", description: "Horizontal tail area S_t in m^2 (required)." },
+				tail_arm_m: { type: "number", description: "Tail moment arm l_t from wing AC (+ aft, - canard; required)." },
+				cg_position_mac: { type: "number", description: "CG position as fraction of MAC (e.g. 0.30)." },
+				airfoil: { type: "string", description: "Optional 2D wing airfoil name (when span given)." },
+				span: { type: "number", description: "Optional wingspan in meters (triggers 3D LLT wing coupling)." },
+				aspect_ratio: { type: "number", description: "Wing aspect ratio AR." },
+				wing_area_m2: { type: "number", description: "Explicit wing area S in m^2 (when span omitted)." },
+				mac_m: { type: "number", description: "Explicit wing MAC in meters (when span omitted)." },
+				tail_incidence_deg: { type: "number", description: "Tail incidence angle in degrees (default -2)." },
+				elevator_chord_ratio: { type: "number", description: "Elevator chord ratio c_e/c_t (default 0.30)." },
+				fuselage_cm_alpha: { type: "number", description: "Destabilizing fuselage Cm_α (/rad, default 0)." },
+				target_cl: { type: "number", description: "Cruise CL to trim at (default 0.5)." },
+			},
+			required: ["tail_area_m2", "tail_arm_m", "cg_position_mac"],
 		},
 	},
 	{
@@ -887,6 +912,58 @@ export async function executeChatTool(
 					signal,
 				});
 				const summary = `Mission (${report.propulsionType}, m=${report.aircraft.takeoffMassKg}kg): Range=${report.mission.bestRangeKm}km, Endurance=${report.mission.bestEnduranceHr}h, (L/D)max=${report.polar.ldMax}, Vs=${report.speeds.stallSpeedMs}m/s`;
+				return {
+					callId: call.id,
+					name: call.name,
+					ok: true,
+					summary,
+					output: clampOutput(report),
+				};
+			}
+
+			case "analyze_longitudinal_stability": {
+				const tailArea = readFiniteNumber(args, "tail_area_m2");
+				const tailArm = readFiniteNumber(args, "tail_arm_m");
+				const cgMac = readFiniteNumber(args, "cg_position_mac");
+				if (tailArea === undefined || tailArea <= 0) {
+					return failResult(call, "tail_area_m2 must be a finite positive number");
+				}
+				if (tailArm === undefined || Math.abs(tailArm) < 1e-4) {
+					return failResult(call, "tail_arm_m must be a non-zero finite number");
+				}
+				if (cgMac === undefined) {
+					return failResult(call, "cg_position_mac is required");
+				}
+				const span = readFiniteNumber(args, "span");
+				const aspectRatio = readFiniteNumber(args, "aspect_ratio");
+				const report = await analyzeLongitudinalStability({
+					wing: {
+						llt:
+							span !== undefined
+								? {
+										span,
+										aspectRatio,
+										airfoil: readString(args, "airfoil"),
+									}
+								: undefined,
+						areaM2: readFiniteNumber(args, "wing_area_m2"),
+						macM: readFiniteNumber(args, "mac_m"),
+						aspectRatio,
+					},
+					tail: {
+						areaM2: tailArea,
+						armM: tailArm,
+						incidenceDeg: readFiniteNumber(args, "tail_incidence_deg"),
+						elevatorChordRatio: readFiniteNumber(args, "elevator_chord_ratio"),
+					},
+					cgPositionMac: cgMac,
+					fuselageCmAlphaPerRad: readFiniteNumber(args, "fuselage_cm_alpha"),
+					targetCl: readFiniteNumber(args, "target_cl"),
+					signal,
+				});
+				const s = report.stability;
+				const t = report.trim;
+				const summary = `Stability (${report.configuration}): NP=${(s.neutralPointMac * 100).toFixed(1)}% MAC, SM=${s.staticMarginPct.toFixed(1)}% (${s.classification}), V_H=${report.geometry.tailVolumeVH}, trim δe=${t.elevatorDeg}° @ CL=${t.targetCl}`;
 				return {
 					callId: call.id,
 					name: call.name,

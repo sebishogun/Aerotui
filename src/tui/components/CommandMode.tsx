@@ -35,6 +35,7 @@ import {
 	openScreener,
 	openWingLlt,
 	openMission,
+	openStability,
 	refineCurrentAirfoil,
 	smoothCurrentAirfoil,
 	runBatchPolarAnalysis,
@@ -801,6 +802,14 @@ const COMMANDS: CommandDef[] = [
 		usage: ":mission",
 		category: "analysis",
 		action: (_, close) => { close(); openMission(); },
+	},
+	{
+		name: "stability",
+		aliases: ["trim"],
+		description: "Open interactive Longitudinal Static Stability & Trim studio (x_np, SM, δ_e)",
+		usage: ":stability",
+		category: "analysis",
+		action: (_, close) => { close(); openStability(); },
 	},
 	{
 		name: "refine",

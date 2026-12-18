@@ -295,6 +295,19 @@ const CLI_OPTIONS = {
 		oswald: { type: "string" },
 		clmax: { type: "string" },
 		"cruise-speed": { type: "string" },
+		// Longitudinal static stability & trim options (stability)
+		"tail-area": { type: "string" },
+		"tail-arm": { type: "string" },
+		"tail-ar": { type: "string" },
+		"tail-eff": { type: "string" },
+		"tail-incidence": { type: "string" },
+		"wing-incidence": { type: "string" },
+		"elevator-ratio": { type: "string" },
+		"max-elevator": { type: "string" },
+		"fuselage-cm-alpha": { type: "string" },
+		"cm-ac": { type: "string" },
+		mac: { type: "string" },
+		cg: { type: "string" },
 		// OpenFOAM case inspection (foam) — foamToVTK cap, seconds
 		"vtk-timeout": { type: "string" },
 	} as const;
@@ -1676,6 +1689,87 @@ Note: No CD in inviscid mode (friction/pressure drag requires BL).
 		console.log(JSON.stringify(report, null, 2));
 	} else {
 		console.log(formatMissionReport(report));
+	}
+} else if (command === "stability") {
+	const {
+		analyzeLongitudinalStability,
+		formatStabilityReport,
+	} = await import("../analysis/stability");
+	const { withTerminalAbort, interruptAndExit } = await import("./abort");
+
+	const optNum = (raw: string | undefined, name: string): number | undefined => {
+		if (raw === undefined) return undefined;
+		const parsed = Number(raw);
+		if (!Number.isFinite(parsed)) {
+			console.error(`Error: --${name} must be a finite number (got "${raw}")`);
+			process.exit(1);
+		}
+		return parsed;
+	};
+
+	const tailArea = optNum(values["tail-area"], "tail-area");
+	const tailArm = optNum(values["tail-arm"], "tail-arm");
+	if (tailArea === undefined || tailArm === undefined) {
+		console.error(
+			'Error: --tail-area <m2> and --tail-arm <m> are required (e.g. aerotui stability "NACA 2412" --span 10.5 --aspect-ratio 7.5 --tail-area 2.8 --tail-arm 4.2 --cg 0.30)',
+		);
+		process.exit(1);
+	}
+
+	const span = optNum(values.span, "span");
+	const rootChord = optNum(values.chord ?? values.root, "chord");
+	const aspectRatio = optNum(values["aspect-ratio"], "aspect-ratio");
+	const airfoilName = positionals[1];
+	const rawEngine = (values.engine ?? "auto").toLowerCase();
+	if (!["auto", "neuralfoil", "xfoil", "analytical"].includes(rawEngine)) {
+		console.error(`Error: stability supports engines auto, neuralfoil, xfoil, analytical (got "${rawEngine}")`);
+		process.exit(1);
+	}
+
+	const outcome = await withTerminalAbort((term) =>
+		analyzeLongitudinalStability({
+			wing: {
+				llt:
+					span !== undefined
+						? {
+								span,
+								rootChord,
+								aspectRatio,
+								taperRatio: optNum(values.taper, "taper"),
+								twistDeg: optNum(values.twist, "twist"),
+								airfoil: airfoilName,
+								Re: optNum(values.re, "re"),
+								engine: rawEngine as "auto" | "neuralfoil" | "xfoil" | "analytical",
+							}
+						: undefined,
+				areaM2: optNum(values.area, "area"),
+				macM: optNum(values.mac, "mac"),
+				aspectRatio,
+				cmAc: optNum(values["cm-ac"], "cm-ac"),
+				incidenceDeg: optNum(values["wing-incidence"], "wing-incidence"),
+			},
+			tail: {
+				areaM2: tailArea,
+				armM: tailArm,
+				aspectRatio: optNum(values["tail-ar"], "tail-ar"),
+				efficiency: optNum(values["tail-eff"], "tail-eff"),
+				incidenceDeg: optNum(values["tail-incidence"], "tail-incidence"),
+				elevatorChordRatio: optNum(values["elevator-ratio"], "elevator-ratio"),
+				maxElevatorDeflectionDeg: optNum(values["max-elevator"], "max-elevator"),
+			},
+			cgPositionMac: optNum(values.cg, "cg") ?? 0.3,
+			fuselageCmAlphaPerRad: optNum(values["fuselage-cm-alpha"], "fuselage-cm-alpha"),
+			targetCl: optNum(values["target-cl"], "target-cl"),
+			signal: term.signal,
+		}),
+	);
+	if (outcome.interrupted) interruptAndExit(outcome);
+	const report = outcome.result;
+	if (!report) process.exit(1);
+	if (values.json) {
+		console.log(JSON.stringify(report, null, 2));
+	} else {
+		console.log(formatStabilityReport(report));
 	}
 } else if (command === "compare") {
 	// Compare airfoils

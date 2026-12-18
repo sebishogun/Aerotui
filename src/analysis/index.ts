@@ -9,6 +9,7 @@ export * from "./cache";
 export * from "./screener";
 export * from "./lifting-line";
 export * from "./mission-performance";
+export * from "./stability";
 export { analyze, generatePolar, generatePolarSweep, selectEngine } from "./router";
 
 // XFOIL exports

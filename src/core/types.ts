@@ -691,6 +691,8 @@ export interface AppState {
 	wingLltOpen: boolean;
 	/** Mission performance & Breguet range/endurance overlay open (`:mission`) */
 	missionOpen: boolean;
+	/** Longitudinal static stability & trim overlay open (`:stability`) */
+	stabilityOpen: boolean;
 	/** Loading state */
 	loading: boolean;
 	/** Epoch ms when the current loading op began (for the elapsed timer). */
