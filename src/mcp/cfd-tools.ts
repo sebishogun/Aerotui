@@ -10,6 +10,7 @@ import { createCfdRequest, type CfdRequestInput } from "../integrations/cfd/type
 import type { CollectedDependencyReport } from "../integrations/deps/collector";
 import { getEnvironmentDependencyReport } from "../integrations/deps/host-probe";
 import { CFD_PRESETS, verifyAgainstPreset } from "../integrations/openfoam/cfd-presets";
+import { DEFAULT_TUTORIAL_ITERATIONS } from "../integrations/openfoam/service";
 import { TOOL_CATALOG } from "./catalog";
 import { CFD_MCP_RESPONSE_BYTES } from "./cfd-resources";
 
@@ -73,7 +74,7 @@ export function createMcpCfdHandlers(overrides: Partial<McpCfdDependencies> = {}
 				if (options.station !== undefined && !options.componentId) throw new Error("station requires componentId.");
 				const tutorial = options.backend === undefined && options.preset === undefined;
 				const mach = options.Mach ?? (tutorial ? 0 : CFD_DEFAULT_OWNED_MACH), mesh = options.mesh ?? "medium";
-				const chord = options.chord ?? 1, iterations = options.iterations ?? 2000;
+				const chord = options.chord ?? 1, iterations = options.iterations ?? (tutorial ? DEFAULT_TUTORIAL_ITERATIONS : 2000);
 				if (tutorial) {
 					if (mach !== 0) throw new Error("Mach must be 0 for the OpenFOAM tutorial diagnostic. Select an owned backend/preset for other conditions.");
 					if (mesh !== "medium" || chord !== 1 || iterations < 100) throw new Error("The tutorial requires medium mesh, unit chord and at least 100 iterations.");

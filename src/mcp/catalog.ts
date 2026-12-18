@@ -218,7 +218,7 @@ export const TOOL_CATALOG = {
 			backend: z.enum(CFD_BACKEND_PREFERENCES).optional().describe("Owned CFD backend preference. Explicit selection opts out of the tutorial diagnostic; auto requires qualification."),
 			preset: z.enum(CFD_PRESET_IDS).optional().describe("Owned CFD fidelity (default when backend is explicit: low-speed-steady). See cfd_list_presets for support."),
 			mesh: z.enum(CFD_MESH_PRESET_IDS).optional().describe("Mesh preset (default medium; tutorial only supports medium)."),
-			iterations: z.number().finite().int().positive().max(Number.MAX_SAFE_INTEGER).optional().describe("Maximum solver iterations (default 2000; tutorial requires at least 100)."),
+			iterations: z.number().finite().int().positive().max(Number.MAX_SAFE_INTEGER).optional().describe("Maximum solver iterations (owned default 2000; tutorial default 5000 with residualControl early stop, minimum 100)."),
 			chord: z.number().finite().positive().optional().describe("Physical chord in metres (default 1; tutorial requires 1)."),
 		},
 	},

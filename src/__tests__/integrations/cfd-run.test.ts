@@ -24,7 +24,9 @@ import type { Airfoil, Polar } from "../../core/types";
 import { analyze } from "../../analysis/router";
 import {
 	createManagedCaseDir,
+	DEFAULT_TUTORIAL_ITERATIONS,
 	parseForceCoeffText,
+	prepareOpenFOAMTutorialCase,
 	runAirfoilCFD,
 	runAirfoilPolarCFD,
 	validateCfdConditions,
@@ -611,4 +613,46 @@ describe("router openfoam path (F1/F3)", () => {
 	// coverage (including both backends and cancellation) lives in
 	// analysis/cfd-engine-routing.test.ts; legacy service parsing stays above.
 
+});
+
+describe("OpenFOAM tutorial convergence hardening (#399)", () => {
+	test("default tutorial prepares SIMPLEC low-Mach coupling, 5000-iter cap, and OpenFOAM 14 [deg] guard", async () => {
+		const prepared = await prepareOpenFOAMTutorialCase({ alpha: 5, reynolds: 1e6 });
+		expect(DEFAULT_TUTORIAL_ITERATIONS).toBe(5000);
+		expect(prepared.script).toContain("endTime -set '5000'");
+		expect(prepared.script).toContain("PIMPLE/consistent' -set 'yes'");
+		expect(prepared.script).toContain("PIMPLE/nNonOrthogonalCorrectors' -set '1'");
+		expect(prepared.script).toContain("relaxationFactors/fields/p' -set '0.5'");
+		expect(prepared.script).toContain("relaxationFactors/fields/rho' -set '0.3'");
+		expect(prepared.script).toContain("PIMPLE/residualControl/p' -set '1e-6'");
+		// OpenFOAM 14 unit-annotated [deg] & right-handed Ry guard plus OpenFOAM 12/13 fallback
+		expect(prepared.script).toContain("angleOfAttack -set '-5 [deg]' 0/U");
+		expect(prepared.script).toContain("angleOfAttack -set '5' 0/U");
+	});
+
+	test("continueFromLatest rejects managed or missing cases and continues caller-owned cases without re-meshing", async () => {
+		await expect(
+			prepareOpenFOAMTutorialCase({ alpha: 5, reynolds: 1e6, continueFromLatest: true }),
+		).rejects.toThrow(/explicit existing OpenFOAM caseDir/i);
+
+		const emptyDir = mkdtempSync(join(tmpdir(), "aerotui-foam-cont-empty-"));
+		await expect(
+			prepareOpenFOAMTutorialCase({ alpha: 5, reynolds: 1e6, caseDir: emptyDir, continueFromLatest: true }),
+		).rejects.toThrow(/controlDict not found/i);
+
+		const existingDir = mkdtempSync(join(tmpdir(), "aerotui-foam-cont-ok-"));
+		mkdirSync(join(existingDir, "system"), { recursive: true });
+		writeFileSync(join(existingDir, "system", "controlDict"), "endTime 2000;\n");
+		const cont = await prepareOpenFOAMTutorialCase({
+			alpha: 5,
+			reynolds: 1e6,
+			iterations: 5000,
+			caseDir: existingDir,
+			continueFromLatest: true,
+		});
+		expect(cont.script).toContain("startFrom -set 'latestTime'");
+		expect(cont.script).toContain("endTime -set '5000'");
+		expect(cont.script).not.toContain("blockMesh");
+		expect(cont.script).not.toContain("rm -rf");
+	});
 });
