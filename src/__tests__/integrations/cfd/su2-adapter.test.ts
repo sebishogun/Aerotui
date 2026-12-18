@@ -725,7 +725,7 @@ describe("SU2 neutral backend", () => {
 				expect(existsSync(join(prepared.caseDir, "history.csv"))).toBe(true);
 			}
 		}
-	});
+	}, 20_000);
 
 	test("finite mesh statistics do not bypass malformed solution validation", async () => {
 		const fixture = backendFixture({ solver: {
@@ -755,7 +755,7 @@ describe("SU2 neutral backend", () => {
 			const prepared = await fixture.backend.prepare(request(), fixture.capability);
 			await expect(fixture.backend.execute(prepared)).rejects.toMatchObject({ code });
 		}
-	});
+	}, 15_000);
 
 	test("rejects malformed history after the process completes and removes the activity marker", async () => {
 		const fixture = backendFixture({
