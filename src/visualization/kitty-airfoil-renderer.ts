@@ -49,6 +49,10 @@ export interface KittyRenderOptions {
 	 *  columns/rows, independent of (unreliable) cell-pixel detection. */
 	cols?: number;
 	rows?: number;
+	/** Draw at true 1:1 x/y aspect ratio instead of vertical thickness emphasis. */
+	trueScale?: boolean;
+	/** Show a subtle bottom-right scale badge (e.g. "Y X3.0" or "1:1"); default true. */
+	showScaleLabel?: boolean;
 }
 
 // =============================================================================
@@ -345,6 +349,7 @@ const FONT3x5: Record<string, number[]> = {
 	"8": [0b111, 0b101, 0b111, 0b101, 0b111],
 	"9": [0b111, 0b101, 0b111, 0b001, 0b111],
 	".": [0b000, 0b000, 0b000, 0b000, 0b010],
+	":": [0b000, 0b010, 0b000, 0b010, 0b000],
 	"-": [0b000, 0b000, 0b111, 0b000, 0b000],
 	"/": [0b001, 0b001, 0b010, 0b100, 0b100],
 	"*": [0b000, 0b101, 0b010, 0b101, 0b000],
@@ -379,9 +384,16 @@ const FONT3x5: Record<string, number[]> = {
 	l: [0b100, 0b100, 0b100, 0b100, 0b111], // was a '1'-shaped glyph — 'alpha' rendered as 'A1PHA'
 };
 
+/** Minimal blendable raster surface shared by Kitty and Sixel helpers. */
+export interface BlendableBuffer {
+	readonly width: number;
+	readonly height: number;
+	blendPixel(x: number, y: number, r: number, g: number, b: number, a: number): void;
+}
+
 /** Draw a short string with the 3x5 font; each font-pixel is `scale` px square. */
 export function drawText(
-	buf: PixelBuffer,
+	buf: BlendableBuffer,
 	text: string,
 	x: number,
 	y: number,
@@ -416,6 +428,33 @@ export function drawText(
 		}
 		cx += 4 * scale; // 3 wide + 1 spacing
 	}
+}
+
+/** Format the rendered vertical-to-horizontal scale ratio ("1:1" or "Y X3.0"). */
+export function formatAirfoilScaleLabel(scaleX: number, scaleY: number): string {
+	if (!Number.isFinite(scaleX) || !Number.isFinite(scaleY) || scaleX <= 0 || scaleY <= 0) {
+		return "";
+	}
+	const ratio = scaleY / scaleX;
+	if (Math.abs(ratio - 1) < 0.05) return "1:1";
+	return `Y X${ratio.toFixed(1)}`;
+}
+
+/** Paint a subtle scale indicator in the bottom-right corner when space allows. */
+export function drawAirfoilScaleBadge(
+	buf: BlendableBuffer,
+	scaleX: number,
+	scaleY: number,
+	enabled = true,
+): void {
+	if (!enabled || buf.width < 120 || buf.height < 48) return;
+	const label = formatAirfoilScaleLabel(scaleX, scaleY);
+	if (!label) return;
+	const scale = buf.height >= 160 ? 2 : 1;
+	const textWidth = label.length * 4 * scale;
+	const x = Math.max(2, buf.width - textWidth - Math.max(4, Math.round(buf.width * 0.02)));
+	const y = Math.max(2, buf.height - 5 * scale - Math.max(3, Math.round(buf.height * 0.03)));
+	drawText(buf, label, x, y, scale, 130, 145, 165);
 }
 
 /**
@@ -893,6 +932,8 @@ export function renderAirfoilToBuffer(
 		lineWidth = 2,
 		interpolationPoints = 1200,
 		cp,
+		trueScale = false,
+		showScaleLabel = true,
 	} = options;
 
 	const buf = new PixelBuffer(width, height);
@@ -928,17 +969,20 @@ export function renderAirfoilToBuffer(
 	// Emphasise thickness a touch so a thin section still reads as an airfoil
 	// (not the ~5x stretch that made a 12% section look like a raindrop); clamp
 	// so it never overflows its band, and centre what's left.
-	const THICKNESS_EMPHASIS = hasCp ? 2.0 : 3.0;
-	const scaleX = plotWidth / xSpan;
+	const THICKNESS_EMPHASIS = trueScale ? 1.0 : hasCp ? 2.0 : 3.0;
+	let scaleX = plotWidth / xSpan;
 	let scaleY = scaleX * THICKNESS_EMPHASIS;
 	if (ySpan * scaleY > afPlotHeight) {
 		scaleY = afPlotHeight / ySpan;
+		if (trueScale) scaleX = scaleY;
 	}
+	const drawnWidth = xSpan * scaleX;
+	const offsetX = leftMargin + (plotWidth - drawnWidth) / 2;
 	const drawnHeight = ySpan * scaleY;
 	const offsetY = afTop + (afPlotHeight - drawnHeight) / 2;
 
 	const toPixel = (ax: number, ay: number): [number, number] => {
-		const px = leftMargin + (ax - minX) * scaleX;
+		const px = offsetX + (ax - minX) * scaleX;
 		const py = offsetY + (maxY - ay) * scaleY;
 		return [px, py];
 	};
@@ -970,6 +1014,10 @@ export function renderAirfoilToBuffer(
 	);
 	if (Math.abs(firstX - lastX) > 2 || Math.abs(firstY - lastY) > 2) {
 		drawLineAA(buf, lastX, lastY, firstX, firstY, lineR, lineG, lineB, lineWidth);
+	}
+
+	if (smooth.x.length > 0) {
+		drawAirfoilScaleBadge(buf, scaleX, scaleY, showScaleLabel);
 	}
 
 	return buf;
@@ -1232,6 +1280,8 @@ export function renderComparisonToBuffer(
 		backgroundColor = "#0a0a1a",
 		lineWidth = 2,
 		interpolationPoints = 1200,
+		trueScale = false,
+		showScaleLabel = true,
 	} = options;
 
 	const buf = new PixelBuffer(width, height);
@@ -1258,17 +1308,20 @@ export function renderComparisonToBuffer(
 
 	// Match the single-airfoil renderer: fill width, emphasise thickness so it
 	// fills the box (not a thin lens), clamp to the box, centre vertically.
-	const THICKNESS_EMPHASIS = 3.0;
-	const scaleX = plotWidth / xSpan;
+	const THICKNESS_EMPHASIS = trueScale ? 1.0 : 3.0;
+	let scaleX = plotWidth / xSpan;
 	let scaleY = scaleX * THICKNESS_EMPHASIS;
 	if (ySpan * scaleY > plotHeight) {
 		scaleY = plotHeight / ySpan;
+		if (trueScale) scaleX = scaleY;
 	}
+	const drawnWidth = xSpan * scaleX;
+	const offsetX = marginX + (plotWidth - drawnWidth) / 2;
 	const drawnHeight = ySpan * scaleY;
 	const offsetY = marginY + (plotHeight - drawnHeight) / 2;
 
 	const toPixel = (ax: number, ay: number): [number, number] => {
-		const px = marginX + (ax - minX) * scaleX;
+		const px = offsetX + (ax - minX) * scaleX;
 		const py = offsetY + (maxY - ay) * scaleY;
 		return [px, py];
 	};
@@ -1291,6 +1344,10 @@ export function renderComparisonToBuffer(
 		const [x0, y0] = toPixel(modSmooth.x[i], modSmooth.y[i]);
 		const [x1, y1] = toPixel(modSmooth.x[i + 1], modSmooth.y[i + 1]);
 		drawLineAA(buf, x0, y0, x1, y1, 0, 255, 136, lineWidth);
+	}
+
+	if (origSmooth.x.length > 0 || modSmooth.x.length > 0) {
+		drawAirfoilScaleBadge(buf, scaleX, scaleY, showScaleLabel);
 	}
 
 	return buf;

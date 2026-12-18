@@ -54,11 +54,16 @@ describe("shared MCP CFD tools", () => {
 		expect(parsed(response)).toMatchObject({ mode: "tutorial-diagnostic", resultId: "a".repeat(32), result: { support: "diagnostic-only", liftToDrag: 50 } });
 		expect(Buffer.byteLength(JSON.stringify(response))).toBeLessThan(CFD_MCP_RESPONSE_BYTES);
 	});
-	test.each(["auto", "openfoam", "su2"] as const)("explicit %s uses owned defaults and support result", async backend => {
+	test.each(["auto", "openfoam", "su2"] as const)("explicit %s uses owned defaults and labels diagnostic-only support", async backend => {
 		const h = harness(), response = await h.handlers.run({ ...input, backend });
 		expect(h.calls[0]).toMatchObject({ kind: "owned", input: { backend, mach: 0.15, mesh: "medium", preset: "low-speed-steady" } });
-		expect(response.isError).toBe(true); // diagnostic-only is not owned success
-		expect(parsed(response).mode).toBe("owned");
+		expect(response.isError).not.toBe(true);
+		expect(parsed(response)).toMatchObject({ mode: "owned", result: { support: "diagnostic-only" } });
+	});
+	test("owned unconverged result still reports isError true", async () => {
+		const h = harness({ async run() { const base = cfdFixture(); return { ...base, convergence: { ...base.convergence, state: "unconverged", reasons: ["residuals not settled"] } }; } });
+		const response = await h.handlers.run({ ...input, backend: "openfoam" });
+		expect(response.isError).toBe(true);
 	});
 	test("preset alone uses owned selection and preserves supplied physical conditions", async () => {
 		const h = harness();

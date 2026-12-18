@@ -273,12 +273,16 @@ function PolarDetailPanel(props: {
 	const characteristics = () => props.polar?.characteristics;
 
 	return (
-		<box padding={1} flexDirection="column">
-			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
-				Polar Details
-			</text>
-			<box height={1} />
+		<box height="100%" padding={1} flexDirection="column">
+			<box flexDirection="column" flexShrink={0}>
+				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+					Polar Details
+				</text>
+				<box height={1} />
+			</box>
 
+			<scrollbox flexGrow={1} minHeight={0} scrollX={false}>
+				<box flexDirection="column" flexShrink={0}>
 			<Show
 				when={props.polar}
 				fallback={
@@ -396,6 +400,8 @@ function PolarDetailPanel(props: {
 					<text fg="#666666">Tags: {props.polar?.tags.join(", ")}</text>
 				</Show>
 			</Show>
+				</box>
+			</scrollbox>
 		</box>
 	);
 }
@@ -445,12 +451,16 @@ function VaultActionsPanel(props: {
 	});
 
 	return (
-		<box padding={1} flexDirection="column">
-			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
-				Actions
-			</text>
-			<box height={1} />
+		<box height="100%" padding={1} flexDirection="column">
+			<box flexDirection="column" flexShrink={0}>
+				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+					Actions
+				</text>
+				<box height={1} />
+			</box>
 
+			<scrollbox flexGrow={1} minHeight={0} scrollX={false}>
+				<box flexDirection="column" flexShrink={0}>
 			<Show
 				when={props.polar}
 				fallback={
@@ -472,7 +482,7 @@ function VaultActionsPanel(props: {
 				<text fg="#00aaff">[n] Edit notes</text>
 				<text fg="#ff6666">[d] Delete</text>
 
-				<box flexGrow={1} />
+				<box height={1} />
 
 				<text fg="#555555">───────────────</text>
 				<text fg="#888888">
@@ -480,6 +490,8 @@ function VaultActionsPanel(props: {
 				</text>
 				<text fg="#666666">ID: {props.polar?.id.slice(0, 8)}...</text>
 			</Show>
+				</box>
+			</scrollbox>
 		</box>
 	);
 }

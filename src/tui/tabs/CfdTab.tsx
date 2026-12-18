@@ -168,8 +168,11 @@ export function CfdTab(store: CfdControlsStore = cfdControls) {
 					<box flexDirection="column" flexShrink={0}>
 						<text fg="#aaaaaa">{settings().tutorial ? "Tutorial diagnostic · fixed kOmegaSST setup" : CFD_PRODUCT_PRESETS[settings().preset].name}</text>
 						<Show when={store.detecting()}><text fg="#ffaa44">Checking CFD tools…</text></Show>
-						<For each={selectedCatalog()?.backends ?? []}>{backend => <text fg={backend.selectable ? "#00ff88" : "#ffaa44"}>{backend.backend} {backend.version ?? "not detected"}: {backend.installation} · {backend.support}</text>}</For>
+						<For each={selectedCatalog()?.backends ?? []}>{backend => <text fg={backend.support === "qualified" ? "#00ff88" : backend.selectable ? "#55d5df" : "#ffaa44"}>{backend.backend} {backend.version ?? "not detected"}: {backend.installation} · {backend.support}{backend.selectable && backend.support === "diagnostic-only" ? " (experimental)" : ""}</text>}</For>
 						<Show when={store.result() || store.comparison() ? null : store.error() ?? (store.detecting() ? null : store.disabledReason())}>{(reason: () => string) => <text fg="#ffaa44">{reason()}</text>}</Show>
+						<Show when={!store.result() && !store.comparison() && !store.error() && !store.detecting() && !store.disabledReason() && !settings().tutorial && (selectedCatalog()?.backends.some(item => item.selectable && item.support === "diagnostic-only" && (settings().backend === "auto" || settings().backend === item.backend)) ?? false)}>
+							<text fg="#ffaa44">Experimental: runnable in diagnostic-only mode (not yet manifest-qualified).</text>
+						</Show>
 						<Show when={!store.result() && !store.comparison()}>
 							<text fg="#aaaaaa">i setup · u recheck · b backend · Shift+B compare</text>
 							<text fg="#55d5df">m: preview the selected airfoil mesh before solving</text>

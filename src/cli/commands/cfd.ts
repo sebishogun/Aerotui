@@ -125,9 +125,9 @@ function renderResult(result: ReturnType<typeof resultSummary>): string {
 	].join("\n");
 }
 
-function successful(result: Pick<CfdResult, "status" | "convergence" | "support">, tutorial: boolean): boolean {
+function successful(result: Pick<CfdResult, "status" | "convergence" | "support" | "wallResolution">, tutorial: boolean): boolean {
 	return result.status === "completed" && ["converged", "periodic"].includes(result.convergence.state)
-		&& (tutorial || result.support === "qualified");
+		&& (tutorial || (result.support !== "unsupported" && result.wallResolution.state !== "failed"));
 }
 
 async function verify(args: readonly string[], options: CfdCommandOptions, dependencies: CfdCommandDependencies): Promise<number> {
@@ -172,7 +172,7 @@ export async function runCfdCommand(args: readonly string[], options: CfdCommand
 					"CFD presets and detected support (run checks the current runtime again):",
 					...presets.flatMap(preset => [
 						`${preset.id} — ${preset.name}`,
-						...preset.backends.map(backend => `  ${backend.backend} ${backend.version ?? "version unknown"}: ${backend.installation}, ${backend.support}${backend.selectable ? "" : " (disabled)"}\n${backend.reasons.map(reason => `    ${reason}`).join("\n")}`),
+						...preset.backends.map(backend => `  ${backend.backend} ${backend.version ?? "version unknown"}: ${backend.installation}, ${backend.support}${backend.selectable ? (backend.support === "diagnostic-only" ? " (experimental)" : "") : " (disabled)"}\n${backend.reasons.map(reason => `    ${reason}`).join("\n")}`),
 					]),
 					"\nCFD coefficient diagnostic presets (broad ranges):", DIAGNOSTIC_SCOPE,
 					...CFD_PRESETS.map(preset => `  ${preset.id} — ${preset.name}\n    CL [${preset.expect.cl.join(", ")}] · CD [${preset.expect.cd.join(", ")}] · ${preset.source}`),
@@ -187,7 +187,7 @@ export async function runCfdCommand(args: readonly string[], options: CfdCommand
 			if (sub === "compare" && options.backend !== undefined) throw new Error("cfd compare selects both OpenFOAM and SU2; omit --backend.");
 			const tutorial = sub === "run" && options.backend === undefined && options.preset === undefined;
 			const input = requestFor(args[1], options, tutorial, term.signal);
-			if (!options.json) dependencies.writeProgress(`Checking ${tutorial ? "OpenFOAM tutorial" : "qualified CFD"} support; Ctrl-C cancels and cleans up the run.`);
+			if (!options.json) dependencies.writeProgress(`Checking ${tutorial ? "OpenFOAM tutorial" : "CFD"} support; Ctrl-C cancels and cleans up the run.`);
 			let lastProgress = "";
 			const emit: CfdEventSink = event => {
 				if (options.json || term.signal.aborted) return;

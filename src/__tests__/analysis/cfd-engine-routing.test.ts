@@ -65,10 +65,13 @@ describe("generic CFD routing", () => {
 		const saved = await createCfdResultStore().read(value.cfd!.resultId);
 		expect(saved.history.coefficient.rows).toHaveLength(2); expect("coefficientHistory" in value).toBe(false);
 	});
-	test("unqualified SU2 returns its support reason before any solve", async () => {
-		support = "diagnostic-only";
+	test("unsupported SU2 returns its support reason before any solve, while diagnostic-only runs honestly", async () => {
+		support = "unsupported";
 		await expect(analyze(airfoil, { alpha: 5, Re: 1e6, Mach: 0.15 }, { engine: "su2" as EngineType })).rejects.toThrow("This runtime tuple has no qualification evidence");
 		expect(requests).toHaveLength(0);
+		support = "diagnostic-only";
+		const value = await analyze(airfoil, { alpha: 5, Re: 1e6, Mach: 0.15 }, { engine: "su2" as EngineType });
+		expect(value.source).toBe("su2"); expect(value.cfd?.support).toBe("diagnostic-only");
 	});
 	test("OpenFOAM retains its explicit tutorial contract and diagnostic label", async () => {
 		support = "diagnostic-only";
@@ -84,7 +87,7 @@ describe("generic CFD routing", () => {
 	test("generic result caching cannot bypass current CFD support", async () => {
 		const service = new AnalysisService(), config: AnalysisConfig = { engine: "su2" as EngineType, Mach: 0.15 };
 		expect((await service.analyze(airfoil, 5, 1e6, config)).source).toBe("su2");
-		support = "diagnostic-only";
+		support = "unsupported";
 		await expect(service.analyze(airfoil, 5, 1e6, config)).rejects.toThrow("no qualification evidence");
 		expect(probes).toBeGreaterThanOrEqual(2); expect(requests).toHaveLength(1);
 	});

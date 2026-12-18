@@ -19,7 +19,7 @@ function backend(id: "openfoam" | "su2"): CfdBackend {
 		id, displayName: id,
 		async probe() {
 			const mode = (await control()).mode; probeMode = mode;
-			return { backend: id, detected: true, available: true, support: mode === "unsupported" ? "diagnostic-only" : "qualified",
+			return { backend: id, detected: true, available: true, support: mode === "unsupported" ? "unsupported" : "qualified",
 				unsupportedReasons: mode === "unsupported" ? ["No qualification for this fixture runtime"] : [],
 				platform: "linux", architecture: "x64", distributionFamily: id === "su2" ? "su2" : "foundation", version: "test",
 				executablePaths: {}, solverFamilies: [], turbulenceModels: [], transitionModels: [], meshUtilities: [], fieldConverters: [],

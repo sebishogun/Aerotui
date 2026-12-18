@@ -204,7 +204,6 @@ function validateExplicitSelection(
 	emit?: CfdEventSink,
 ): void {
 	if (!capabilityUsable(capability, backend.id)) unsupported(backend.id, reportReason(capability));
-	if (capability.support !== "qualified") unsupported(backend.id, reportReason(capability));
 	emitValidation(emit, backend);
 	const validation = backend.validate(request, capability);
 	if (!validation.supported) {
@@ -242,27 +241,26 @@ export async function selectCfdBackend(
 	const capabilities = reports ?? (await probeBackends(candidates, request.signal));
 	requireActive(request.signal);
 	const rejected: string[] = [];
-	for (const backend of candidates) {
-		const capability = capabilities[backend.id];
-		if (
-			!capability
-			|| !capabilityUsable(capability, backend.id)
-			|| capability.support !== "qualified"
-		) {
-			if (capability) rejected.push(reportReason(capability));
-			continue;
+	for (const tier of ["qualified", "diagnostic-only"] as const) {
+		for (const backend of candidates) {
+			const capability = capabilities[backend.id];
+			if (!capability || !capabilityUsable(capability, backend.id)) {
+				if (tier === "qualified" && capability) rejected.push(reportReason(capability));
+				continue;
+			}
+			if (capability.support !== tier) continue;
+			emitValidation(emit, backend);
+			const validation = backend.validate(request, capability);
+			if (!validation.supported) {
+				rejected.push(validation.reasons[0] ?? `${backend.displayName} rejected the request`);
+				continue;
+			}
+			return Object.freeze({ backend, capability });
 		}
-		emitValidation(emit, backend);
-		const validation = backend.validate(request, capability);
-		if (!validation.supported) {
-			rejected.push(validation.reasons[0] ?? `${backend.displayName} rejected the request`);
-			continue;
-		}
-		return Object.freeze({ backend, capability });
 	}
 	throw new CfdError(
 		"unsupported-request",
-		rejected[0] ?? `No qualified CFD backend supports ${request.preset}`,
+		rejected[0] ?? `No available CFD backend supports ${request.preset}`,
 		{ retryable: false },
 	);
 }
@@ -422,7 +420,7 @@ export async function compareCfd(
 		const capability = reports[backend.id] as CfdCapabilityReport;
 		emitValidation(options.emit, backend);
 		const validation = backend.validate(request, capability);
-		if (!validationFailure && (!capabilityUsable(capability, backend.id) || capability.support !== "qualified")) {
+		if (!validationFailure && !capabilityUsable(capability, backend.id)) {
 			validationFailure = new CfdError("unsupported-request", reportReason(capability), {
 				backend: backend.id,
 				retryable: false,
@@ -483,7 +481,13 @@ export async function runCfdSweep(
 		const reports = await probeBackends(backends, signal);
 		requireActive(signal);
 		let rejected: unknown;
-		for (const backend of backends) {
+		const orderedBackends = input.backend && input.backend !== "auto"
+			? backends
+			: [
+				...backends.filter(backend => reports[backend.id]?.support === "qualified"),
+				...backends.filter(backend => reports[backend.id]?.support !== "qualified"),
+			];
+		for (const backend of orderedBackends) {
 			const capability = reports[backend.id]!;
 			try {
 				for (const request of requests) validateExplicitSelection(request, backend, capability, options.emit);
@@ -493,7 +497,7 @@ export async function runCfdSweep(
 				rejected ??= error;
 			}
 		}
-		if (!selection) throw rejected ?? new CfdError("unsupported-request", "No qualified CFD backend supports every polar point", { retryable: false });
+		if (!selection) throw rejected ?? new CfdError("unsupported-request", "No available CFD backend supports every polar point", { retryable: false });
 	}
 	let completedPoints = 0, next = 0;
 	const failures: { alpha: number; error: string }[] = [];

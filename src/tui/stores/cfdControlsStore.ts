@@ -60,7 +60,8 @@ export function cfdPolarPoint(result: CfdResult, resultId: string, alpha: number
 function resultFailure(result: CfdResult, tutorial: boolean): string | null {
 	if (result.status !== "completed") return `CFD process ${result.status}`;
 	if (result.convergence.state !== "converged") return `CFD ${result.convergence.state}: ${result.convergence.reasons.join("; ") || "convergence not established"}`;
-	if (result.support !== "qualified" && !(tutorial && result.backend === "openfoam" && result.support === "diagnostic-only")) return `CFD ${result.support}; qualification is not established`;
+	if (!tutorial && result.wallResolution.state === "failed") return `CFD wall resolution failed: ${result.wallResolution.reasons.join("; ") || "y+ requirement not met"}`;
+	if (result.support === "unsupported") return `CFD ${result.support}; backend is unsupported`;
 	return null;
 }
 function setupIdentity(report: CollectedDependencyReport | null): string {

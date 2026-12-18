@@ -279,20 +279,24 @@ describe("shared CFD CLI command", () => {
 		expect(h.signals.listenerCount("SIGINT")).toBe(0);
 	});
 
-	test("unscoped installation qualification cannot enable a fidelity", () => {
+	test("unscoped installation qualification cannot claim qualified support or enable unimplemented fidelities", () => {
 		const detected = createDependencyReport({ platform: report.platform, observations: [
 			{ id: "openfoam", state: "detected", path: "/test/foamRun", version: "13", checks: [],
 				qualification: { status: "qualified", manifestRevision: "test", reasons: [] } },
 			...(["gmsh", "gmshToFoam", "checkMesh"] as const).map(id => ({ id, state: "detected" as const, path: `/test/${id}`, checks: [] })),
 		] });
 		const catalog = createCfdProductCatalog(detected);
-		expect(catalog.every(preset => preset.backends.every(backend => !backend.selectable))).toBe(true);
+		expect(catalog[0].backends[0].support).toBe("diagnostic-only");
+		expect(catalog[0].backends[0].selectable).toBe(true);
+		expect(catalog[0].backends[1].selectable).toBe(false);
+		expect(catalog.slice(1).every(preset => preset.backends.every(backend => !backend.selectable))).toBe(true);
 		expect(catalog.find(p => p.id === "scale-resolving-3d")!.backends[0].reasons.join(" ")).toContain("3D mesh");
 		const scoped = createDependencyReport({ platform: report.platform, observations: [
 			...Object.values(detected.dependencies).filter(observation => observation.id !== "openfoam"),
 			{ ...detected.dependencies.openfoam, qualification: { preset: "low-speed-steady", status: "qualified", manifestRevision: "test", reasons: [] } },
 		] });
 		const qualified = createCfdProductCatalog(scoped);
+		expect(qualified[0].backends[0].support).toBe("qualified");
 		expect(qualified[0].backends[0].selectable).toBe(true);
 		expect(qualified.slice(1).every(preset => !preset.backends[0].selectable)).toBe(true);
 	});

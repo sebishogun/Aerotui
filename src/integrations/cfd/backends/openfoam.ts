@@ -74,6 +74,7 @@ import {
 } from "../types";
 
 const OPENFOAM_SOLVER_TIMEOUT_MS = 45 * 60 * 1_000;
+const OPENFOAM_POTENTIAL_INIT_TIMEOUT_MS = 2 * 60 * 1_000;
 const OPENFOAM_FIELD_TIMEOUT_MS = 2 * 60 * 1_000;
 const MAXIMUM_PROCESS_OUTPUT_BYTES = 16 * 1024 * 1024;
 const MAXIMUM_FORCE_BYTES = 256 * 1024 * 1024;
@@ -755,6 +756,42 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 					executable,
 				} = openfoamCase.metadata;
 				try {
+					const potentialFoamExecutable = capability.executablePaths.potentialFoam;
+					if (potentialFoamExecutable) {
+						const initCommand = createActivatedOpenFOAMCommand(
+							capability.activationScript as string,
+							[potentialFoamExecutable],
+							"aerotui-openfoam-potential-init",
+						);
+						emit(emitEvent, "launching", "Initializing flow field with potentialFoam");
+						let initResult: RunCommandTreeResult;
+						try {
+							initResult = await runOpenFOAMCommand(solverRun, {
+								args: initCommand,
+								cwd: caseDir,
+								timeout: Math.min(solverTimeoutMs, OPENFOAM_POTENTIAL_INIT_TIMEOUT_MS),
+								maxOutputBytes: MAXIMUM_PROCESS_OUTPUT_BYTES,
+								signal: request.signal,
+								stdio: "pipe",
+								stdin: "ignore",
+							});
+						} catch (error) {
+							if (error instanceof CfdError) throw error;
+							throw new CfdError("launch-failure", "OpenFOAM potentialFoam initialization failed", {
+								backend: "openfoam",
+								cause: error,
+							});
+						}
+						if (!initResult.success) {
+							throw ownedProcessFailure(initResult);
+						}
+						if (request.signal.aborted) {
+							throw new CfdError("cancellation", "OpenFOAM execution was cancelled", {
+								backend: "openfoam",
+								retryable: false,
+							});
+						}
+					}
 					const command = createActivatedOpenFOAMCommand(
 						capability.activationScript as string,
 						[executable],

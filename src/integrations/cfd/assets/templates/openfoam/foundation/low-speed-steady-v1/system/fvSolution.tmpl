@@ -8,8 +8,13 @@ FoamFile
 solvers
 {
     p { solver GAMG; tolerance 1e-8; relTol 0.05; smoother GaussSeidel; }
+    Phi { solver GAMG; tolerance 1e-8; relTol 0.01; smoother GaussSeidel; }
     U { solver smoothSolver; smoother GaussSeidel; nSweeps 2; tolerance 1e-10; relTol 0.05; }
     nuTilda { solver smoothSolver; smoother GaussSeidel; nSweeps 2; tolerance 1e-10; relTol 0.05; }
+}
+potentialFlow
+{
+    nNonOrthogonalCorrectors 3;
 }
 SIMPLE
 {

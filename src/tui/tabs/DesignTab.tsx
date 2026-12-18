@@ -492,20 +492,24 @@ function DesignToolsPanel(props: {
 	});
 
 	return (
-		<box padding={1} flexDirection="column">
-			<text fg="#ffaa00" attributes={TextAttributes.BOLD}>
-				GDES Tools
-			</text>
-			<box height={1} />
-
-			<Show when={props.editing}>
-				<text fg="#ff8800" attributes={TextAttributes.BOLD}>
-					[EDIT] ←→ adjust
+		<box height="100%" padding={1} flexDirection="column">
+			<box flexDirection="column" flexShrink={0}>
+				<text fg="#ffaa00" attributes={TextAttributes.BOLD}>
+					GDES Tools
 				</text>
 				<box height={1} />
-			</Show>
 
-			<Show when={props.mode === "modify"}>
+				<Show when={props.editing}>
+					<text fg="#ff8800" attributes={TextAttributes.BOLD}>
+						[EDIT] ←→ adjust
+					</text>
+					<box height={1} />
+				</Show>
+			</box>
+
+			<scrollbox flexGrow={1} minHeight={0} scrollX={false}>
+				<box flexDirection="column" flexShrink={0}>
+					<Show when={props.mode === "modify"}>
 				<Show
 					when={airfoil()}
 					fallback={<text fg="#666666">Select airfoil first</text>}
@@ -867,9 +871,12 @@ function DesignToolsPanel(props: {
 				</Show>
 				<text fg="#888888">[Esc] exit compare</text>
 			</Show>
+				</box>
+			</scrollbox>
 
-			<box flexGrow={1} />
-			<text fg="#555555">[v] view: {props.displayMode}</text>
+			<box flexShrink={0}>
+				<text fg="#555555">[v] view: {props.displayMode}</text>
+			</box>
 		</box>
 	);
 }
@@ -1417,12 +1424,16 @@ function DesignActionsPanel(props: {
 	});
 
 	return (
-		<box padding={1} flexDirection="column">
-			<text fg="#ffaa00" attributes={TextAttributes.BOLD}>
-				{props.mode === "compare" ? "Compare Info" : "Actions"}
-			</text>
-			<box height={1} />
+		<box height="100%" padding={1} flexDirection="column">
+			<box flexDirection="column" flexShrink={0}>
+				<text fg="#ffaa00" attributes={TextAttributes.BOLD}>
+					{props.mode === "compare" ? "Compare Info" : "Actions"}
+				</text>
+				<box height={1} />
+			</box>
 
+			<scrollbox flexGrow={1} minHeight={0} scrollX={false}>
+				<box flexDirection="column" flexShrink={0}>
 			{/* In-place analysis: baseline vs modified — the visible answer to
 			    "did my modification help?" (press a anywhere in the tab). */}
 			<Show when={props.mode !== "compare" && props.designAnalysis}>
@@ -1606,7 +1617,7 @@ function DesignActionsPanel(props: {
 					<text fg="#ffff00">Analyzing...</text>
 				</Show>
 
-				<box flexGrow={1} />
+				<box height={1} />
 				<text fg="#555555">────────────</text>
 				<Show when={props.compareLockedA && props.compareLockedB}>
 					<text fg="#00ff88">[a] quick | [p] polar</text>
@@ -1648,7 +1659,7 @@ function DesignActionsPanel(props: {
 						[d] Discard
 					</text>
 
-					<box flexGrow={1} />
+					<box height={1} />
 
 					<text fg="#555555">────────────</text>
 					<text fg="#888888">Mode: {props.mode}</text>
@@ -1657,6 +1668,8 @@ function DesignActionsPanel(props: {
 					</Show>
 				</Show>
 			</Show>
+				</box>
+			</scrollbox>
 		</box>
 	);
 }

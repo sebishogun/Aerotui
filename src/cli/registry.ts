@@ -35,9 +35,10 @@ export const CLI_COMMANDS: CliCommand[] = [
 		display: "doctor",
 		summary: "Report dependency evidence; optionally verify selected features",
 		usage: [
-			"aerotui doctor [--json]",
+			"aerotui doctor [--all] [--json]",
 			"aerotui doctor --feature neuralfoil --verify [--json]",
 			"--feature <id>       Repeat to check multiple features; default: core + optional inventory",
+			"--all                List unchecked optional providers and tools in text output",
 			"--verify             Run bounded functional checks instead of detection only",
 			"--check-timeout-ms   Total report deadline in milliseconds (1–120000)",
 		],

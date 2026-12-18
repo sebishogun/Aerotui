@@ -240,13 +240,14 @@ describe("documentation and in-app guidance synchronization", () => {
 		);
 	});
 
-	test("README launches the TUI from source and does not claim the compiled binary is a TUI", () => {
+	test("README accurately documents both the standalone compiled binary and source development routes", () => {
 		const readme = readRepoFile("README.md");
-		expect(readme).not.toMatch(/\.\/aerotui\s+# Compiled binary/);
-		expect(readme).not.toMatch(/bun run build && \.\/aerotui/);
+		expect(readme).not.toContain("JSX pipeline is not compiled into the binary");
+		expect(readme).not.toMatch(/the TUI itself always runs from source under Bun/);
 		expect(readme).toContain("bun run dev");
 		expect(readme).toContain("bun run start");
-		expect(readme).toMatch(/\.\/aerotui\s+# Compiled headless CLI/);
+		expect(readme).toContain("./aerotui");
+		expect(readme).toContain("bun run build");
 	});
 
 	test("ARCHITECTURE describes the auto-managed NeuralFoil bridge, not a manual start script", () => {
