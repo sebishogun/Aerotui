@@ -6,6 +6,8 @@ export * from "./neuralfoil/engine";
 export * from "./validation";
 export * from "./stall-detection";
 export * from "./cache";
+export * from "./screener";
+export * from "./lifting-line";
 export { analyze, generatePolar, generatePolarSweep, selectEngine } from "./router";
 
 // XFOIL exports

@@ -9,7 +9,7 @@
 [![Bun](https://img.shields.io/badge/runtime-Bun-fbf0df?style=flat-square&logo=bun&logoColor=black)](https://bun.sh)
 
 > [!NOTE]
-> **Active work in progress.** AeroTUI is under active development. Core 2D analysis (analytical fallback, NeuralFoil, XFOIL), mission-constrained airfoil screening, geometry design & git history, OpenVSP 3D, multi-provider AI Chat with interactive tool-call approval, the offline 21-module Learn course, headless CLI, and 60 MCP tools are usable today. OpenFOAM / SU2 CFD (`diagnostic-only`) is experimental and marked `·dev` in the TUI. See [Status](#status) and the [Release Roadmap](docs/roadmap/RELEASE_ROADMAP.md) for the exact breakdown.
+> **Active work in progress.** AeroTUI is under active development. Core 2D analysis (analytical fallback, NeuralFoil, XFOIL), mission-constrained airfoil screening, 3D Prandtl Lifting-Line finite-wing + ISO 2533 ISA flight loads, geometry design & git history, OpenVSP 3D, multi-provider AI Chat with interactive tool-call approval, the offline 21-module Learn course, headless CLI, and 61 MCP tools are usable today. OpenFOAM / SU2 CFD (`diagnostic-only`) is experimental and marked `·dev` in the TUI. See [Status](#status) and the [Release Roadmap](docs/roadmap/RELEASE_ROADMAP.md) for the exact breakdown.
 
 **[Website](https://sebishogun.github.io/Aerotui/)** · **[Philosophy](#philosophy)** · **[Visual Walkthrough](#visual-walkthrough--how-to-use-aerotui)** · **[Install](#install)** · **[First 60 Seconds](#first-60-seconds-onboarding)** · **[Built-in Learn Course](#learn--a-free-aerodynamics-course-built-into-the-app)** · **[Status](#status)**
 
@@ -24,7 +24,7 @@ AeroTUI is built around five deliberate ideas:
 1. **Terminal-native craftsmanship (like Neovim, lazygit & Ghostty).** You should never have to bounce between five heavy GUIs just to browse an airfoil, run a viscous polar, tweak camber, compare versions, and export a figure. Everything stays fast, keyboard-driven, and composable in one terminal.
 2. **Honest physics over marketing.** Aerodynamic tools should never bluff. The status bar always tells you *which engine actually answered* (flagging amber whenever the zero-dependency analytical estimator stepped in). Experimental CFD (`OpenFOAM` / `SU2`) is explicitly labeled `diagnostic-only` until formally verified against benchmark qualification evidence.
 3. **Learn first, automate second.** AeroTUI ships a **free, offline 21-module aerodynamics course** (`Shift+L`) and guided exercises (`:start`) directly inside the binary — because understanding *why* a boundary layer separates or a mesh fails matters far more than clicking a button.
-4. **Human-first & agent-ready from one binary.** The exact same standalone executable powers the interactive TUI (`aerotui`), reproducible headless CLI scripts (`aerotui polar ... --json` / `.xlsx` / `.py` / `.plr`, `aerotui screen ...`), and **60 MCP tools** (`aerotui --mcp`) for AI coding agents — with zero Bun or Zig required on a student's machine.
+4. **Human-first & agent-ready from one binary.** The exact same standalone executable powers the interactive TUI (`aerotui`), reproducible headless CLI scripts (`aerotui polar ... --json` / `.xlsx` / `.py` / `.plr`, `aerotui screen ...`, `aerotui wing ...`), and **61 MCP tools** (`aerotui --mcp`) for AI coding agents — with zero Bun or Zig required on a student's machine.
 5. **Open, inspectable, and built in public.** AeroTUI is an **active work in progress** released under the MIT license. Contributions from students, aerodynamicists, and educators — whether code, bug reports, or curriculum improvements — are always welcome (see [CONTRIBUTING.md](./CONTRIBUTING.md)).
 
 ## What It Does
@@ -75,7 +75,7 @@ AeroTUI is a lazygit-style terminal application for airfoil analysis and design,
   previews rendered natively in the terminal, responsive to resize.
 - **Polar vault**: save, compare, and export analysis results (JSON, CSV,
   XFOIL `.plr` interop with XFLR5/pyXFOIL).
-- **60 MCP tools**: full AI agent integration via Model Context Protocol
+- **61 MCP tools**: full AI agent integration via Model Context Protocol
 - **AI chat tab**: multi-provider LLM chat (Anthropic, OpenAI, Gemini, Ollama,
   llama.cpp, LM Studio, vLLM) and AI CLI agents (OpenCode, Crush, pi, Claude
   Code) with live workspace context, `/context`/`/model`/`/tools`/`/export`
@@ -458,7 +458,7 @@ bun run mcp          # Start MCP server
 | Design tools (GDES-like) + inverse design (MDES/QDES) | ✅ Stable |
 | Vault — save / compare / export polars | ✅ Stable |
 | Graphics — Kitty/Sixel previews, polar plots, boundary-layer panel | ✅ Stable |
-| MCP server (60 tools) | ✅ Stable — bring your own API key |
+| MCP server (61 tools) | ✅ Stable — bring your own API key |
 | AI chat tab | ✅ Stable — bring your own API key or local LLM / AI CLI |
 | CLI — analyze, polar, screen, cp, bl, vault, design, batch, `doctor` | ✅ Stable |
 | OpenVSP — 3D geometry + VSPAERO | 🟡 Works; needs OpenVSP installed (Wayland needs the X11 fallback) |

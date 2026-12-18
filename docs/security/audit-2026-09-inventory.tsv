@@ -195,6 +195,7 @@ src/__tests__/analysis/cfd-engine-routing.test.ts	3	pending
 src/__tests__/analysis/engine-selection.test.ts	3	pending
 src/__tests__/analysis/hinge-moment.test.ts	3	pending
 src/__tests__/analysis/kulfan-convention.test.ts	3	pending
+src/__tests__/analysis/lifting-line.test.ts	3	reviewed-clean
 src/__tests__/analysis/neuralfoil-bridge.test.ts	3	pending
 src/__tests__/analysis/neuralfoil-import-side-effects.test.ts	3	pending
 src/__tests__/analysis/neuralfoil-server.test.ts	3	pending
@@ -239,6 +240,7 @@ src/__tests__/config/theme.test.ts	4	pending
 src/__tests__/core/airfoil.test.ts	8	pending
 src/__tests__/core/alpha-distribution.test.ts	5	pending
 src/__tests__/core/alpha-presets.test.ts	8	pending
+src/__tests__/core/atmosphere.test.ts	8	reviewed-clean
 src/__tests__/core/atomic-write.test.ts	8	pending
 src/__tests__/core/chord-paneling.test.ts	8	pending
 src/__tests__/core/command-exists.test.ts	4	pending
@@ -533,6 +535,7 @@ src/ai/tools.ts	7	reviewed-clean
 src/analysis/cache.ts	3	pending
 src/analysis/cfd-engine.ts	3	pending
 src/analysis/index.ts	3	pending
+src/analysis/lifting-line.ts	3	reviewed-clean
 src/analysis/neuralfoil/engine.ts	3	pending
 src/analysis/neuralfoil/python-bridge.ts	3	pending
 src/analysis/router.ts	3	pending
@@ -573,6 +576,7 @@ src/core/airfoil-library.ts	8	pending
 src/core/airfoil.ts	8	pending
 src/core/alpha-distribution.ts	5	pending
 src/core/alpha-presets.ts	8	pending
+src/core/atmosphere.ts	8	reviewed-clean
 src/core/atomic-write.ts	8	pending
 src/core/cfd-status.ts	8	pending
 src/core/chat-auto-namer.ts	7	pending

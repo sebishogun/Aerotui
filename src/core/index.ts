@@ -73,3 +73,14 @@ export {
 	type ComparisonSummary,
 	type PolarComparison,
 } from "./comparison";
+
+// ISO 2533 Standard Atmosphere & Flight Conditions
+export {
+	standardAtmosphere,
+	computeFlightConditions,
+	ISA_MIN_ALTITUDE_M,
+	ISA_MAX_ALTITUDE_M,
+	type AtmosphereState,
+	type FlightConditionInput,
+	type FlightConditions,
+} from "./atmosphere";
