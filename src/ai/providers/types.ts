@@ -4,6 +4,7 @@
  */
 
 import type { ChatMessage, ChatContext, StreamCallbacks } from "../client";
+import type { ChatToolRuntime } from "../tools";
 
 // =============================================================================
 // Provider Configuration
@@ -62,6 +63,8 @@ export interface ProviderRequestOptions {
 	hardTimeoutMs?: number;
 	/** Non-streaming chat: body-read stall watchdog (default 60s). */
 	idleTimeoutMs?: number;
+	/** Optional in-process tool runtime with interactive user approval. */
+	tools?: ChatToolRuntime;
 }
 
 // =============================================================================

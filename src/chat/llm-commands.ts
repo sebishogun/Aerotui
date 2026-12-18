@@ -6,6 +6,7 @@
 
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { ToolApprovalPolicy } from "../ai/tools";
 import { getDataDir } from "../core/paths";
 import type { ChatMessage } from "../core/types";
 import type { SlashCommand } from "../tui/components/SlashMenu";
@@ -13,14 +14,47 @@ import type { SlashCommand } from "../tui/components/SlashMenu";
 export const LLM_SLASH_COMMANDS: readonly SlashCommand[] = Object.freeze([
 	{ name: "/context", description: "Show live workspace context (airfoil, polar, CFD, FEA, VSP)" },
 	{ name: "/model", description: "Show or switch the active LLM model (/model <id>)" },
+	{ name: "/tools", description: "Configure built-in tool approval (/tools [ask|auto|off])" },
 	{ name: "/export", description: "Export this chat transcript to Markdown" },
 	{ name: "/clear", description: "Clear conversation and start a fresh session" },
 	{ name: "/help", description: "List built-in LLM chat slash commands" },
 ]);
 
 export interface ParsedLlmSlashCommand {
-	readonly name: "/context" | "/model" | "/export" | "/clear" | "/help";
+	readonly name: "/context" | "/model" | "/tools" | "/export" | "/clear" | "/help";
 	readonly arg: string;
+}
+
+/** Parse `/tools <arg>` into a canonical tool-approval policy, or null if unrecognized. */
+export function parseToolPolicyArg(arg: string): ToolApprovalPolicy | null {
+	switch (arg.trim().toLowerCase()) {
+		case "ask":
+		case "confirm":
+		case "prompt":
+			return "ask";
+		case "auto":
+		case "auto-read":
+		case "read":
+			return "auto-read";
+		case "off":
+		case "disable":
+		case "disabled":
+		case "none":
+			return "off";
+		default:
+			return null;
+	}
+}
+
+export function formatToolPolicyLabel(policy: ToolApprovalPolicy): string {
+	switch (policy) {
+		case "ask":
+			return "ask (confirm every tool call)";
+		case "auto-read":
+			return "auto-read (auto-allow read/analysis; always confirm vault writes)";
+		case "off":
+			return "off (built-in tools disabled)";
+	}
 }
 
 const KNOWN_COMMANDS = new Set<string>(LLM_SLASH_COMMANDS.map((c) => c.name));

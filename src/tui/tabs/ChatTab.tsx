@@ -24,14 +24,31 @@ import {
 	onMount,
 } from "solid-js";
 import { formatContext, type ChatContext } from "../../ai/client";
+import type {
+	ChatToolCall,
+	ChatToolDefinition,
+	ChatToolExecutionResult,
+	ChatToolRuntime,
+	ToolApprovalDecision,
+	ToolApprovalPolicy,
+} from "../../ai/tools";
 import type { ChatMessage } from "../../core/types";
 import { interruptChatRequest } from "../chat-session-actions";
 import {
 	LLM_SLASH_COMMANDS,
 	exportChatTranscript,
 	formatLlmHelpMarkdown,
+	formatToolPolicyLabel,
 	parseLlmSlashCommand,
+	parseToolPolicyArg,
 } from "../../chat/llm-commands";
+import {
+	CHAT_TOOL_DEFINITIONS,
+	executeChatTool,
+	formatToolCallPreview,
+	formatToolProvenanceLines,
+	shouldAutoApprove,
+} from "../../chat/tool-runtime";
 import { cfdControls } from "../stores/cfdControlsStore";
 import { feaSolve } from "../stores/vspStore";
 import { safetyFactor as feaSafetyFactor } from "../../integrations/openvsp/fea-solve";
@@ -73,6 +90,15 @@ let detectionCache: {
 	providers: ProviderStatus[];
 	cliTools: AICliStatus[];
 } | null = null;
+
+// Built-in LLM tool approval policy persists across tab remounts.
+const [llmToolPolicy, setLlmToolPolicy] = createSignal<ToolApprovalPolicy>("ask");
+
+export interface PendingToolApproval {
+	readonly call: ChatToolCall;
+	readonly definition: ChatToolDefinition;
+	readonly preview: string;
+}
 import {
 	type ProviderType,
 	type ProviderStatus,
@@ -706,6 +732,14 @@ export function MainChatPanel(props: {
 	showThinking: boolean;
 	/** User stop: abort the run and preserve any partial response. */
 	onInterrupt: () => void;
+	/** Active interactive tool-call approval prompt (direct LLM mode). */
+	pendingApproval?: PendingToolApproval | null;
+	/** Resolve the active tool-call approval prompt. */
+	onResolveApproval?: (decision: ToolApprovalDecision) => void;
+	/** Tool currently executing in-process during this turn. */
+	activeToolLabel?: string | null;
+	/** Completed tool calls in the active streaming turn. */
+	turnToolResults?: readonly ChatToolExecutionResult[];
 }) {
 	// The chat input is "engaged" when its panel is selected (focus the centre
 	// panel with `l`, press Enter to engage). While engaged, the textbox is focused
@@ -734,8 +768,12 @@ export function MainChatPanel(props: {
 	});
 
 	createEffect(() => {
-		// Tell the global handler to let keystrokes through to the focused input.
-		setInputMode(state.activeTab === "chat" && engaged() && canCompose());
+		// Tell the global handler to let keystrokes through to the focused input
+		// (or active tool-call approval prompt so global hotkeys never hijack y/a/n/Esc).
+		setInputMode(
+			state.activeTab === "chat" &&
+				((engaged() && canCompose()) || Boolean(props.pendingApproval)),
+		);
 	});
 
 	// In vim mode a single Esc means "insert → normal" (handled inside VimInput),
@@ -750,6 +788,28 @@ export function MainChatPanel(props: {
 		if (isAnyOverlayOpen())
 			return;
 		if (state.activeTab !== "chat") return;
+
+		// Interactive tool-call approval prompt owns y / a / n / Enter / Esc while visible.
+		if (props.pendingApproval && !key.ctrl && !key.meta) {
+			const tier = props.pendingApproval.definition.tier;
+			if (key.name === "y" || key.name === "return") {
+				key.stopPropagation();
+				props.onResolveApproval?.("allow");
+				return;
+			}
+			if (key.name === "a" && tier !== "mutating") {
+				key.stopPropagation();
+				props.onResolveApproval?.("allow-read-only");
+				return;
+			}
+			if (key.name === "n" || key.name === "escape") {
+				key.stopPropagation();
+				props.onResolveApproval?.("deny");
+				return;
+			}
+			return;
+		}
+
 		if (!canCompose() && state.focusedPanel === "main" && (key.name === "pageup" || key.name === "pagedown")) {
 			key.stopPropagation();
 			setupScroll?.scrollBy((key.name === "pageup" ? -1 : 1) * Math.max(1, (setupScroll?.viewport.height ?? 1) - 1));
@@ -860,7 +920,7 @@ export function MainChatPanel(props: {
 		>
 			<box flexDirection="row" flexShrink={0}>
 				<text flexGrow={1} flexShrink={0} fg="#00aaff" attributes={TextAttributes.BOLD}>
-					AI Assistant <span style={{ fg: "#ffaa00" }}>· WIP</span>
+					AI Assistant
 				</text>
 				<Show when={canCompose()}>
 					<box onMouseDown={() => props.onToggleVim()} width={5} flexShrink={0}>
@@ -873,7 +933,7 @@ export function MainChatPanel(props: {
 			<Show when={props.chatMode !== "llm" || props.providerName}>
 				<text flexShrink={0} fg={getModeColor()}>{getModeDisplay()}{props.chatMode !== "llm" ? " · headless" : ""}</text>
 			</Show>
-			<text flexShrink={0} fg="#888888">Experimental AI integration.</text>
+			<text flexShrink={0} fg="#888888">AI aerodynamics assistant.</text>
 			<box height={1} flexShrink={0} />
 
 			<Show
@@ -1022,6 +1082,21 @@ export function MainChatPanel(props: {
 												</text>
 											</box>
 										</Show>
+										{/* Live in-process tool provenance for this turn (direct LLM mode). */}
+										<Show when={(props.turnToolResults?.length ?? 0) > 0 || props.activeToolLabel}>
+											<box flexDirection="column" marginTop={1} marginBottom={1}>
+												<For each={props.turnToolResults ?? []}>
+													{(res) => (
+														<text fg={res.denied ? "#ffaa00" : res.ok ? "#00ff88" : "#ff6666"}>
+															{res.denied ? "⊘" : res.ok ? "⚙" : "✗"} {res.name} — {res.summary}
+														</text>
+													)}
+												</For>
+												<Show when={props.activeToolLabel}>
+													<text fg="#00aaff">⚙ Running {props.activeToolLabel}…</text>
+												</Show>
+											</box>
+										</Show>
 										{/* Same block styling as finished assistant bubbles. */}
 										<AssistantBlock>
 											{/* Render the live stream as markdown too, so it doesn't show
@@ -1051,6 +1126,44 @@ export function MainChatPanel(props: {
 					</text>
 				</Show>
 
+				{/* Interactive tool-call approval banner (direct LLM mode). */}
+				<Show when={props.pendingApproval}>
+					{(pending: () => PendingToolApproval) => {
+						const isMutating = () => pending().definition.tier === "mutating";
+						return (
+							<box
+								id="chat-tool-approval"
+								border
+								borderColor={isMutating() ? "#ff5555" : "#ffaa00"}
+								backgroundColor="#14122b"
+								paddingLeft={1}
+								paddingRight={1}
+								marginBottom={1}
+								flexDirection="column"
+								flexShrink={0}
+							>
+								<text fg={isMutating() ? "#ff7777" : "#ffaa00"} attributes={TextAttributes.BOLD}>
+									Tool approval · {pending().call.name} [{pending().definition.tier}]
+								</text>
+								<text fg="#cccccc">{pending().preview}</text>
+								<box flexDirection="row" gap={2} flexShrink={0}>
+									<box onMouseDown={() => props.onResolveApproval?.("allow")}>
+										<text fg="#00ff88" attributes={TextAttributes.BOLD}>[y/Enter] Allow</text>
+									</box>
+									<Show when={!isMutating()}>
+										<box onMouseDown={() => props.onResolveApproval?.("allow-read-only")}>
+											<text fg="#00aaff" attributes={TextAttributes.BOLD}>[a] Auto read/analysis</text>
+										</box>
+									</Show>
+									<box onMouseDown={() => props.onResolveApproval?.("deny")}>
+										<text fg="#ff6666" attributes={TextAttributes.BOLD}>[n/Esc] Deny</text>
+									</box>
+								</box>
+							</box>
+						);
+					}}
+				</Show>
+
 				{/* Input — VimInput owns the border, the wrapped rows, the scrollbar
 				    and BOTH editing modes (vimMode=false = plain insert-only). The
 				    wrapper box is the slash menu's ANCHOR (opencode pattern): the
@@ -1060,8 +1173,8 @@ export function MainChatPanel(props: {
 						value={props.input}
 						onInput={props.onInputChange}
 						onSubmit={props.onSend}
-						enabled={engaged()}
-						focused={engaged()}
+						enabled={engaged() && !props.pendingApproval}
+						focused={engaged() && !props.pendingApproval}
 						placeholder={engaged() ? "Type a message — Enter to send · Esc to exit" : "Press Enter to type"}
 						isStreaming={props.isStreaming}
 						vimMode={props.vimMode}
@@ -1686,9 +1799,44 @@ export function ChatTab() {
 	// Stage tracking for headless mode
 	const [currentStage, setCurrentStage] = createSignal<AICliStage>("idle");
 
+	// Interactive tool-call approval & provenance for direct LLM mode
+	const [pendingApproval, setPendingApproval] = createSignal<PendingToolApproval | null>(null);
+	const [activeToolLabel, setActiveToolLabel] = createSignal<string | null>(null);
+	const [turnToolResults, setTurnToolResults] = createSignal<ChatToolExecutionResult[]>([]);
+	let resolvePendingApprovalFn: ((decision: ToolApprovalDecision) => void) | null = null;
+
+	const resolveToolApproval = (decision: ToolApprovalDecision): void => {
+		const resolver = resolvePendingApprovalFn;
+		resolvePendingApprovalFn = null;
+		setPendingApproval(null);
+		if (decision === "allow-read-only") {
+			setLlmToolPolicy("auto-read");
+			setStatusMessage("Tools: auto-allow read/analysis enabled (vault writes still confirm)");
+		}
+		resolver?.(decision);
+	};
+
+	const resetTurnToolState = (): void => {
+		if (resolvePendingApprovalFn) {
+			const resolver = resolvePendingApprovalFn;
+			resolvePendingApprovalFn = null;
+			setPendingApproval(null);
+			resolver("deny");
+		} else {
+			setPendingApproval(null);
+		}
+		setActiveToolLabel(null);
+		setTurnToolResults([]);
+	};
+
+	onCleanup(() => {
+		resetTurnToolState();
+	});
+
 	// The controller lives in the store module so tab unmounts cannot orphan an
 	// in-flight provider or agent process.
 	const interruptStream = (): void => {
+		resetTurnToolState();
 		const result = interruptChatRequest({
 			sessionId: currentSessionId(),
 			messages: messages(),
@@ -2166,14 +2314,14 @@ export function ChatTab() {
 
 		const mode = chatMode();
 
-		// Direct LLM built-in slash commands (/context, /model, /export, /clear, /help).
+		// Direct LLM built-in slash commands (/context, /model, /tools, /export, /clear, /help).
 		if (mode === "llm") {
 			const parsedCmd = parseLlmSlashCommand(text);
 			if (state.chatSlashMenuOpen && !parsedCmd) {
 				const cmds = filterSlashCommands(LLM_SLASH_COMMANDS, text);
 				const cmd = cmds[state.chatSlashMenuIndex];
 				if (cmd) {
-					setInput(cmd.name === "/model" ? `${cmd.name} ` : cmd.name);
+					setInput(cmd.name === "/model" || cmd.name === "/tools" ? `${cmd.name} ` : cmd.name);
 					setChatSlashMenuDismissed(true);
 					setChatSlashMenuOpen(false);
 					return;
@@ -2248,6 +2396,36 @@ export function ChatTab() {
 					} catch (err) {
 						setStatusMessage(`Failed to switch model: ${err instanceof Error ? err.message : String(err)}`);
 					}
+					return;
+				}
+				if (parsedCmd.name === "/tools") {
+					if (!parsedCmd.arg) {
+						const toolRows = CHAT_TOOL_DEFINITIONS.map(
+							(t) => `- \`${t.name}\` \`[${t.tier}]\` — ${t.description}`,
+						);
+						pushLocalNotice(
+							[
+								`**LLM Tool Approval Policy:** ${formatToolPolicyLabel(llmToolPolicy())}`,
+								"",
+								"Switch with `/tools ask`, `/tools auto`, or `/tools off`.",
+								"",
+								"**Built-in tools:**",
+								...toolRows,
+							].join("\n"),
+							`Tools policy: ${llmToolPolicy()}`,
+						);
+						return;
+					}
+					const nextPolicy = parseToolPolicyArg(parsedCmd.arg);
+					if (!nextPolicy) {
+						setStatusMessage("Usage: /tools ask | auto | off");
+						return;
+					}
+					setLlmToolPolicy(nextPolicy);
+					pushLocalNotice(
+						`Updated LLM tool approval policy to **${formatToolPolicyLabel(nextPolicy)}**.`,
+						`Tools policy: ${nextPolicy}`,
+					);
 					return;
 				}
 			}
@@ -2415,6 +2593,59 @@ export function ChatTab() {
 		}
 
 		const context: ChatContext = buildLiveChatContext();
+		resetTurnToolState();
+
+		const toolRuntime: ChatToolRuntime | undefined =
+			llmToolPolicy() === "off"
+				? undefined
+				: {
+						tools: CHAT_TOOL_DEFINITIONS,
+						maxRounds: 5,
+						requestApproval: (call, definition, signal) => {
+							if (signal?.aborted) return Promise.resolve("deny");
+							if (shouldAutoApprove(llmToolPolicy(), definition.tier)) {
+								return Promise.resolve("allow");
+							}
+							return new Promise<ToolApprovalDecision>((resolve) => {
+								let settled = false;
+								const settle = (decision: ToolApprovalDecision): void => {
+									if (settled) return;
+									settled = true;
+									signal?.removeEventListener("abort", onAbort);
+									resolvePendingApprovalFn = null;
+									setPendingApproval(null);
+									resolve(decision);
+								};
+								const onAbort = (): void => settle("deny");
+								signal?.addEventListener("abort", onAbort, { once: true });
+								resolvePendingApprovalFn = settle;
+								setPendingApproval({
+									call,
+									definition,
+									preview: formatToolCallPreview(call, 96),
+								});
+								setStatusMessage(
+									`Tool approval required: ${call.name} ([y] allow · [n] deny)`,
+								);
+							});
+						},
+						execute: (call, signal) => executeChatTool(call, signal),
+						onToolStart: (call) => {
+							if (!isChatRequestActive(requestController)) return;
+							setActiveToolLabel(call.name);
+							setStatusMessage(`Running tool: ${call.name}…`);
+						},
+						onToolResult: (result) => {
+							if (!isChatRequestActive(requestController)) return;
+							setActiveToolLabel(null);
+							setTurnToolResults((prev) => [...prev, result]);
+							setStatusMessage(
+								result.denied
+									? `Denied tool: ${result.name}`
+									: `${result.name}: ${result.summary}`,
+							);
+						},
+					};
 
 		// Stream response using the active provider. messages() ALREADY includes
 		// userMessage (setMessages above is synchronous) — don't append it again or
@@ -2432,12 +2663,18 @@ export function ChatTab() {
 				// If the session changed while streaming (clearChat started a new one),
 				// discard this completion — don't splice the old reply into the new chat.
 				if (!isChatRequestActive(requestController) || currentSessionId() !== sessionId) return;
-				if (!fullResponse.trim()) {
+				const provenance = formatToolProvenanceLines(turnToolResults());
+				const combinedContent = provenance
+					? fullResponse.trim()
+						? `${provenance}\n\n${fullResponse}`
+						: provenance
+					: fullResponse;
+				if (!combinedContent.trim()) {
 					setStatusMessage("Model returned no text");
 				}
 				const assistantMessage: ChatMessage = {
 					role: "assistant",
-					content: fullResponse,
+					content: combinedContent,
 					timestamp: new Date(),
 					author: assistantLabel(),
 				};
@@ -2451,27 +2688,30 @@ export function ChatTab() {
 				setMessages((prev) => [...prev, final]);
 				setStreamingResponse("");
 				setIsStreaming(false);
+				resetTurnToolState();
 				completeChatRequest(requestController);
 
 				// Save to DB and try auto-naming
 				const sid = currentSessionId();
 				if (sid) {
-					chatDB.addMessage(sid, "assistant", fullResponse);
+					chatDB.addMessage(sid, "assistant", combinedContent);
 					tryAutoName(sid);
 					loadStoredSessions();
 				}
 			},
 			onError: (error) => {
 				if (!isChatRequestActive(requestController)) return;
+				resetTurnToolState();
 				completeChatRequest(requestController);
 				setStatusMessage(`AI Error: ${error.message}`);
 				setIsStreaming(false);
 				setStreamingResponse("");
 			},
-		}, { signal: requestController.signal });
+		}, { signal: requestController.signal, tools: toolRuntime });
 		} catch (err) {
 			// streamChat rejected outside its onError path — never leave the chat stuck.
 			if (!isChatRequestActive(requestController)) return;
+			resetTurnToolState();
 			completeChatRequest(requestController);
 			setStatusMessage(`AI Error: ${err instanceof Error ? err.message : String(err)}`);
 			setIsStreaming(false);
@@ -2480,6 +2720,7 @@ export function ChatTab() {
 	};
 
 	const clearChat = () => {
+		resetTurnToolState();
 		cancelActiveChatRequest();
 		setMessages([]);
 		setStreamingResponse("");
@@ -2702,6 +2943,10 @@ export function ChatTab() {
 				onJumpToMessage={jumpToMessageId}
 				showThinking={state.chatShowThinking}
 				onInterrupt={interruptStream}
+				pendingApproval={pendingApproval()}
+				onResolveApproval={resolveToolApproval}
+				activeToolLabel={activeToolLabel()}
+				turnToolResults={turnToolResults()}
 			/>
 		),
 		results: (

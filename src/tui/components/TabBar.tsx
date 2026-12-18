@@ -38,7 +38,7 @@ export const TABS: Tab[] = [
 	{ id: "vsp", label: "VSP", shortcut: "4" },
 	{ id: "cfd", label: "CFD", shortcut: "5", wip: true },
 	{ id: "vault", label: "Vault", shortcut: "6" },
-	{ id: "chat", label: "Chat", shortcut: "7", wip: true },
+	{ id: "chat", label: "Chat", shortcut: "7" },
 	{ id: "git", label: "Git", shortcut: "8" },
 ];
 

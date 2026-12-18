@@ -1,0 +1,725 @@
+/**
+ * Built-in in-process AeroTUI tools for direct LLM Chat mode.
+ *
+ * Exposes a focused, bounded set of aerodynamic and vault operations directly
+ * to LLM providers (Anthropic, OpenAI, Gemini, local OpenAI-compatible servers)
+ * with explicit safety tiers and interactive user approval.
+ */
+
+import type {
+	ChatToolCall,
+	ChatToolDefinition,
+	ChatToolExecutionResult,
+	ToolApprovalPolicy,
+	ToolSafetyTier,
+} from "../ai/tools";
+import { analyze, generatePolar } from "../analysis/router";
+import { createAirfoil } from "../core/airfoil";
+import { getDefaultVaultDir } from "../core/paths";
+import { tryAnalyzePolar } from "../core/polar";
+import type { EngineType } from "../core/types";
+import { VaultManager } from "../core/vault";
+import {
+	ensureDatabaseInitialized,
+	getAirfoilDatabaseAsync,
+	searchAirfoilsAsync,
+} from "../data/airfoil-database";
+
+const MAX_TOOL_OUTPUT_CHARS = 16_000;
+const MAX_POLAR_POINTS = 121;
+const MAX_COMPARE_POINTS = 61;
+const ALLOWED_ENGINES = new Set<EngineType>(["auto", "neuralfoil", "xfoil", "analytical"]);
+
+export const CHAT_TOOL_DEFINITIONS: readonly ChatToolDefinition[] = Object.freeze<ChatToolDefinition[]>([
+	{
+		name: "list_airfoils",
+		description:
+			"Search or list airfoils in AeroTUI's built-in UIUC/NACA database by name query and/or category.",
+		tier: "read-only",
+		inputSchema: {
+			type: "object",
+			properties: {
+				query: {
+					type: "string",
+					description: "Optional substring search (e.g. 'naca 24', 'clark', 'eppler', 'selig').",
+				},
+				category: {
+					type: "string",
+					description:
+						"Optional category filter (symmetric, general-aviation, high-lift, low-reynolds, laminar, glider, rc-aircraft, wind-turbine, propeller, transonic, supercritical).",
+				},
+				limit: {
+					type: "number",
+					description: "Maximum number of results to return (1-50, default 15).",
+				},
+			},
+		},
+	},
+	{
+		name: "analyze_airfoil",
+		description:
+			"Run a single-point 2D aerodynamic analysis (CL, CD, CM, L/D, transition locations) for a NACA or database airfoil.",
+		tier: "compute",
+		inputSchema: {
+			type: "object",
+			properties: {
+				airfoil: {
+					type: "string",
+					description: "Airfoil name or designation (e.g. 'NACA 2412', 'clark-y', 'e423').",
+				},
+				alpha: {
+					type: "number",
+					description: "Angle of attack in degrees (-30 to 30).",
+				},
+				Re: {
+					type: "number",
+					description: "Reynolds number (default 1000000).",
+				},
+				Mach: {
+					type: "number",
+					description: "Mach number (0 to 0.95, default 0).",
+				},
+				engine: {
+					type: "string",
+					enum: ["auto", "neuralfoil", "xfoil", "analytical"],
+					description: "Solver engine (default 'auto').",
+				},
+			},
+			required: ["airfoil", "alpha"],
+		},
+	},
+	{
+		name: "generate_polar",
+		description:
+			"Compute an alpha polar sweep (CL, CD, CM, L/D vs alpha) and summary characteristics (CL_max, LD_max, CD_min, alpha_0).",
+		tier: "compute",
+		inputSchema: {
+			type: "object",
+			properties: {
+				airfoil: {
+					type: "string",
+					description: "Airfoil name or designation (e.g. 'NACA 2412', 'clark-y').",
+				},
+				alpha_start: {
+					type: "number",
+					description: "Start angle of attack in degrees (default -4).",
+				},
+				alpha_end: {
+					type: "number",
+					description: "End angle of attack in degrees (default 14).",
+				},
+				alpha_step: {
+					type: "number",
+					description: "Angle increment in degrees (default 1).",
+				},
+				Re: {
+					type: "number",
+					description: "Reynolds number (default 1000000).",
+				},
+				Mach: {
+					type: "number",
+					description: "Mach number (default 0).",
+				},
+				engine: {
+					type: "string",
+					enum: ["auto", "neuralfoil", "xfoil", "analytical"],
+					description: "Solver engine (default 'auto').",
+				},
+			},
+			required: ["airfoil"],
+		},
+	},
+	{
+		name: "compare_airfoils",
+		description:
+			"Compare 2 to 4 airfoils over the same alpha sweep and Reynolds number, returning CL_max, LD_max, CD_min, and thickness/camber.",
+		tier: "compute",
+		inputSchema: {
+			type: "object",
+			properties: {
+				airfoils: {
+					type: "array",
+					items: { type: "string" },
+					description: "List of 2 to 4 airfoil names (e.g. ['NACA 2412', 'clark-y']).",
+				},
+				alpha_start: {
+					type: "number",
+					description: "Start angle of attack in degrees (default -2).",
+				},
+				alpha_end: {
+					type: "number",
+					description: "End angle of attack in degrees (default 12).",
+				},
+				alpha_step: {
+					type: "number",
+					description: "Angle increment in degrees (default 1).",
+				},
+				Re: {
+					type: "number",
+					description: "Reynolds number (default 1000000).",
+				},
+				engine: {
+					type: "string",
+					enum: ["auto", "neuralfoil", "xfoil", "analytical"],
+					description: "Solver engine (default 'auto').",
+				},
+			},
+			required: ["airfoils"],
+		},
+	},
+	{
+		name: "vault_list_polars",
+		description: "List saved polars stored in the user's AeroTUI Vault workspace.",
+		tier: "read-only",
+		inputSchema: {
+			type: "object",
+			properties: {
+				airfoil: {
+					type: "string",
+					description: "Optional airfoil name filter.",
+				},
+				limit: {
+					type: "number",
+					description: "Maximum entries to return (1-50, default 20).",
+				},
+			},
+		},
+	},
+	{
+		name: "vault_save_polar",
+		description:
+			"Compute a real AeroTUI polar for an airfoil and save it into the user's persistent Vault workspace (mutates workspace files).",
+		tier: "mutating",
+		inputSchema: {
+			type: "object",
+			properties: {
+				airfoil: {
+					type: "string",
+					description: "Airfoil name or designation (e.g. 'NACA 2412').",
+				},
+				Re: {
+					type: "number",
+					description: "Reynolds number (default 1000000).",
+				},
+				alpha_start: {
+					type: "number",
+					description: "Start alpha in degrees (default -4).",
+				},
+				alpha_end: {
+					type: "number",
+					description: "End alpha in degrees (default 14).",
+				},
+				alpha_step: {
+					type: "number",
+					description: "Alpha increment in degrees (default 1).",
+				},
+				Mach: {
+					type: "number",
+					description: "Mach number (default 0).",
+				},
+				engine: {
+					type: "string",
+					enum: ["auto", "neuralfoil", "xfoil", "analytical"],
+					description: "Solver engine (default 'auto').",
+				},
+				notes: {
+					type: "string",
+					description: "Optional notes stored alongside the polar.",
+				},
+				tags: {
+					type: "array",
+					items: { type: "string" },
+					description: "Optional tags for organizing the polar in the vault.",
+				},
+			},
+			required: ["airfoil"],
+		},
+	},
+]);
+
+const TOOL_BY_NAME = new Map<string, ChatToolDefinition>(
+	CHAT_TOOL_DEFINITIONS.map((def) => [def.name, def]),
+);
+
+export function getChatToolDefinition(name: string): ChatToolDefinition | undefined {
+	return TOOL_BY_NAME.get(name);
+}
+
+/**
+ * Policy check: `"mutating"` tools ALWAYS require explicit interactive approval,
+ * even when policy is `"auto-read"`.
+ */
+export function shouldAutoApprove(policy: ToolApprovalPolicy, tier: ToolSafetyTier): boolean {
+	if (policy !== "auto-read") return false;
+	return tier === "read-only" || tier === "compute";
+}
+
+/** Compact single-line representation of a tool call for the approval banner and logs. */
+export function formatToolCallPreview(call: ChatToolCall, maxChars = 100): string {
+	const entries = Object.entries(call.arguments).map(([k, v]) => {
+		const raw = typeof v === "string" ? JSON.stringify(v) : JSON.stringify(v ?? null);
+		return `${k}=${raw}`;
+	});
+	const full = `${call.name}(${entries.join(", ")})`;
+	if (full.length <= maxChars) return full;
+	return `${full.slice(0, Math.max(1, maxChars - 1))}…`;
+}
+
+/** Format compact Markdown provenance lines prepended to assistant replies that used tools. */
+export function formatToolProvenanceLines(results: readonly ChatToolExecutionResult[]): string {
+	if (results.length === 0) return "";
+	const lines = results.map((r) => {
+		const glyph = r.denied ? "⊘" : r.ok ? "⚙" : "✗";
+		return `> ${glyph} \`${r.name}\` — ${r.summary}`;
+	});
+	return lines.join("\n");
+}
+
+function clampOutput(payload: unknown): string {
+	const json = typeof payload === "string" ? payload : JSON.stringify(payload, null, 2);
+	if (json.length <= MAX_TOOL_OUTPUT_CHARS) return json;
+	return `${json.slice(0, MAX_TOOL_OUTPUT_CHARS - 20)}\n… [truncated]`;
+}
+
+function readString(args: Record<string, unknown>, key: string): string | undefined {
+	const val = args[key];
+	if (typeof val !== "string") return undefined;
+	const trimmed = val.trim();
+	return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function readFiniteNumber(
+	args: Record<string, unknown>,
+	key: string,
+	fallback?: number,
+): number | undefined {
+	const val = args[key];
+	if (val === undefined || val === null || val === "") return fallback;
+	const num = typeof val === "number" ? val : Number(val);
+	return Number.isFinite(num) ? num : undefined;
+}
+
+function readEngine(args: Record<string, unknown>): EngineType {
+	const raw = readString(args, "engine")?.toLowerCase();
+	if (raw && ALLOWED_ENGINES.has(raw as EngineType)) {
+		return raw as EngineType;
+	}
+	return "auto";
+}
+
+function safeLD(CL: number, CD: number): number | null {
+	if (!Number.isFinite(CL) || !Number.isFinite(CD) || CD <= 1e-9) return null;
+	const ratio = CL / CD;
+	return Number.isFinite(ratio) ? Number(ratio.toFixed(2)) : null;
+}
+
+function roundNum(val: number, digits: number): number {
+	return Number.isFinite(val) ? Number(val.toFixed(digits)) : 0;
+}
+
+function validateSweep(
+	start: number,
+	end: number,
+	step: number,
+	maxPoints: number,
+): { ok: true; count: number } | { ok: false; error: string } {
+	if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(step)) {
+		return { ok: false, error: "alpha_start, alpha_end, and alpha_step must be finite numbers" };
+	}
+	if (start < -30 || end > 30) {
+		return { ok: false, error: "alpha range must stay within [-30, 30] degrees" };
+	}
+	if (step <= 0) {
+		return { ok: false, error: "alpha_step must be greater than 0" };
+	}
+	if (end < start) {
+		return { ok: false, error: "alpha_end must be greater than or equal to alpha_start" };
+	}
+	const count = Math.floor((end - start) / step + 1e-9) + 1;
+	if (count > maxPoints) {
+		return {
+			ok: false,
+			error: `Sweep requests ${count} points; maximum allowed in chat is ${maxPoints}`,
+		};
+	}
+	return { ok: true, count };
+}
+
+function failResult(call: ChatToolCall, message: string): ChatToolExecutionResult {
+	return {
+		callId: call.id,
+		name: call.name,
+		ok: false,
+		summary: message.length > 110 ? `${message.slice(0, 109)}…` : message,
+		output: clampOutput({ error: message }),
+	};
+}
+
+/** Execute one of AeroTUI's built-in chat tools in-process. Never throws for validation/tool errors. */
+export async function executeChatTool(
+	call: ChatToolCall,
+	signal?: AbortSignal,
+): Promise<ChatToolExecutionResult> {
+	signal?.throwIfAborted();
+	const args = call.arguments ?? {};
+
+	try {
+		switch (call.name) {
+			case "list_airfoils": {
+				const query = readString(args, "query");
+				const category = readString(args, "category")?.toLowerCase();
+				const rawLimit = readFiniteNumber(args, "limit", 15) ?? 15;
+				const limit = Math.max(1, Math.min(Math.floor(rawLimit), 50));
+
+				await ensureDatabaseInitialized();
+				signal?.throwIfAborted();
+
+				let entries = query
+					? await searchAirfoilsAsync(query, { limit: 100 })
+					: await getAirfoilDatabaseAsync();
+				if (category) {
+					entries = entries.filter((e) => e.category.toLowerCase() === category);
+				}
+				const totalMatched = entries.length;
+				const slice = entries.slice(0, limit).map((e) => ({
+					id: e.id,
+					name: e.name,
+					category: e.category,
+					maxThicknessPct:
+						e.metadata?.maxThickness !== undefined
+							? roundNum(e.metadata.maxThickness * 100, 1)
+							: undefined,
+					maxCamberPct:
+						e.metadata?.maxCamber !== undefined
+							? roundNum(e.metadata.maxCamber * 100, 1)
+							: undefined,
+				}));
+
+				const filterDesc = [query ? `q="${query}"` : "", category ? `cat=${category}` : ""]
+					.filter(Boolean)
+					.join(", ");
+				return {
+					callId: call.id,
+					name: call.name,
+					ok: true,
+					summary: `${slice.length}/${totalMatched} airfoils${filterDesc ? ` (${filterDesc})` : ""}`,
+					output: clampOutput({ count: slice.length, totalMatched, airfoils: slice }),
+				};
+			}
+
+			case "analyze_airfoil": {
+				const airfoilName = readString(args, "airfoil");
+				if (!airfoilName) return failResult(call, "Missing required parameter: airfoil");
+				const alpha = readFiniteNumber(args, "alpha");
+				if (alpha === undefined || alpha < -30 || alpha > 30) {
+					return failResult(call, "alpha must be a finite number in [-30, 30]");
+				}
+				const Re = readFiniteNumber(args, "Re", 1e6);
+				if (Re === undefined || Re < 1e3 || Re > 1e9) {
+					return failResult(call, "Re must be a finite number between 1e3 and 1e9");
+				}
+				const Mach = readFiniteNumber(args, "Mach", 0);
+				if (Mach === undefined || Mach < 0 || Mach > 0.95) {
+					return failResult(call, "Mach must be a finite number in [0, 0.95]");
+				}
+				const engine = readEngine(args);
+
+				await ensureDatabaseInitialized().catch(() => {});
+				signal?.throwIfAborted();
+
+				const af = createAirfoil(airfoilName);
+				const res = await analyze(af, { alpha, Re, Mach }, { engine, signal });
+				signal?.throwIfAborted();
+
+				const ld = safeLD(res.CL, res.CD);
+				const payload = {
+					airfoil: af.name,
+					alpha,
+					Re,
+					Mach,
+					engine: res.source,
+					CL: roundNum(res.CL, 4),
+					CD: roundNum(res.CD, 5),
+					CM: roundNum(res.CM, 4),
+					LD: ld,
+					Top_Xtr: roundNum(res.Top_Xtr, 3),
+					Bot_Xtr: roundNum(res.Bot_Xtr, 3),
+					analysis_confidence:
+						res.analysis_confidence !== undefined
+							? roundNum(res.analysis_confidence, 3)
+							: undefined,
+				};
+				return {
+					callId: call.id,
+					name: call.name,
+					ok: true,
+					summary: `${af.name} α=${alpha}° Re=${Re.toExponential(1)} → CL=${payload.CL}, CD=${payload.CD}, L/D=${ld ?? "N/A"} (${res.source})`,
+					output: clampOutput(payload),
+				};
+			}
+
+			case "generate_polar": {
+				const airfoilName = readString(args, "airfoil");
+				if (!airfoilName) return failResult(call, "Missing required parameter: airfoil");
+				const alphaStart = readFiniteNumber(args, "alpha_start", -4)!;
+				const alphaEnd = readFiniteNumber(args, "alpha_end", 14)!;
+				const alphaStep = readFiniteNumber(args, "alpha_step", 1)!;
+				const sweepCheck = validateSweep(alphaStart, alphaEnd, alphaStep, MAX_POLAR_POINTS);
+				if (!sweepCheck.ok) return failResult(call, sweepCheck.error);
+				const Re = readFiniteNumber(args, "Re", 1e6);
+				if (Re === undefined || Re < 1e3 || Re > 1e9) {
+					return failResult(call, "Re must be a finite number between 1e3 and 1e9");
+				}
+				const Mach = readFiniteNumber(args, "Mach", 0);
+				if (Mach === undefined || Mach < 0 || Mach > 0.95) {
+					return failResult(call, "Mach must be a finite number in [0, 0.95]");
+				}
+				const engine = readEngine(args);
+
+				await ensureDatabaseInitialized().catch(() => {});
+				signal?.throwIfAborted();
+
+				const af = createAirfoil(airfoilName);
+				const polar = await generatePolar(
+					af,
+					{ start: alphaStart, end: alphaEnd, step: alphaStep },
+					Re,
+					{ engine, Mach, signal },
+				);
+				signal?.throwIfAborted();
+
+				const chars = tryAnalyzePolar(polar);
+				const characteristics = chars
+					? {
+							CL_max: roundNum(chars.CL_max, 4),
+							alpha_CLmax: roundNum(chars.alpha_CLmax, 2),
+							LD_max: roundNum(chars.LD_max, 1),
+							alpha_LDmax: roundNum(chars.alpha_LDmax, 2),
+							CD_min: roundNum(chars.CD_min, 5),
+							alpha_0: roundNum(chars.alpha_0, 2),
+							CL_alpha: roundNum(chars.CL_alpha, 4),
+							CM_0: roundNum(chars.CM_0, 4),
+						}
+					: null;
+
+				const payload = {
+					airfoil: af.name,
+					Re,
+					Mach,
+					source: polar.source,
+					pointCount: polar.points.length,
+					characteristics,
+					points: polar.points.map((p) => ({
+						alpha: roundNum(p.alpha, 2),
+						CL: roundNum(p.CL, 4),
+						CD: roundNum(p.CD, 5),
+						CM: roundNum(p.CM, 4),
+						LD: safeLD(p.CL, p.CD),
+					})),
+				};
+				const summaryStats = characteristics
+					? `CLmax=${characteristics.CL_max}, L/Dmax=${characteristics.LD_max}`
+					: `${polar.points.length} pts`;
+				return {
+					callId: call.id,
+					name: call.name,
+					ok: true,
+					summary: `${af.name} [${alphaStart}..${alphaEnd}°] Re=${Re.toExponential(1)} → ${summaryStats} (${polar.source})`,
+					output: clampOutput(payload),
+				};
+			}
+
+			case "compare_airfoils": {
+				const rawList = args.airfoils;
+				if (!Array.isArray(rawList)) {
+					return failResult(call, "airfoils must be an array of 2 to 4 airfoil names");
+				}
+				const names = rawList
+					.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+					.map((item) => item.trim());
+				if (names.length < 2 || names.length > 4) {
+					return failResult(call, "compare_airfoils requires between 2 and 4 airfoil names");
+				}
+				const alphaStart = readFiniteNumber(args, "alpha_start", -2)!;
+				const alphaEnd = readFiniteNumber(args, "alpha_end", 12)!;
+				const alphaStep = readFiniteNumber(args, "alpha_step", 1)!;
+				const sweepCheck = validateSweep(alphaStart, alphaEnd, alphaStep, MAX_COMPARE_POINTS);
+				if (!sweepCheck.ok) return failResult(call, sweepCheck.error);
+				const Re = readFiniteNumber(args, "Re", 1e6);
+				if (Re === undefined || Re < 1e3 || Re > 1e9) {
+					return failResult(call, "Re must be a finite number between 1e3 and 1e9");
+				}
+				const engine = readEngine(args);
+
+				await ensureDatabaseInitialized().catch(() => {});
+				signal?.throwIfAborted();
+
+				const comparisons: Array<Record<string, unknown>> = [];
+				for (const name of names) {
+					signal?.throwIfAborted();
+					const af = createAirfoil(name);
+					const polar = await generatePolar(
+						af,
+						{ start: alphaStart, end: alphaEnd, step: alphaStep },
+						Re,
+						{ engine, signal },
+					);
+					const chars = tryAnalyzePolar(polar);
+					comparisons.push({
+						airfoil: af.name,
+						source: polar.source,
+						maxThicknessPct:
+							af.metadata?.maxThickness !== undefined
+								? roundNum(af.metadata.maxThickness * 100, 1)
+								: undefined,
+						maxCamberPct:
+							af.metadata?.maxCamber !== undefined
+								? roundNum(af.metadata.maxCamber * 100, 1)
+								: undefined,
+						pointCount: polar.points.length,
+						CL_max: chars ? roundNum(chars.CL_max, 4) : null,
+						alpha_CLmax: chars ? roundNum(chars.alpha_CLmax, 2) : null,
+						LD_max: chars ? roundNum(chars.LD_max, 1) : null,
+						alpha_LDmax: chars ? roundNum(chars.alpha_LDmax, 2) : null,
+						CD_min: chars ? roundNum(chars.CD_min, 5) : null,
+						alpha_0: chars ? roundNum(chars.alpha_0, 2) : null,
+					});
+				}
+
+				return {
+					callId: call.id,
+					name: call.name,
+					ok: true,
+					summary: `Compared ${names.join(" vs ")} at Re=${Re.toExponential(1)}`,
+					output: clampOutput({
+						Re,
+						alphaRange: { start: alphaStart, end: alphaEnd, step: alphaStep },
+						comparisons,
+					}),
+				};
+			}
+
+			case "vault_list_polars": {
+				const airfoilFilter = readString(args, "airfoil")?.toLowerCase();
+				const rawLimit = readFiniteNumber(args, "limit", 20) ?? 20;
+				const limit = Math.max(1, Math.min(Math.floor(rawLimit), 50));
+
+				const vault = new VaultManager(getDefaultVaultDir());
+				const ws = await vault.loadWorkspace();
+				if (!ws) {
+					return {
+						callId: call.id,
+						name: call.name,
+						ok: true,
+						summary: "Vault is empty (no workspace initialized yet)",
+						output: clampOutput({
+							count: 0,
+							polars: [],
+							note: "Vault not initialized yet. Save a polar first.",
+						}),
+					};
+				}
+
+				let polars = vault.listPolars();
+				if (airfoilFilter) {
+					polars = polars.filter((p) =>
+						p.polar.airfoil.name.toLowerCase().includes(airfoilFilter),
+					);
+				}
+				const slice = polars.slice(0, limit).map((p) => ({
+					id: p.id,
+					airfoil: p.polar.airfoil.name,
+					Re: p.polar.Re,
+					Mach: p.polar.Mach,
+					source: p.polar.source,
+					points: p.polar.points.length,
+					createdAt: p.createdAt.toISOString(),
+					notes: p.notes || "",
+					tags: p.tags || [],
+				}));
+
+				return {
+					callId: call.id,
+					name: call.name,
+					ok: true,
+					summary: `${slice.length} saved polar(s)${airfoilFilter ? ` matching "${airfoilFilter}"` : ""}`,
+					output: clampOutput({ count: slice.length, polars: slice }),
+				};
+			}
+
+			case "vault_save_polar": {
+				const airfoilName = readString(args, "airfoil");
+				if (!airfoilName) return failResult(call, "Missing required parameter: airfoil");
+				const alphaStart = readFiniteNumber(args, "alpha_start", -4)!;
+				const alphaEnd = readFiniteNumber(args, "alpha_end", 14)!;
+				const alphaStep = readFiniteNumber(args, "alpha_step", 1)!;
+				const sweepCheck = validateSweep(alphaStart, alphaEnd, alphaStep, MAX_POLAR_POINTS);
+				if (!sweepCheck.ok) return failResult(call, sweepCheck.error);
+				const Re = readFiniteNumber(args, "Re", 1e6);
+				if (Re === undefined || Re < 1e3 || Re > 1e9) {
+					return failResult(call, "Re must be a finite number between 1e3 and 1e9");
+				}
+				const Mach = readFiniteNumber(args, "Mach", 0);
+				if (Mach === undefined || Mach < 0 || Mach > 0.95) {
+					return failResult(call, "Mach must be a finite number in [0, 0.95]");
+				}
+				const engine = readEngine(args);
+				const notes = readString(args, "notes") ?? "";
+				const tags = Array.isArray(args.tags)
+					? args.tags
+							.filter((t): t is string => typeof t === "string" && t.trim().length > 0)
+							.map((t) => t.trim())
+							.slice(0, 10)
+					: [];
+
+				await ensureDatabaseInitialized().catch(() => {});
+				signal?.throwIfAborted();
+
+				const af = createAirfoil(airfoilName);
+				const polar = await generatePolar(
+					af,
+					{ start: alphaStart, end: alphaEnd, step: alphaStep },
+					Re,
+					{ engine, Mach, signal },
+				);
+				signal?.throwIfAborted();
+
+				const vaultDir = getDefaultVaultDir();
+				const vault = new VaultManager(vaultDir);
+				let ws = await vault.loadWorkspace();
+				if (!ws) {
+					ws = await vault.initializeWorkspace("AeroTUI Vault");
+				}
+				const history = await vault.importAirfoil(af);
+				const stored = await vault.storePolar(polar, history.rootId, notes);
+				if (tags.length > 0) {
+					await vault.updatePolarMeta(stored.id, { tags });
+				}
+
+				return {
+					callId: call.id,
+					name: call.name,
+					ok: true,
+					summary: `Saved ${af.name} Re=${Re.toExponential(1)} (${polar.points.length} pts) → vault:${stored.id}`,
+					output: clampOutput({
+						saved: true,
+						id: stored.id,
+						airfoil: af.name,
+						Re,
+						Mach,
+						source: polar.source,
+						points: polar.points.length,
+						notes,
+						tags,
+					}),
+				};
+			}
+
+			default:
+				return failResult(call, `Unknown chat tool: ${call.name}`);
+		}
+	} catch (error) {
+		if (signal?.aborted) throw error;
+		return failResult(call, error instanceof Error ? error.message : String(error));
+	}
+}

@@ -11,8 +11,9 @@
 - **MCP Server**: AI agent integration via Model Context Protocol
 
 **Development status:** **8 tabs** — Airfoils, Analysis, Design, VSP, CFD, Vault,
-Chat, Git. CFD and Chat are in active development (flagged `wip` in
-`TabBar.tsx`); the rest are current and stable. **59 MCP tools** for AI agents.
+Chat, Git. CFD is in active development (flagged `wip` in `TabBar.tsx`); the
+rest — including Chat with multi-provider LLM support and interactive tool
+approval — are current and stable. **59 MCP tools** for AI agents.
 
 ## Technology Stack
 
