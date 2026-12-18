@@ -276,6 +276,25 @@ const CLI_OPTIONS = {
 		"delta-temp": { type: "string" },
 		modes: { type: "string" },
 		sweep: { type: "boolean", default: false },
+		// Mission performance & Breguet options (mission)
+		propulsion: { type: "string" },
+		mass: { type: "string" },
+		"battery-mass": { type: "string" },
+		"battery-wh": { type: "string" },
+		"specific-energy": { type: "string" },
+		"fuel-mass": { type: "string" },
+		bsfc: { type: "string" },
+		tsfc: { type: "string" },
+		"prop-eff": { type: "string" },
+		"motor-eff": { type: "string" },
+		"max-power": { type: "string" },
+		"max-thrust": { type: "string" },
+		area: { type: "string" },
+		cd0: { type: "string" },
+		"delta-cd0": { type: "string" },
+		oswald: { type: "string" },
+		clmax: { type: "string" },
+		"cruise-speed": { type: "string" },
 		// OpenFOAM case inspection (foam) — foamToVTK cap, seconds
 		"vtk-timeout": { type: "string" },
 	} as const;
@@ -1561,6 +1580,102 @@ Note: No CD in inviscid mode (friction/pressure drag requires BL).
 		console.log(JSON.stringify(report, null, 2));
 	} else {
 		console.log(formatWingReport(report));
+	}
+} else if (command === "mission") {
+	const {
+		analyzeMissionPerformance,
+		formatMissionReport,
+		PROPULSION_TYPES,
+	} = await import("../analysis/mission-performance");
+	const { withTerminalAbort, interruptAndExit } = await import("./abort");
+
+	const optNum = (raw: string | undefined, name: string): number | undefined => {
+		if (raw === undefined) return undefined;
+		const parsed = Number(raw);
+		if (!Number.isFinite(parsed)) {
+			console.error(`Error: --${name} must be a finite number (got "${raw}")`);
+			process.exit(1);
+		}
+		return parsed;
+	};
+
+	const mass = optNum(values.mass, "mass");
+	if (mass === undefined) {
+		console.error(
+			'Error: --mass <kg> is required (e.g. aerotui mission "NACA 2412" --propulsion electric --mass 12 --battery-mass 3.5 --span 3.4 --aspect-ratio 11)',
+		);
+		process.exit(1);
+	}
+	const rawProp = (values.propulsion ?? "electric").toLowerCase();
+	if (!(PROPULSION_TYPES as readonly string[]).includes(rawProp)) {
+		console.error(
+			`Error: --propulsion must be one of ${PROPULSION_TYPES.join(", ")} (got "${rawProp}")`,
+		);
+		process.exit(1);
+	}
+
+	const span = optNum(values.span, "span");
+	const rootChord = optNum(values.chord ?? values.root, "chord");
+	const aspectRatio = optNum(values["aspect-ratio"], "aspect-ratio");
+	const wingAreaM2 = optNum(values.area, "area");
+	const airfoilName = positionals[1];
+	const rawEngine = (values.engine ?? "auto").toLowerCase();
+	if (!["auto", "neuralfoil", "xfoil", "analytical"].includes(rawEngine)) {
+		console.error(`Error: mission supports engines auto, neuralfoil, xfoil, analytical (got "${rawEngine}")`);
+		process.exit(1);
+	}
+
+	const wing =
+		span !== undefined
+			? {
+					span,
+					rootChord,
+					aspectRatio,
+					taperRatio: optNum(values.taper, "taper"),
+					twistDeg: optNum(values.twist, "twist"),
+					airfoil: airfoilName,
+					engine: rawEngine as "auto" | "neuralfoil" | "xfoil" | "analytical",
+				}
+			: undefined;
+
+	const outcome = await withTerminalAbort((term) =>
+		analyzeMissionPerformance({
+			aircraft: {
+				takeoffMassKg: mass,
+				wing,
+				wingAreaM2,
+				aspectRatio,
+				cd0: optNum(values.cd0, "cd0"),
+				parasiteDragDeltaCd0: optNum(values["delta-cd0"], "delta-cd0"),
+				oswaldEfficiency: optNum(values.oswald, "oswald"),
+				clMax: optNum(values.clmax, "clmax"),
+			},
+			propulsion: {
+				type: rawProp as "electric" | "propeller" | "jet",
+				batteryMassKg: optNum(values["battery-mass"], "battery-mass"),
+				batteryEnergyWh: optNum(values["battery-wh"], "battery-wh"),
+				specificEnergyWhKg: optNum(values["specific-energy"], "specific-energy"),
+				fuelMassKg: optNum(values["fuel-mass"], "fuel-mass"),
+				bsfcKgPerKwh: optNum(values.bsfc, "bsfc"),
+				tsfcPerHr: optNum(values.tsfc, "tsfc"),
+				propellerEfficiency: optNum(values["prop-eff"], "prop-eff"),
+				motorEfficiency: optNum(values["motor-eff"], "motor-eff"),
+				maxPowerW: optNum(values["max-power"], "max-power"),
+				maxThrustN: optNum(values["max-thrust"], "max-thrust"),
+			},
+			altitudeM: optNum(values.altitude, "altitude"),
+			deltaTempK: optNum(values["delta-temp"], "delta-temp"),
+			cruiseAirspeedMs: optNum(values["cruise-speed"], "cruise-speed"),
+			signal: term.signal,
+		}),
+	);
+	if (outcome.interrupted) interruptAndExit(outcome);
+	const report = outcome.result;
+	if (!report) process.exit(1);
+	if (values.json) {
+		console.log(JSON.stringify(report, null, 2));
+	} else {
+		console.log(formatMissionReport(report));
 	}
 } else if (command === "compare") {
 	// Compare airfoils

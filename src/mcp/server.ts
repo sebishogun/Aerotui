@@ -862,6 +862,116 @@ registerTool(
 	},
 );
 
+// Mission performance & Breguet range/endurance analyzer
+registerTool(
+	"analyze_mission_performance",
+	TOOL_CATALOG.analyze_mission_performance.schema,
+	async (
+		{
+			takeoff_mass_kg,
+			propulsion_type,
+			airfoil,
+			span,
+			root_chord,
+			aspect_ratio,
+			taper_ratio,
+			twist_deg,
+			wing_area_m2,
+			cd0,
+			parasite_drag_delta_cd0,
+			oswald_efficiency,
+			cl_max,
+			battery_mass_kg,
+			battery_energy_wh,
+			specific_energy_wh_kg,
+			fuel_mass_kg,
+			bsfc_kg_per_kwh,
+			tsfc_per_hr,
+			propeller_efficiency,
+			motor_efficiency,
+			max_power_w,
+			max_thrust_n,
+			altitude_m,
+			delta_temp_k,
+			cruise_airspeed_ms,
+			engine,
+			output_format = "both",
+		},
+		context,
+	) => {
+		try {
+			const { analyzeMissionPerformance, formatMissionReport } = await import(
+				"../analysis/mission-performance"
+			);
+			const report = await analyzeMissionPerformance({
+				aircraft: {
+					takeoffMassKg: takeoff_mass_kg,
+					wing:
+						span !== undefined
+							? {
+									span,
+									rootChord: root_chord,
+									aspectRatio: aspect_ratio,
+									taperRatio: taper_ratio,
+									twistDeg: twist_deg,
+									airfoil,
+									engine,
+								}
+							: undefined,
+					wingAreaM2: wing_area_m2,
+					aspectRatio: aspect_ratio,
+					cd0,
+					parasiteDragDeltaCd0: parasite_drag_delta_cd0,
+					oswaldEfficiency: oswald_efficiency,
+					clMax: cl_max,
+				},
+				propulsion: {
+					type: propulsion_type,
+					batteryMassKg: battery_mass_kg,
+					batteryEnergyWh: battery_energy_wh,
+					specificEnergyWhKg: specific_energy_wh_kg,
+					fuelMassKg: fuel_mass_kg,
+					bsfcKgPerKwh: bsfc_kg_per_kwh,
+					tsfcPerHr: tsfc_per_hr,
+					propellerEfficiency: propeller_efficiency,
+					motorEfficiency: motor_efficiency,
+					maxPowerW: max_power_w,
+					maxThrustN: max_thrust_n,
+				},
+				altitudeM: altitude_m,
+				deltaTempK: delta_temp_k,
+				cruiseAirspeedMs: cruise_airspeed_ms,
+				signal: context?.signal,
+			});
+			const text = formatMissionReport(report);
+			if (output_format === "json") {
+				return { content: [{ type: "text", text: JSON.stringify(report, null, 2) }] };
+			}
+			if (output_format === "text") {
+				return { content: [{ type: "text", text }] };
+			}
+			return {
+				content: [
+					{
+						type: "text",
+						text: `${text}\n\n\`\`\`json\n${JSON.stringify(report, null, 2)}\n\`\`\``,
+					},
+				],
+			};
+		} catch (error) {
+			return {
+				content: [
+					{
+						type: "text",
+						text: `Error analyzing mission performance: ${error instanceof Error ? error.message : String(error)}`,
+					},
+				],
+				isError: true,
+			};
+		}
+	},
+);
+
 // Compare multiple airfoils
 registerTool(
 	"compare_airfoils",

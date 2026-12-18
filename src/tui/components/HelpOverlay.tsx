@@ -170,6 +170,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "t", description: "Show all polar points (toggle truncation)" },
 			{ key: ":screen", description: "Open Mission-Constrained Airfoil Screener overlay" },
 			{ key: ":wing", description: "Open 3D Prandtl Lifting-Line & ISA Loads overlay" },
+			{ key: ":mission", description: "Open Mission Performance & Breguet Range/Endurance overlay" },
 		],
 	},
 	{

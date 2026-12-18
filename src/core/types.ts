@@ -689,6 +689,8 @@ export interface AppState {
 	screenerOpen: boolean;
 	/** 3D Prandtl Lifting-Line finite-wing studio overlay open (`:wing`) */
 	wingLltOpen: boolean;
+	/** Mission performance & Breguet range/endurance overlay open (`:mission`) */
+	missionOpen: boolean;
 	/** Loading state */
 	loading: boolean;
 	/** Epoch ms when the current loading op began (for the elapsed timer). */
