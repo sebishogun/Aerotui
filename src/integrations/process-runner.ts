@@ -125,6 +125,14 @@ export const TIMED_OUT_MESSAGE = "Command timed out";
 export const CANCELLED_MESSAGE = "Command cancelled";
 
 /**
+ * Stream stdin in pipe-sized chunks honoring `drain` before calling `end()`.
+ * Passing a large (>pipe buffer) payload to a single `stdin.end(buf)` call can
+ * hit a Bun `FileSink` race where a child closing stdin after a partial drain
+ * silently reports `finish` instead of emitting `EPIPE`.
+ */
+const STDIN_CHUNK_BYTES = 16 * 1024;
+
+/**
  * Run a shell command in its own process group with a bounded timeout/cancel
  * that terminates the WHOLE tree (TERM -> KILL escalation; `taskkill` on
  * win32). Resolves exactly once and cleans up every timer and listener.
@@ -231,6 +239,8 @@ function runProcessTree(
 		let escalationId: ReturnType<typeof setTimeout> | undefined;
 		let terminationPending = false;
 		let closedResult: RunCommandTreeResult | undefined;
+		let inputOffset = 0;
+		let inputEnded = false;
 
 		const onStdout = (data: Buffer): void => capture(data, true);
 		const onStderr = (data: Buffer): void => capture(data, false);
@@ -241,9 +251,14 @@ function runProcessTree(
 			signal?.removeEventListener("abort", onAbort);
 			proc.stdout?.removeListener("data", onStdout);
 			proc.stderr?.removeListener("data", onStderr);
+			proc.stdin?.removeListener("drain", pumpInput);
+			proc.stdin?.removeListener("close", onInputClose);
 			proc.stdin?.removeListener("error", onInputError);
 			// Buffered writes can report EPIPE after the child has already closed.
 			proc.stdin?.once("error", swallowLateError);
+			if (inputBytes !== undefined && !inputEnded) {
+				try { proc.stdin?.destroy?.(); } catch { /* stream already torn down */ }
+			}
 			proc.removeListener("close", onClose);
 			proc.removeListener("error", onError);
 			// A ChildProcess may report a delayed spawn error after another terminal
@@ -269,6 +284,8 @@ function runProcessTree(
 		const terminate = (kind: typeof termination, message: string): void => {
 			if (termination) return;
 			termination = kind;
+			proc.stdin?.removeListener("drain", pumpInput);
+			proc.stdin?.removeListener("close", onInputClose);
 			onProgress?.(message);
 			const childPid = proc.pid;
 			if (childPid === undefined) {
@@ -341,6 +358,39 @@ function runProcessTree(
 		function onInputError(): void {
 			if (!settled) terminate("input", "Command input could not be written");
 		}
+		function onInputClose(): void {
+			if (!settled && !termination && !inputEnded) onInputError();
+		}
+		function pumpInput(): void {
+			if (settled || termination || inputBytes === undefined) return;
+			const stdinStream = proc.stdin;
+			if (!stdinStream) {
+				onInputError();
+				return;
+			}
+			try {
+				while (inputOffset < inputBytes.byteLength && !settled && !termination) {
+					const end = Math.min(inputOffset + STDIN_CHUNK_BYTES, inputBytes.byteLength);
+					const chunk =
+						inputOffset === 0 && end === inputBytes.byteLength
+							? inputBytes
+							: inputBytes.subarray(inputOffset, end);
+					inputOffset = end;
+					const ok = stdinStream.write(chunk);
+					if (settled || termination) return;
+					if (!ok) {
+						stdinStream.once("drain", pumpInput);
+						return;
+					}
+				}
+				if (!settled && !termination) {
+					inputEnded = true;
+					stdinStream.end();
+				}
+			} catch {
+				onInputError();
+			}
+		}
 		signal?.addEventListener("abort", onAbort, { once: true });
 
 		function onClose(code: number | null, exitSignal: NodeJS.Signals | null): void {
@@ -409,11 +459,17 @@ function runProcessTree(
 		timeoutId = setTimeout(() => terminate("timeout", TIMED_OUT_MESSAGE), timeout);
 		timeoutId.unref();
 		if (inputBytes !== undefined) {
-			proc.stdin?.on("error", onInputError);
 			if (!proc.stdin) onInputError();
 			else {
-				try { proc.stdin.end(inputBytes); }
-				catch { onInputError(); }
+				proc.stdin.on("error", onInputError);
+				proc.stdin.on("close", onInputClose);
+				if (inputBytes.byteLength === 0) {
+					inputEnded = true;
+					try { proc.stdin.end(); }
+					catch { onInputError(); }
+				} else {
+					pumpInput();
+				}
 			}
 		}
 	});

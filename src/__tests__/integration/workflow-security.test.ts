@@ -18,6 +18,10 @@ const WORKFLOW_FILES = [
 type WorkflowFileName = (typeof WORKFLOW_FILES)[number];
 
 const APPROVED_ACTION_PINS: Record<string, { sha: string; comment: string }> = {
+	"actions/cache": {
+		sha: "5a3ec84eff668545956fd18022155c47e93e2684",
+		comment: "v4.2.3",
+	},
 	"actions/checkout": {
 		sha: "fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09",
 		comment: "v5",
@@ -325,6 +329,10 @@ describe("workflow security and trust boundaries", () => {
 			ciGate?.containerVolumes,
 			"ci.yml gate job must retain aerotui-ci-bun-cache:/ci-bun-cache",
 		).toContain("aerotui-ci-bun-cache:/ci-bun-cache");
+		expect(
+			ciGate?.containerVolumes,
+			"ci.yml gate job must mount aerotui-ci-native-cache:/ci-native-cache",
+		).toContain("aerotui-ci-native-cache:/ci-native-cache");
 
 		for (const [jobId, job] of nightly.jobs) {
 			expect(job.containerOptions, `nightly job '${jobId}' must reap native compiler descendants`).toBe("--init");

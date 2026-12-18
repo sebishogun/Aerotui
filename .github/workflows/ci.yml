@@ -1,12 +1,9 @@
 name: CI (self-hosted · docker)
 
-# Runs the full gate on the SELF-HOSTED runner, but inside a clean `oven/bun`
-# container with `--init` process reaping — so it's isolated and reproducible
-# (the host needs only the Actions runner and Docker; Bun runs inside the
-# container), and free (GitHub only bills GitHub-hosted minutes). One sequential
-# job shares a single `bun install` across typecheck / lint / test / build; the
-# bun package cache lives in a named Docker volume, so only the first run is a
-# cold install. Modeled on the Locality `ci-local.yml` pattern.
+# Runs the full gate on the SELF-HOSTED runner inside a clean `oven/bun`
+# container with `--init` process reaping — isolated, reproducible, and free.
+# Bun packages, verified OpenTUI native artifacts, and the pinned PowerShell
+# archive persist in named Docker volumes so warm runs avoid cold rebuilds.
 
 on:
   push:
@@ -26,14 +23,16 @@ jobs:
       options: --init
       volumes:
         - aerotui-ci-bun-cache:/ci-bun-cache
+        - aerotui-ci-native-cache:/ci-native-cache
         - aerotui-ci-powershell-cache:/ci-powershell-cache
     # The slim bun image defaults `run:` to sh; force bash for consistency.
     defaults:
       run:
         shell: bash
     env:
-      # Persist bun's package cache in the named volume across runs.
+      # Persist Bun packages and checksum-verified OpenTUI native builds across runs.
       BUN_INSTALL_CACHE_DIR: /ci-bun-cache
+      AEROTUI_NATIVE_CACHE: /ci-native-cache
     steps:
       # git must exist BEFORE checkout (the slim image ships without it),
       # python3 is required for Python execution/bridge tests, and
@@ -68,40 +67,148 @@ jobs:
 
       - name: Test
         timeout-minutes: 30
-        # --isolate resets globals, but keeps the process and its growing
-        # instrumented heap. Sequential shards release that memory between
-        # groups instead of retaining earlier groups' heap in late timer tests.
-        # Run every shard even if an earlier one fails, preserving the full report.
+        # Run 8 isolated Bun shards with bounded parallelism (scaled to host CPU
+        # and available RAM after reserving 12 GiB headroom, clamped to [2, 8]).
+        # Each shard exits cleanly and releases its heap; all 8 shards run even
+        # if an earlier shard fails.
         run: |
+          set -euo pipefail
+          cpus="$(nproc)"
+          avail_gib="$(awk '/MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo)"
+          max_by_cpu=$(( cpus / 4 ))
+          max_by_mem=$(( (avail_gib - 12) / 4 ))
+          shard_jobs="$max_by_cpu"
+          if [ "$max_by_mem" -lt "$shard_jobs" ]; then shard_jobs="$max_by_mem"; fi
+          if [ "$shard_jobs" -lt 2 ]; then shard_jobs=2; fi
+          if [ "$shard_jobs" -gt 8 ]; then shard_jobs=8; fi
+          echo "Running 8 isolated shards with concurrency=$shard_jobs (cpus=$cpus, avail=${avail_gib}GiB)"
+
+          log_dir="$(mktemp -d)"
+          trap 'rm -rf "$log_dir"' EXIT
+          declare -a pids=()
+          declare -a shards=()
+          active=0
           test_status=0
+
+          wait_one() {
+            local pid="${pids[0]}"
+            local shard="${shards[0]}"
+            pids=("${pids[@]:1}")
+            shards=("${shards[@]:1}")
+            active=$((active - 1))
+            if ! wait "$pid"; then
+              test_status=1
+              echo "::group::Failed shard ${shard}/8 log"
+              cat "$log_dir/shard-${shard}.log"
+              echo "::endgroup::"
+            fi
+          }
+
           for test_shard in {1..8}; do
-            bun test --isolate --shard "$test_shard/8" --coverage-dir "coverage/shard-$test_shard" || test_status=1
+            (
+              bun test --isolate --shard "$test_shard/8"
+            ) >"$log_dir/shard-${test_shard}.log" 2>&1 &
+            pids+=("$!")
+            shards+=("$test_shard")
+            active=$((active + 1))
+            if [ "$active" -ge "$shard_jobs" ]; then
+              wait_one
+            fi
+          done
+          while [ "$active" -gt 0 ]; do
+            wait_one
+          done
+
+          for test_shard in {1..8}; do
+            summary="$(grep -E 'Ran [0-9]+ tests' "$log_dir/shard-${test_shard}.log" | tail -n 1 || true)"
+            echo "shard ${test_shard}/8: ${summary:-no summary}"
           done
           exit "$test_status"
 
-      - name: Test release reproducibility verifier
-        run: timeout 45s python3 scripts/ci/test-build-reproducibility.py
-
-      - name: Test native installer and private screenshot metadata
+      - name: Verify installers, reproducibility, and screenshot metadata
         run: |
-          timeout 90s python3 scripts/ci/test-native-installer.py
-          timeout 90s python3 scripts/ci/test-archive-installer.py
-          timeout 120s python3 scripts/ci/test-macos-installer.py
-          timeout 30s python3 scripts/e2e/test-focused-window.py
+          set -euo pipefail
+          log_dir="$(mktemp -d)"
+          win_out="$(mktemp -d)/windows-installer"
+          trap 'rm -rf "$log_dir" "$(dirname "$win_out")"' EXIT
 
-      - name: Verify Windows installer artifacts (PowerShell on Linux)
-        run: |
-          python3 scripts/ci/check-windows-installer.py \
-            --archive-cache /ci-powershell-cache --output "$(mktemp -d)/windows-installer"
+          declare -a names=(
+            "reproducibility-verifier"
+            "native-installer"
+            "archive-installer"
+            "macos-installer"
+            "focused-window"
+            "windows-installer"
+          )
+          declare -a pids=()
+
+          ( timeout 45s python3 scripts/ci/test-build-reproducibility.py ) >"$log_dir/reproducibility-verifier.log" 2>&1 &
+          pids+=("$!")
+          ( timeout 90s python3 scripts/ci/test-native-installer.py ) >"$log_dir/native-installer.log" 2>&1 &
+          pids+=("$!")
+          ( timeout 90s python3 scripts/ci/test-archive-installer.py ) >"$log_dir/archive-installer.log" 2>&1 &
+          pids+=("$!")
+          ( timeout 120s python3 scripts/ci/test-macos-installer.py ) >"$log_dir/macos-installer.log" 2>&1 &
+          pids+=("$!")
+          ( timeout 30s python3 scripts/e2e/test-focused-window.py ) >"$log_dir/focused-window.log" 2>&1 &
+          pids+=("$!")
+          ( python3 scripts/ci/check-windows-installer.py --archive-cache /ci-powershell-cache --output "$win_out" ) >"$log_dir/windows-installer.log" 2>&1 &
+          pids+=("$!")
+
+          verify_status=0
+          for idx in "${!names[@]}"; do
+            name="${names[$idx]}"
+            if wait "${pids[$idx]}"; then
+              echo "✓ ${name}"
+            else
+              verify_status=1
+              echo "::group::Failed ${name}"
+              cat "$log_dir/${name}.log"
+              echo "::endgroup::"
+            fi
+          done
+          exit "$verify_status"
 
       - name: Build CLI binary (single source src/cli/index.ts)
         run: bun run build
 
       - name: Verify binary
         run: |
+          set -euo pipefail
           test -f aerotui && ./aerotui --version
-          AEROTUI_TEST_BINARY="$PWD/aerotui" bun test --isolate src/__tests__/integration/cli-build-safety.test.ts
-          AEROTUI_TEST_BINARY="$PWD/aerotui" bun test --isolate --test-name-pattern 'production MCP server' src/__tests__/mcp/cfd-resources.test.ts
-          python3 scripts/ci/test-smoke-cleanup.py
-          python3 scripts/ci/smoke-compiled-tui.py ./aerotui
-          timeout 120s bash scripts/ci/smoke-native-installer.sh scripts/install-native-linux.sh ./aerotui
+          log_dir="$(mktemp -d)"
+          trap 'rm -rf "$log_dir"' EXIT
+
+          declare -a names=(
+            "cli-build-safety"
+            "mcp-production-server"
+            "smoke-cleanup"
+            "smoke-compiled-tui"
+            "smoke-native-installer"
+          )
+          declare -a pids=()
+
+          ( AEROTUI_TEST_BINARY="$PWD/aerotui" bun test --isolate src/__tests__/integration/cli-build-safety.test.ts ) >"$log_dir/cli-build-safety.log" 2>&1 &
+          pids+=("$!")
+          ( AEROTUI_TEST_BINARY="$PWD/aerotui" bun test --isolate --test-name-pattern 'production MCP server' src/__tests__/mcp/cfd-resources.test.ts ) >"$log_dir/mcp-production-server.log" 2>&1 &
+          pids+=("$!")
+          ( python3 scripts/ci/test-smoke-cleanup.py ) >"$log_dir/smoke-cleanup.log" 2>&1 &
+          pids+=("$!")
+          ( python3 scripts/ci/smoke-compiled-tui.py ./aerotui ) >"$log_dir/smoke-compiled-tui.log" 2>&1 &
+          pids+=("$!")
+          ( timeout 120s bash scripts/ci/smoke-native-installer.sh scripts/install-native-linux.sh ./aerotui ) >"$log_dir/smoke-native-installer.log" 2>&1 &
+          pids+=("$!")
+
+          smoke_status=0
+          for idx in "${!names[@]}"; do
+            name="${names[$idx]}"
+            if wait "${pids[$idx]}"; then
+              echo "✓ ${name}"
+            else
+              smoke_status=1
+              echo "::group::Failed ${name}"
+              cat "$log_dir/${name}.log"
+              echo "::endgroup::"
+            fi
+          done
+          exit "$smoke_status"

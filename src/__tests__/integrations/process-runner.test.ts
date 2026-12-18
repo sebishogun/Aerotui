@@ -60,6 +60,16 @@ test("binary command input preserves exact bytes", async () => {
 	expect(result.timedOut).toBe(false);
 });
 
+(process.platform === "win32" ? test.skip : test)("a child closing stdin after a partial drain still reports input failure", async () => {
+	// Writing to stderr between the initial read and closing stdin widens the
+	// partial-drain window where single-shot stdin.end(1 MiB) can silently finish
+	// in Bun 1.3.x without emitting EPIPE.
+	const result = await runCommandTreeArgv({ args: ["/bin/sh", "-c", "head -c 1 >/dev/null; echo drained >&2; exec 0<&-; sleep 10"], input: "x".repeat(1024 * 1024), timeout: 3000, killGraceMs: 50, maxOutputBytes: 1024 });
+	expect(result.success).toBe(false);
+	expect(result.inputFailed).toBe(true);
+	expect(result.timedOut).toBe(false);
+});
+
 test("oversized stdin is rejected before starting a process", async () => {
 	let launched = false;
 	const result = await runCommandTreeArgv({ args: ["unused"], input: "x".repeat(1024 * 1024 + 1), spawnFn: () => { launched = true; throw new Error("must not launch"); } });
