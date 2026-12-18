@@ -3,7 +3,7 @@
 > Terminal UI, headless CLI, and MCP server for aerodynamic analysis — NeuralFoil, XFOIL, OpenVSP, and experimental OpenFOAM / SU2 CFD.
 
 [![Website](https://img.shields.io/badge/website-sebishogun.github.io%2FAerotui-3551f3?style=flat-square)](https://sebishogun.github.io/Aerotui/)
-[![Latest Release](docs/assets/badges/release.svg)](https://github.com/sebishogun/Aerotui/releases/latest)
+[![Latest Release](https://img.shields.io/github/v/release/sebishogun/Aerotui?style=flat-square&color=2ea44f)](https://github.com/sebishogun/Aerotui/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square)](./LICENSE)
 [![Built with OpenTUI](https://img.shields.io/badge/built%20with-OpenTUI-7c3aed?style=flat-square)](https://github.com/anomalyco/opentui)
 [![Bun](https://img.shields.io/badge/runtime-Bun-fbf0df?style=flat-square&logo=bun&logoColor=black)](https://bun.sh)
@@ -444,7 +444,7 @@ bun run mcp          # Start MCP server
 
 ## Status
 
-**Latest release:** [![Latest Release](docs/assets/badges/release.svg)](https://github.com/sebishogun/Aerotui/releases/latest)
+**Latest release:** [![Latest Release](https://img.shields.io/github/v/release/sebishogun/Aerotui?style=flat-square&color=2ea44f)](https://github.com/sebishogun/Aerotui/releases/latest)
 
 | Area | State |
 |------|-------|

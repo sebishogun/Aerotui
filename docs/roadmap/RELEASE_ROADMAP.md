@@ -1,70 +1,93 @@
-# AeroTUI v1.0 Release Roadmap
+# AeroTUI Release Roadmap
 
 - **Updated:** 2026-12-18
-- **Baseline:** `main` after PR #446 (`ecddbd06`), package version `0.7.2`
-- **Status:** Preparing v1.0 release candidate
+- **Current Release:** [`v1.0.0`](https://github.com/sebishogun/Aerotui/releases/tag/v1.0.0) (published across Linux x64/arm64, macOS arm64/x64, and Windows x64)
+- **Website:** https://sebishogun.github.io/Aerotui/
+- **Status:** Active work in progress — `v1.0.0` shipped; tracking `v1.0.x` → `v1.1` → `v1.2` → `v2.0`
 - **Historical evidence:** [RELEASE_EXECUTION.md](RELEASE_EXECUTION.md) (Sep 2026 integration ledger), [ROADMAP.md](ROADMAP.md) (initial phases), [audit-2026-09.md](../security/audit-2026-09.md) (security ledger), and [oss-publication-checklist.md](../security/oss-publication-checklist.md) (public-repo gate).
 
 ---
 
-## Product Boundary for v1.0
+## Product Boundary (Current `v1.0.x`)
 
 AeroTUI ships as **one standalone executable** (`aerotui`) that runs the full Terminal UI, headless CLI, and 59-tool MCP server with zero Bun or source checkout required on the user's machine.
 
-### Tier 1 — Stable in v1.0
-- **Airfoils:** 1,500+ UIUC airfoils in SQLite with fuzzy search, NACA 4/5-digit generator, Kitty/Sixel/ASCII preview with explicit scale labelling.
+### Tier 1 — Stable
+- **Airfoils:** 1,500+ UIUC airfoils in SQLite with fuzzy search, NACA 4/5-digit generator, Kitty/Sixel/ASCII preview with explicit scale labelling (`1:1` or vertical exaggeration badge).
 - **2D Analysis:** Built-in analytical estimator out of the box, one-command managed **NeuralFoil** Python ML bridge (`aerotui neuralfoil install`), and **XFOIL** (polars, Cp, boundary layer, forced transition, inverse design, clean process-tree cancellation).
 - **Design:** GDES-like sliders, git-versioned snapshots, lineage tree, side-by-side comparison, Figure Studio, and exports (`.dat`, `.csv`, `.plr`, `.xlsx`, `.py`, `.png`).
 - **Vault, Learn & Git:** Persistent polar vault, 21-module offline aerodynamics curriculum (`Shift+L`), and native in-terminal Git diff viewer (plus optional `hunk`).
 - **CLI & MCP:** Headless automation CLI and 59-tool stdio MCP server.
 
-### Tier 2 — Beta / Experimental in v1.0 (usable, honestly badged)
-- **CFD (OpenFOAM & SU2 — low-speed steady RANS):** In-process structured C-grid mesh generator (`cgrid.ts`), pre-solve mesh viewer, `potentialFoam` initialization, and in-terminal flow-field visualization. Runs clearly labelled **Experimental / Unqualified** when a compatible local solver is detected, always reporting measured mesh quality, wall `y⁺`, residuals, and convergence verdicts.
+### Tier 2 — Beta / Experimental (usable, honestly badged)
+- **CFD (OpenFOAM & SU2 — low-speed steady RANS):** In-process structured C-grid mesh generator (`cgrid.ts`), pre-solve mesh viewer, `potentialFoam` initialization, and in-terminal flow-field visualization. Runs clearly labelled **Experimental / Unqualified** (`diagnostic-only`) when a compatible local solver is detected, always reporting measured mesh quality, wall `y⁺`, residuals, and convergence verdicts.
 - **OpenVSP + CalculiX FEA:** 3D geometry, VSPAERO, and wing structures on Linux/macOS where OpenVSP/CalculiX are installed.
 - **Chat:** Multi-provider and AI CLI chat tab (`·dev`).
 
-### Explicitly Deferred to Post-v1.0
-- Formal scientific CFD qualification tuples & cryptographic runtime-identity manifests (`support-manifest.json` entries).
-- Additional CFD physics regimes: `low-re-transition`, `compressible-steady`, `unsteady-separated`, and 3D scale-resolving CFD.
-- Apple Developer ID notarization & Windows EV code signing (v1.0 documents standard unsigned-binary run steps).
-- Native Linux arm64 / macOS x64 acceptance and WinGet / Scoop / DEB / RPM package feeds (v1.0 ships GitHub Releases archives + `install.sh` / `install.ps1` first, then Homebrew tap & AUR).
-- Windows VSPAERO supervised nested-exit verification (#388) and formal 5-student classroom acceptance trials (#426).
-
 ---
 
-## Target Platforms for v1.0
+## Shipped Platforms (`v1.0.0`)
 
-| Platform | v1.0 Delivery | Verification |
+| Platform | Published Assets | Verification |
 |---|---|---|
-| **Linux x64** | `.tar.gz` archive + `install.sh` | Full test suite, compiled TUI/CLI/MCP PTY smoke, native installer smoke |
-| **macOS arm64** | `.tar.gz` archive + `install.sh` | Native `macos-latest` build + compiled CLI/TUI/MCP smoke |
-| **Windows x64** | `.zip` archive + `install.ps1` | Native `windows-latest` build + compiled CLI/MCP smoke |
+| **Linux x64 / arm64** | `aerotui-linux-x64`, `aerotui-linux-arm64`, `install-native-linux.sh` | Full test suite, compiled TUI/CLI/MCP PTY smoke, independent frozen reproducibility, native installer smoke |
+| **macOS arm64 / x64** | `aerotui-darwin-arm64`, `aerotui-darwin-x64` | Native Apple Silicon `macos-latest` build with real Apple SDK + compiled CLI/doctor/analyze smoke |
+| **Windows x64** | `aerotui-windows-x64.exe` | Native `windows-latest` build (System32 BSD `tar.exe`) + compiled CLI/doctor/analyze smoke |
+| **Integrity** | `SHA256SUMS` | Strict `sha256sum --check --strict` verification prior to GitHub Release upload |
 
 ---
 
-## Closable Checklist to v1.0.0
+## Completed: `v1.0.0` Launch Checklist (Stages 1–4)
 
 ### Stage 1 — Land Ready Work & Clean House
 - [x] Land PR #445 (XFOIL process-tree kill, cancellation, cache accuracy, dependency fixes).
 - [x] Land PR #446 (structured C-grid mesh generator replacing Gmsh BL mesh + Dec 2026 audit patches).
-- [x] Clean up stale local worktrees (`.worktrees/release-salvage`, `.worktrees/full-release`, `.worktrees/cfd-cgrid`) and close 77 already-merged GitHub issues.
+- [x] Clean up stale local worktrees (including 23 GB `.worktrees/release-evidence/`) and close 79 already-merged GitHub issues.
 - [x] Untrack root scratch files (`polar_figures.png`, `test-sixel.ts`) and stop embedding 16 MB of qualification `.msh.gz` fixtures in the release binary.
 
-### Stage 2 — Make Every Shipped Surface Honest & Immediately Useful
-- [x] Add `potentialFoam` flow-field initialization to owned OpenFOAM C-grid solves so medium/fine runs avoid uniform-start transients.
-- [x] Unlock owned `low-speed-steady` OpenFOAM and SU2 runs in **Experimental / Diagnostic** mode when the solver is detected/operational, preserving honest `support: "diagnostic-only"`, wall `y⁺`, and convergence verdicts across TUI, CLI, and MCP.
-- [x] Make `aerotui doctor` fast and scannable by default (concise summary + install hints, `--all` for the full 46-dependency matrix, `--json` unchanged).
-- [x] Fix remaining short-window layout collisions in Design, Vault, and Git tabs (#345).
-- [x] Label vertical thickness exaggeration explicitly on airfoil previews and add optional true 1:1 scale (#346).
-- [x] Sync [README.md](../../README.md) with actual capabilities (compiled binary includes full TUI, current scale, clear 2-minute quickstart, honest Stable vs Beta matrix).
+### Stage 2 — Honest Surfaces & Immediate Utility
+- [x] Add `potentialFoam` flow-field initialization to owned OpenFOAM C-grid solves.
+- [x] Unlock owned `low-speed-steady` OpenFOAM and SU2 runs in **Experimental / Diagnostic** mode (`support: "diagnostic-only"`), reporting wall `y⁺` and convergence verdicts across TUI, CLI, and MCP.
+- [x] Polish `aerotui doctor` (grouped summary, install hints, `--all` flag, `--json` unchanged).
+- [x] Fix short-window (80×24) layout collisions in Design, Vault, and Git tabs (#345).
+- [x] Label vertical thickness exaggeration explicitly on airfoil previews and add optional true `1:1` scale (#346).
+- [x] Rewrite [README.md](../../README.md) with project philosophy, visual step-by-step walkthrough, prebuilt install commands, 60-second onboarding, and honest Stable vs. Experimental status.
 
-### Stage 3 — Working Release Pipeline & Public-Ready Security
-- [x] Decouple [.github/workflows/release.yml](../../.github/workflows/release.yml) from the unconfigured `cfd-qualification.yml` gate while CFD is Beta.
-- [x] Upgrade [.github/workflows/release.yml](../../.github/workflows/release.yml) to build native Linux (x64, arm64), macOS (arm64, x64), and Windows (x64) binaries + `SHA256SUMS` + native Linux installer with per-OS verification.
-- [x] Triage the `gitleaks` false positive (`HelpOverlay.tsx:91`) in [audit-2026-09.md](../security/audit-2026-09.md) and confirm `bun audit` exits 0.
-- [ ] Move untrusted `pull_request` CI off the self-hosted runner to `ubuntu-latest` before changing repository visibility from `PRIVATE` to `PUBLIC` (owner-authorized step).
+### Stage 3 — Public-Safe CI, Security & Website
+- [x] Decouple [.github/workflows/release.yml](../../.github/workflows/release.yml) from unconfigured `cfd-qualification.yml` and build/verify Linux, macOS, and Windows natively.
+- [x] Speed up native builds & CI (verified native cache, parallel isolated shards, fixed Bun 1.3.14 `stdin` EPIPE swallow in `process-runner.ts` and Windows System32 `tar.exe` in `native-opentui.ts`).
+- [x] Migrate all 7 workflows off self-hosted runners onto GitHub-hosted `ubuntu-latest` / `macos-latest` / `windows-latest` with Node 24 40-char SHA pins and `actions/cache@v6.1.0`.
+- [x] Launch Ghostty-inspired GitHub Pages site at https://sebishogun.github.io/Aerotui/ with **Built with OpenTUI / SolidJS / Bun** attribution.
+- [x] Configure `.github/dependabot.yml`, enable Dependabot security updates, Secret Scanning, Push Protection, Private Vulnerability Reporting, and active branch protection ruleset on `main` (0 CVEs in `bun audit` and OSV.dev).
 
-### Stage 4 — Cut v1.0.0 (Owner-Authorized)
-- [ ] Final full test suite, typecheck, lint, asset check, and compiled binary smoke pass on `main`.
-- [ ] Owner reviews and approves flipping repository visibility to `PUBLIC` and setting repo description/topics/security settings.
-- [ ] Tag `v1.0.0`, verify all release assets and installers against the published GitHub Release.
+### Stage 4 — Public Cutover & `v1.0.0`
+- [x] Flip `sebishogun/Aerotui` to `PUBLIC`, populate description/homepage/topics (`opentui`, `solidjs`, `bun`, `aerodynamics`, `xfoil`, `neuralfoil`, `openvsp`, `cfd`, `mcp`, `tui`).
+- [x] Tag and publish [`v1.0.0`](https://github.com/sebishogun/Aerotui/releases/tag/v1.0.0) across all 3 operating systems (release run `50288276037`, closing #412, #413, #414).
+
+---
+
+## Next: Post-`v1.0.0` Roadmap
+
+### `v1.0.x` — Polish, Distribution & Release Provenance
+- [ ] Merge Dependabot PR #452 (`@anthropic-ai/sdk` + `@types/three`) and keep `bun audit` + OSV.dev at 0 CVEs.
+- [x] Switch README release badge to live shields.io GitHub Releases endpoint and remove direct-push tag trigger from `update-release-badge.yml` for protected `main`.
+- [ ] Wire deterministic SPDX 2.3 SBOM generation (`scripts/release/build-inputs.ts` + `generate-sbom.ts`) into `release.yml` (#428).
+- [ ] Publish package-manager feeds: Homebrew tap (`brew install sebishogun/tap/aerotui`), Arch AUR (`aerotui-bin`), and clean-machine standalone installer recovery (#425).
+- [ ] Submit AeroTUI to OpenTUI / `awesome-opentui` and `awesome-tui` community showcases.
+
+### `v1.1` — User Acceptance, Windows Parity & Chat Graduation
+- [ ] Run clean-machine student acceptance with 5 fresh users (`install → aerotui doctor → first polar → export → Learn`) and fix friction points (#426).
+- [ ] Verify Windows OpenVSP / VSPAERO supervised nested solver exit handling (#388).
+- [ ] Unify complete dependency inventory and async feature reports across installers and `doctor` (#356).
+- [ ] Graduate the **Chat** tab from `·dev` to Stable (streamlined local/cloud provider setup + tool-call approval UX).
+
+### `v1.2` — Scientific CFD Qualification & Structural Validation
+- [ ] Inspect generated C-grid mesh over the selected airfoil before solving (#433).
+- [ ] Fix sharp trailing-edge wall distance (#431), persistent leading-edge pressure ripples (#416), default tutorial pressure convergence (#399), SA residual stagnation / negative viscosity clipping (#376), and SU2 NaN mesh orthogonality (#340).
+- [ ] Bind qualification evidence to immutable solver builds (#390), enforce wall-resolved SA acceptance (#351), pin reviewed `QUALIFICATION_IMAGE` + `GMSH_SHA256` in [cfd-qualification.yml](../../.github/workflows/cfd-qualification.yml), and graduate qualified `low-speed-steady` tuples in `support-manifest.json`.
+- [ ] Validate CalculiX structural load transfer and root constraints on student wing models (#371).
+
+### `v2.0` — Expanded Physics, Signed Releases & Upstream OpenTUI Sync
+- [ ] Additional CFD physics regimes: `low-re-transition`, `compressible-steady`, `unsteady-separated`, and 3D scale-resolving CFD.
+- [ ] Apple Developer ID notarization (macOS), Windows EV code signing, and WinGet / Scoop / DEB / RPM package feeds.
+- [ ] Evaluate upgrading `@opentui/core` / `@opentui/solid` (`0.5.9` → `0.9.x+`) once upstream incorporates our terminal-protocol & combining-character fixes, removing the custom Zig build step.
