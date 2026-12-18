@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { runCommandTreeArgv, type RunCommandTreeResult } from "../../process-runner";
 import { CfdError } from "../errors";
 import { validateMeshQuality } from "./inspect";
+import { auditSu2Mesh } from "./su2-mesh-audit";
 import {
 	OPENFOAM_MESH_QUALITY_LIMITS,
 	type CfdArgvRunner,
@@ -222,12 +223,18 @@ export async function convertGmshToSu2(
 			retryable: false,
 		});
 	}
+	let maximumNonOrthogonality: number | undefined;
+	if (/^NPOIN\s*=\s*\d+[^\n]*\n\s*[+-]?(?:\d|\.)/m.test(text)) {
+		const audit = auditSu2Mesh(text);
+		maximumNonOrthogonality = audit.maximumNonOrthogonalityDeg;
+	}
 	return createMeshConversionMetadata(options.source, {
 		targetFormat: "su2",
 		path: targetPath,
 		digest: createHash("sha256").update(bytes).digest("hex"),
 		cellCount,
 		topologyChanged: cellCount === options.source.cellCount ? null : true,
+		...(maximumNonOrthogonality === undefined ? {} : { maximumNonOrthogonality }),
 	});
 }
 

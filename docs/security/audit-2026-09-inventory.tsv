@@ -356,7 +356,10 @@ src/__tests__/integrations/cfd/su2-artifacts.test.ts	3	pending
 src/__tests__/integrations/cfd/su2-config.test.ts	3	pending
 src/__tests__/integrations/cfd/su2-discovery.test.ts	3	pending
 src/__tests__/integrations/cfd/su2-history-parser.test.ts	3	pending
+src/__tests__/integrations/cfd/su2-mesh-audit.test.ts	3	reviewed-clean
 src/__tests__/integrations/cfd/su2-setup.test.ts	1	pending
+src/__tests__/integrations/cfd/surface-smoothness.test.ts	3	reviewed-clean
+src/__tests__/integrations/cfd/wall-distance.test.ts	3	reviewed-clean
 src/__tests__/integrations/dependency-catalog.test.ts	5	pending
 src/__tests__/integrations/dependency-cfd-probe.test.ts	5	pending
 src/__tests__/integrations/dependency-collector.test.ts	5	pending
@@ -652,7 +655,10 @@ src/integrations/cfd/mesh/preview-loader.ts	3	pending
 src/integrations/cfd/mesh/preview-worker.ts	3	pending
 src/integrations/cfd/mesh/reuse.ts	3	reviewed-clean
 src/integrations/cfd/mesh/spec.ts	3	pending
+src/integrations/cfd/mesh/su2-mesh-audit.ts	3	reviewed-clean
+src/integrations/cfd/mesh/surface-smoothness.ts	3	reviewed-clean
 src/integrations/cfd/mesh/types.ts	3	reviewed-clean
+src/integrations/cfd/mesh/wall-distance.ts	3	reviewed-clean
 src/integrations/cfd/openfoam/case.ts	3	pending
 src/integrations/cfd/openfoam/command.ts	3	pending
 src/integrations/cfd/openfoam/detection-cache.ts	5	pending
