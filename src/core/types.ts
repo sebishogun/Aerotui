@@ -685,6 +685,10 @@ export interface AppState {
 	pparOpen: boolean;
 	/** Airfoil point-editor (coordinate table) overlay open */
 	pointEditorOpen: boolean;
+	/** Mission-constrained airfoil screener overlay open (`:screen`) */
+	screenerOpen: boolean;
+	/** 3D Prandtl Lifting-Line finite-wing studio overlay open (`:wing`) */
+	wingLltOpen: boolean;
 	/** Loading state */
 	loading: boolean;
 	/** Epoch ms when the current loading op began (for the elapsed timer). */
