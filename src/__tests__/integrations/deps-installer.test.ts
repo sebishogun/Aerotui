@@ -59,20 +59,55 @@ async function waitForDead(pids: number[], deadlineMs = 4000): Promise<void> {
 }
 
 describe("dependency installer process-tree termination", () => {
-	test.each(["aerotui-unrecognized-dependency", "glm"])("does not infer installation of unprobed %s from omission", async (unprobed) => {
+	test.each(["aerotui-unrecognized-dependency", "glm"])("does not infer installation of absent/unknown %s from exit code 0", async (missingDep) => {
 		const platform: PlatformInfo = {
 			os: "linux", arch: "x64", distro: "debian",
 			packageManager: {
 				name: "apt", installCmd: "true", updateCmd: "true", checkCmd: "true", requiresSudo: false,
 			},
 		};
-		const result = await installDependencies(["xfoil", unprobed], {
-			platform, skipPrompt: true, timeout: 5000,
+		const result = await installDependencies(["xfoil", missingDep], {
+			platform,
+			skipPrompt: true,
+			timeout: 5000,
+			probeHooks: {
+				resolve: async () => ({ state: "missing", reason: "Not found" }),
+				specialist: { includeRoots: [], libRoots: [] },
+			},
 		});
 		expect(result.success).toBe(false);
-		expect(result.installed).not.toContain(unprobed);
-		expect(result.failed).toContain(unprobed);
+		expect(result.installed).not.toContain(missingDep);
+		expect(result.failed).toContain(missingDep);
 		expect(result.error).toContain("not verified");
+	}, 15000);
+
+	test("positively verifies installed build libraries via unified host dependency report", async () => {
+		const { mkdirSync, writeFileSync } = await import("node:fs");
+		const dir = mkdtempSync(join(tmpdir(), "deps-install-glm-"));
+		try {
+			mkdirSync(join(dir, "glm"), { recursive: true });
+			writeFileSync(join(dir, "glm", "glm.hpp"), "// glm\n");
+			const platform: PlatformInfo = {
+				os: "linux", arch: "x64", distro: "debian",
+				packageManager: {
+					name: "apt", installCmd: "true", updateCmd: "true", checkCmd: "true", requiresSudo: false,
+				},
+			};
+			const result = await installDependencies(["glm"], {
+				platform,
+				skipPrompt: true,
+				timeout: 5000,
+				probeHooks: {
+					resolve: async () => ({ state: "missing", reason: "Not found" }),
+					specialist: { includeRoots: [dir], libRoots: [] },
+				},
+			});
+			expect(result.success).toBe(true);
+			expect(result.installed).toEqual(["glm"]);
+			expect(result.failed).toEqual([]);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	}, 15000);
 
 	test("timeout kills the whole install tree and reports 'Command timed out'", async () => {

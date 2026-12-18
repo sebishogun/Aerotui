@@ -78,7 +78,7 @@ AeroTUI ships as **one standalone executable** (`aerotui`) that runs the full Te
 ### `v1.1` — User Acceptance, Windows Parity & Chat Graduation
 - [ ] Run clean-machine student acceptance with 5 fresh users (`install → aerotui doctor → first polar → export → Learn`) and fix friction points (#426).
 - [x] Verify Windows OpenVSP / VSPAERO supervised nested solver exit handling with a packaged Win32 Job-Object native supervisor (`scripts/windows/vspaero-supervisor.c`, embedded into `aerotui.exe` for `bun-windows-x64` and verified natively on `windows-latest` across CI & release matrices) (#388).
-- [ ] Unify complete dependency inventory and async feature reports across installers and `doctor` (#356).
+- [x] Unify complete dependency inventory and async feature reports across `doctor`, MCP `env_doctor`, installers (`src/integrations/deps/installer.ts`), and all 48 catalog dependencies including desktop OpenVSP GUI, X11 fonts, Python `pip`, all 8 AI providers with secret redaction, and C/C++ build libraries (#356).
 - [x] Graduate the **Chat** tab from `·dev` to Stable (built-in OpenAI & Google Gemini providers, full-workspace CFD/FEA/VSP context injection, `/context`, `/model`, `/tools`, `/export`, `/clear` slash commands, and native in-process tool calling with interactive tool-call approval UX).
 
 ### `v1.2` — Scientific CFD Qualification & Structural Validation
