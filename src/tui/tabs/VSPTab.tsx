@@ -2578,6 +2578,16 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 					{/* Result — a clear, colour-coded verdict once solved. */}
 					<Show when={solve()?.maxVonMises != null}>
 						<box height={1} />
+						<Show when={solve()?.loadTransfer}>
+							<box flexDirection="row">
+								<text fg="#88aaff">BCs{"   "}</text>
+								<text fg="#aaaaaa">
+									{solve()!.loadTransfer!.spanTopology} · root@{solve()!.loadTransfer!.rootY.toFixed(2)}m (
+									{solve()!.loadTransfer!.rootNodeCount} fixed, {solve()!.loadTransfer!.loadedFreeNodeCount} loaded) · M{" "}
+									{solve()!.loadTransfer!.rootBendingMomentNm.toFixed(0)} N·m ({solve()!.loadTransfer!.unitSystem})
+								</text>
+							</box>
+						</Show>
 						<box flexDirection="row">
 							<text fg="#00d0ff" attributes={TextAttributes.BOLD}>
 								Result{"  "}

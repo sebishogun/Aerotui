@@ -177,7 +177,7 @@ posixTest("concurrent solves retain separate accepted result paths", async () =>
 	expect(output.files.filter(name => name.startsWith(".aerotui-calculix-")).length).toBe(2);
 });
 
-for (const settings of ["{ load: NaN }", "{ loadDistribution: 'wrong' }", "{ rootFraction: -1 }", "{ material: {name:'invalid',E:1,nu:0.6,rho:1,yield:1} }"]) {
+for (const settings of ["{ load: NaN }", "{ loadDistribution: 'wrong' }", "{ rootLocation: 'sideways' }", "{ rootFraction: -1 }", "{ material: {name:'invalid',E:1,nu:0.6,rho:1,yield:1} }"]) {
 	posixTest(`invalid solve settings fail before invoking the solver: ${settings}`, async () => {
 		const output = await scenario('cp "$0.frd" "$2.frd"', golden, { settings });
 		expect(output.result.success).toBe(false);
@@ -185,6 +185,12 @@ for (const settings of ["{ load: NaN }", "{ loadDistribution: 'wrong' }", "{ roo
 		expect(output.files.some(name => name.startsWith(".aerotui-calculix-"))).toBe(false);
 	});
 }
+posixTest("a nonzero-load solve returning all-zero displacement is rejected (#371)", async () => {
+	const allZero = golden.replace(/ 1\.00000E-03|-3\.00000E-04/g, " 0.00000E+00");
+	const output = await scenario('cp "$0.frd" "$2.frd"', allZero);
+	expect(output.result.success).toBe(false);
+	expect(output.result.error).toContain("zero structural response");
+});
 posixTest("relative includes are expanded into the private standalone deck", async () => {
 	const output = await scenario('cp "$0.frd" "$2.frd"', golden, { mesh: '*INCLUDE,INPUT="part.inp"', includes: { "part.inp": input } });
 	expect(output.result.success).toBe(true);

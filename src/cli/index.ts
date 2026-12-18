@@ -2786,6 +2786,7 @@ VSP Geometry Commands:
 						designLoad_N: r.designLoad,
 						loadFactor: r.loadFactor,
 						targetSF: r.targetSF,
+						loadTransfer: r.loadTransfer ?? null,
 						pass: r.pass,
 					},
 					"fea",
@@ -2796,6 +2797,15 @@ VSP Geometry Commands:
 				console.log(`Wing: span ${span} m · root ${root} m · tip ${tip} m`);
 				console.log(`Structure: ${ribCount} ribs + 1 spar @ ${sparLoc}c`);
 				console.log(`Load: ${weight} kg × ${loadFactor} g = ${((r.designLoad ?? 0) / 1000).toFixed(1)} kN`);
+				if (r.loadTransfer) {
+					const lt = r.loadTransfer;
+					console.log(
+						`BCs: ${lt.spanTopology} · root @ y=${lt.rootY.toFixed(2)} m (${lt.rootNodeCount} clamped, ${lt.loadedFreeNodeCount} loaded free) · ${lt.appliedFreeLoadN.toFixed(0)} N free`,
+					);
+					console.log(
+						`Moment: M_root ${lt.rootBendingMomentNm.toFixed(1)} N·m (analytical ${lt.theoreticalRootMomentNm.toFixed(1)} N·m, ${(lt.momentErrorFraction * 100).toFixed(1)}% diff) · ${lt.unitSystem}`,
+					);
+				}
 				console.log(`Mesh: ${r.nodes} nodes · ${r.elements} elements`);
 				console.log(`σ_vm max: ${(r.maxVonMises! / 1e6).toFixed(1)} MPa · δ max: ${(r.maxDisp! * 1000).toFixed(1)} mm`);
 				console.log(`Safety factor: ${sf?.toFixed(1)} vs target ${r.targetSF}  →  ${r.pass ? "PASS" : "FAIL"}`);
