@@ -10,17 +10,17 @@ gradSchemes
 {
     default cellLimited Gauss linear 1;
     grad(U) cellLimited Gauss linear 1;
-    // Name advection reconstruction explicitly; preserve this family's defaults.
-    limitedAdvectionGrad(nuTilda) cellLimited Gauss linear 1;
 }
 divSchemes
 {
     default none;
     div(phi,U) bounded Gauss linearUpwind grad(U);
-    div(phi,nuTilda) bounded Gauss linearUpwind limitedAdvectionGrad(nuTilda);
+    // Monotone bounded upwind on SA nuTilda eliminates negative-viscosity clipping (#376).
+    div(phi,nuTilda) bounded Gauss upwind;
     div((nuEff*dev2(T(grad(U))))) Gauss linear;
 }
 laplacianSchemes { default Gauss linear limited 0.5; }
 interpolationSchemes { default linear; }
 snGradSchemes { default limited 0.5; }
-wallDist { method meshWave; }
+// Exact geometric wall-surface/edge distance avoids >100% sharp-TE error (#431).
+wallDist { method exactDistance; }

@@ -18,12 +18,12 @@ interface OpenFOAMTemplateFile {
 }
 
 export interface OpenFOAMLowSpeedCaseDefinition {
-	readonly presetId: "low-speed-steady-v3";
+	readonly presetId: "low-speed-steady-v4";
 	readonly referenceConvention: CfdReferenceConvention;
 	readonly family: SupportedOpenFOAMDistribution;
 	readonly familyPreset: OpenFOAMLowSpeedFamilyPreset;
 	readonly physicalModel: "constant-density-incompressible-rans";
-	readonly numericalModel: "steady-simple-second-order-limited-sa-advection-v1";
+	readonly numericalModel: "steady-simplec-second-order-u-upwind-sa-exact-walldist-v1";
 	readonly turbulenceModel: "SpalartAllmaras";
 	readonly wallTreatment: "wall-resolved-first-cell";
 	readonly flow: Readonly<{

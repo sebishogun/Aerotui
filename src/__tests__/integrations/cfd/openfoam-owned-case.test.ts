@@ -537,7 +537,7 @@ describe("owned OpenFOAM low-speed case", () => {
 		const preset = module?.OPENFOAM_LOW_SPEED_STEADY_PRESET;
 
 		expect(preset).toMatchObject({
-			id: "low-speed-steady-v3",
+			id: "low-speed-steady-v4",
 			cfdPreset: "low-speed-steady",
 			physicalModel: "constant-density-incompressible-rans",
 			turbulenceModel: "SpalartAllmaras",
@@ -559,22 +559,27 @@ describe("owned OpenFOAM low-speed case", () => {
 		);
 	});
 
-	test("versions the limited SA advection without changing its physical gradient or acceptance limits", () => {
-		expect(OPENFOAM_LOW_SPEED_STEADY_PRESET.id).toBe("low-speed-steady-v3");
+	test("versions SIMPLEC, monotone SA upwind, and exact wallDist without weakening acceptance limits", () => {
+		expect(OPENFOAM_LOW_SPEED_STEADY_PRESET.id).toBe("low-speed-steady-v4");
 		expect(OPENFOAM_LOW_SPEED_STEADY_PRESET.physicalContract).toBe("openfoam-inc-rans-sa-low-speed-steady-v2");
 		for (const family of ["foundation", "opencfd"] as const) {
 			const definition = createOpenFOAMLowSpeedCaseDefinition(request(), family);
-			expect(definition.numericalModel).toBe("steady-simple-second-order-limited-sa-advection-v1");
+			expect(definition.numericalModel).toBe("steady-simplec-second-order-u-upwind-sa-exact-walldist-v1");
 			expect(definition.convergence.residualLimits).toEqual({ p: 1e-5, U: 1e-5, nuTilda: 1e-5 });
 			expect(definition.convergence.maximumWindowSpan).toEqual({ CL: 1e-3, CD: 1e-4, CM: 1e-3 });
 			const files = renderOpenFOAMLowSpeedCase(definition).files;
 			const schemes = files.find(file => file.path === "system/fvSchemes")!.text;
-			expect(schemes).toMatch(/limitedAdvectionGrad\(nuTilda\)\s+cellLimited Gauss linear 1;/);
-			expect(schemes).toMatch(/div\(phi,nuTilda\)\s+bounded Gauss linearUpwind limitedAdvectionGrad\(nuTilda\);/);
+			const solution = files.find(file => file.path === "system/fvSolution")!.text;
+			expect(schemes).toMatch(/grad\(U\)\s+cellLimited Gauss linear 1;/);
+			expect(schemes).toMatch(/div\(phi,nuTilda\)\s+bounded Gauss upwind;/);
 			expect(schemes).toMatch(family === "foundation"
 				? /default\s+Gauss linear;/ : /default\s+cellLimited Gauss linear 1;/);
 			expect(schemes).not.toMatch(/\bgrad\(nuTilda\)\s+cellLimited/);
 			expect(schemes).toContain("div(phi,U) bounded Gauss linearUpwind grad(U);");
+			expect(schemes).toMatch(family === "foundation"
+				? /wallDist\s*\{\s*method meshWave;\s*nCorrectors -1;\s*\}/
+				: /wallDist\s*\{\s*method exactDistance;\s*\}/);
+			expect(solution).toMatch(/consistent\s+yes;/);
 		}
 	});
 
@@ -616,7 +621,7 @@ describe("owned OpenFOAM low-speed case", () => {
 		expect(definition.flow.velocity).toEqual([definition.flow.speed, 0, 0]);
 		expect(definition).toMatchObject({
 			physicalModel: "constant-density-incompressible-rans",
-			numericalModel: "steady-simple-second-order-limited-sa-advection-v1",
+			numericalModel: "steady-simplec-second-order-u-upwind-sa-exact-walldist-v1",
 			turbulenceModel: "SpalartAllmaras",
 			wallTreatment: "wall-resolved-first-cell",
 		});
@@ -832,7 +837,7 @@ describe("owned OpenFOAM low-speed case", () => {
 			reference: cfdRequest.reference,
 			model: {
 				physicalModel: "constant-density-incompressible-rans",
-				numericalModel: "steady-simple-second-order-limited-sa-advection-v1",
+				numericalModel: "steady-simplec-second-order-u-upwind-sa-exact-walldist-v1",
 				turbulenceModel: "SpalartAllmaras",
 				wallTreatment: "wall-resolved-first-cell",
 				solverFamily: "incompressibleFluid",
