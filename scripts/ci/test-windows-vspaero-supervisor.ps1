@@ -52,21 +52,29 @@ try {
 	Copy-Item -LiteralPath $FakeSolverExe -Destination (Join-Path $solverDir "vsploads.exe") -Force
 
 	# Extract the exact Python supervision snippets from src/integrations/openvsp/vspaero-supervision.ts via Bun.
+	# Write a temporary script file rather than passing inline code to `bun -e` so Windows PowerShell 5.1
+	# does not strip embedded double quotes when invoking native executables.
 	$snippetsJson = Join-Path $workRoot "snippets.json"
 	$emptyBunfig = Join-Path $workRoot "empty-bunfig.toml"
+	$exportScript = Join-Path $workRoot "export-snippets.ts"
+	$supervisionTs = Join-Path $RepoRoot "src\integrations\openvsp\vspaero-supervision.ts"
 	Write-Utf8NoBom -Path $emptyBunfig -Text ""
-	Push-Location $RepoRoot
-	try {
-		$bunExpr = @"
+	Write-Utf8NoBom -Path $exportScript -Text @'
 import { writeFileSync } from "node:fs";
-import { VSPAERO_SUPERVISION_SETUP, VSPAERO_SUPERVISION_VERIFY } from "./src/integrations/openvsp/vspaero-supervision.ts";
-writeFileSync(process.argv[1], JSON.stringify({ setup: VSPAERO_SUPERVISION_SETUP, verify: VSPAERO_SUPERVISION_VERIFY }));
-"@
-		& bun "--config=$emptyBunfig" -e $bunExpr -- $snippetsJson
-		Assert-True ($LASTEXITCODE -eq 0) "Failed to export VSPAERO supervision Python snippets via bun"
-	} finally {
-		Pop-Location
-	}
+import { pathToFileURL } from "node:url";
+
+const mod = await import(pathToFileURL(process.argv[2]).href);
+writeFileSync(
+	process.argv[3],
+	JSON.stringify({
+		setup: mod.VSPAERO_SUPERVISION_SETUP,
+		verify: mod.VSPAERO_SUPERVISION_VERIFY,
+	}),
+	"utf8",
+);
+'@
+	& bun "--config=$emptyBunfig" $exportScript $supervisionTs $snippetsJson
+	Assert-True ($LASTEXITCODE -eq 0) "Failed to export VSPAERO supervision Python snippets via bun"
 
 	# Run all checks from outside the source tree.
 	Push-Location $workRoot
