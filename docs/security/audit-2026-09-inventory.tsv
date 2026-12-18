@@ -65,6 +65,7 @@ scripts/ci/smoke-compiled-tui.py	8	pending
 scripts/ci/smoke-native-installer.sh	8	pending
 scripts/ci/smoke-system-package.sh	8	pending
 scripts/ci/smoke-terminal-protocol.py	8	pending
+scripts/ci/smoke-windows-installer.ps1	8	reviewed-clean
 scripts/ci/test-archive-installer.py	8	pending
 scripts/ci/test-build-reproducibility.py	8	pending
 scripts/ci/test-macos-installer.py	8	pending
@@ -145,6 +146,7 @@ scripts/neuralfoil_server.py	3	pending
 scripts/neuralfoil_socket_utils.py	3	pending
 scripts/release-auto.ts	1	pending
 scripts/release/archives.ts	8	pending
+scripts/release/assemble-release-manifest.ts	8	reviewed-clean
 scripts/release/build-artifacts.ts	8	pending
 scripts/release/build-inputs.ts	8	pending
 scripts/release/build-packages.ts	8	pending
@@ -412,6 +414,7 @@ src/__tests__/optimization/ga-determinism.test.ts	5	pending
 src/__tests__/optimization/headless.test.ts	5	pending
 src/__tests__/optimization/mach-threading.test.ts	5	pending
 src/__tests__/optimization/optimizer.test.ts	5	pending
+src/__tests__/release/assemble-release-manifest.test.ts	8	reviewed-clean
 src/__tests__/release/build-inputs.test.ts	8	pending
 src/__tests__/release/evidence.test.ts	8	pending
 src/__tests__/release/manifest.test.ts	8	pending

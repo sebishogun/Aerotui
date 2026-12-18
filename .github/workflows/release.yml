@@ -1,9 +1,13 @@
 name: Release
 
-# Builds native, verified executables across Linux, macOS, and Windows:
-# - Linux (x64, arm64) builds + PTY TUI / installer / reproducibility verification on ubuntu-latest
-# - macOS (arm64, x64) builds + native arm64 smoke on macos-latest (real Apple SDK)
-# - Windows (x64) builds + native x64 smoke on windows-latest
+# Builds native, verified executables + deterministic SPDX 2.3 SBOMs across all 5 targets:
+# - Linux x64 (ubuntu-latest): native build, SBOM, PTY TUI, frozen reproducibility, raw + archive installers
+# - Linux arm64 (ubuntu-24.04-arm): native build, SBOM, frozen reproducibility, raw + archive installers
+# - macOS arm64 (macos-latest): native Apple SDK build, SBOM, CLI + archive installer smoke
+# - macOS x64 (macos-15-intel): native Apple SDK build, SBOM, CLI + archive installer smoke
+# - Windows x64 (windows-latest): native build, SBOM, CLI + PowerShell 5.1 & 7 installer smoke
+# - Release job: assembles and cryptographically verifies canonical release-manifest.json,
+#   renders package-channel definitions (Homebrew/AUR/Scoop/WinGet/nFPM), checks SHA256SUMS, and publishes.
 # Tier 2 CFD qualification runs independently via cfd-qualification.yml.
 on:
   push:
@@ -28,8 +32,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-linux:
-    name: Build + Verify Linux
+  build-linux-x64:
+    name: Build + Verify Linux x64
     runs-on: ubuntu-latest
     container:
       image: oven/bun:1.3.14
@@ -44,25 +48,22 @@ jobs:
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends git ca-certificates tar gzip xz-utils python3
           git config --global --add safe.directory '*'
-          mkdir -p "$HOME/.bun/install/cache" "$HOME/.cache/aerotui-native"
-          {
-            echo "BUN_INSTALL_CACHE_DIR=$HOME/.bun/install/cache"
-            echo "AEROTUI_NATIVE_CACHE=$HOME/.cache/aerotui-native"
-          } >> "$GITHUB_ENV"
+          mkdir -p "$HOME/.bun/install/cache"
+          echo "BUN_INSTALL_CACHE_DIR=$HOME/.bun/install/cache" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Cache native OpenTUI and Bun packages (Linux)
+      - name: Cache native OpenTUI and Bun packages (Linux x64)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.bun/install/cache
-            ~/.cache/aerotui-native
-          key: linux-release-native-${{ hashFiles('bun.lock', 'scripts/native-opentui-manifest.ts', 'scripts/native-opentui.ts', 'patches/opentui/**') }}
+            node_modules/.cache/aerotui-native
+          key: linux-x64-release-native-${{ hashFiles('bun.lock', 'scripts/native-opentui-manifest.ts', 'scripts/native-opentui.ts', 'patches/opentui/**') }}
           restore-keys: |
-            linux-release-native-
+            linux-x64-release-native-
 
       - name: Verify tag and package version
         run: |
@@ -77,6 +78,11 @@ jobs:
             echo "Version mismatch: package.json=$package_version tag=$tag_version" >&2
             exit 1
           fi
+          source_epoch="$(git show -s --format=%ct "$GITHUB_SHA")"
+          {
+            echo "RELEASE_VERSION=$tag_version"
+            echo "SOURCE_DATE_EPOCH=$source_epoch"
+          } >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -86,12 +92,24 @@ jobs:
           timeout 180s bun audit
           bun run assets:check
 
-      - name: Build Linux targets
+      - name: Build Linux x64 target + SPDX 2.3 SBOM
         run: |
-          mkdir -p dist
-          bun run scripts/build.ts --target=bun-linux-x64   --outfile dist/aerotui-linux-x64
-          bun run scripts/build.ts --target=bun-linux-arm64 --outfile dist/aerotui-linux-arm64
-          ls -la dist
+          set -euo pipefail
+          CANDIDATE_DIR="${RUNNER_TEMP:-/tmp}/candidate-bun-linux-x64"
+          rm -rf "$CANDIDATE_DIR" dist
+          bun run release:build -- \
+            --targets bun-linux-x64 \
+            --output "$CANDIDATE_DIR" \
+            --source-date-epoch "$SOURCE_DATE_EPOCH"
+          bun run release:verify -- \
+            --manifest "$CANDIDATE_DIR/candidate-manifest.json" \
+            --native
+          bun run scripts/release/assemble-release-manifest.ts --extract \
+            --candidate "$CANDIDATE_DIR" \
+            --out-binary dist/aerotui-linux-x64 \
+            --out-native-sidecar dist/aerotui-linux-x64.native.json \
+            --stage-dir dist/release-stage
+          ls -la dist dist/release-stage
 
       - name: Verify binary version
         run: |
@@ -117,30 +135,154 @@ jobs:
           timeout 45s python3 scripts/ci/test-build-reproducibility.py
           python3 scripts/ci/check-build-reproducibility.py \
             --bun "$(command -v bun)" --revision "$GITHUB_SHA" \
-            --target bun-linux-x64 --target bun-linux-arm64 \
+            --target bun-linux-x64 \
             --candidate-dir "$GITHUB_WORKSPACE/dist" \
             --candidate-cache "${AEROTUI_NATIVE_CACHE:-$GITHUB_WORKSPACE/node_modules/.cache/aerotui-native}" \
             --output "$(mktemp -d)/reproducibility"
 
-      - name: Verify native Linux installer
+      - name: Verify native Linux x64 installers
         run: |
           set -euo pipefail
+          CANDIDATE_DIR="${RUNNER_TEMP:-/tmp}/candidate-bun-linux-x64"
+          EXEC_SHA="$(sha256sum dist/aerotui-linux-x64 | awk '{print $1}')"
           timeout 90s python3 scripts/ci/test-native-installer.py
           timeout 120s bash scripts/ci/smoke-native-installer.sh scripts/install-native-linux.sh ./dist/aerotui-linux-x64
-          cp scripts/install-native-linux.sh dist/install-native-linux.sh
+          timeout 120s bash scripts/ci/smoke-archive-installer.sh \
+            scripts/install.sh \
+            "$CANDIDATE_DIR/candidate-manifest.json" \
+            "$CANDIDATE_DIR/aerotui-${RELEASE_VERSION}-linux-x64.tar.gz" \
+            "$RELEASE_VERSION" \
+            "$EXEC_SHA"
+          cp dist/aerotui-linux-x64 dist/release-stage/aerotui-linux-x64
+          cp scripts/install-native-linux.sh dist/release-stage/install-native-linux.sh
+          cp scripts/install.sh dist/release-stage/install.sh
+          cp scripts/install.ps1 dist/release-stage/install.ps1
 
-      - name: Upload Linux release artifacts
+      - name: Upload Linux x64 release artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dist-linux
-          path: |
-            dist/aerotui-linux-x64
-            dist/aerotui-linux-arm64
-            dist/install-native-linux.sh
+          name: dist-linux-x64
+          path: dist/release-stage/*
           if-no-files-found: error
 
-  build-macos:
-    name: Build + Verify macOS
+  build-linux-arm64:
+    name: Build + Verify Linux arm64
+    runs-on: ubuntu-24.04-arm
+    container:
+      image: oven/bun:1.3.14
+      options: --init
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: System deps (git for checkout)
+        run: |
+          set -e
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends git ca-certificates tar gzip xz-utils python3
+          git config --global --add safe.directory '*'
+          mkdir -p "$HOME/.bun/install/cache"
+          echo "BUN_INSTALL_CACHE_DIR=$HOME/.bun/install/cache" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache native OpenTUI and Bun packages (Linux arm64)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.bun/install/cache
+            node_modules/.cache/aerotui-native
+          key: linux-arm64-release-native-${{ hashFiles('bun.lock', 'scripts/native-opentui-manifest.ts', 'scripts/native-opentui.ts', 'patches/opentui/**') }}
+          restore-keys: |
+            linux-arm64-release-native-
+
+      - name: Verify tag and package version
+        run: |
+          set -euo pipefail
+          if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release ref must be a semver tag, got: $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          tag_version="${GITHUB_REF_NAME#v}"
+          package_version="$(bun -e 'console.log(require("./package.json").version)')"
+          if [ "$package_version" != "$tag_version" ]; then
+            echo "Version mismatch: package.json=$package_version tag=$tag_version" >&2
+            exit 1
+          fi
+          source_epoch="$(git show -s --format=%ct "$GITHUB_SHA")"
+          {
+            echo "RELEASE_VERSION=$tag_version"
+            echo "SOURCE_DATE_EPOCH=$source_epoch"
+          } >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build Linux arm64 target + SPDX 2.3 SBOM
+        run: |
+          set -euo pipefail
+          CANDIDATE_DIR="${RUNNER_TEMP:-/tmp}/candidate-bun-linux-arm64"
+          rm -rf "$CANDIDATE_DIR" dist
+          bun run release:build -- \
+            --targets bun-linux-arm64 \
+            --output "$CANDIDATE_DIR" \
+            --source-date-epoch "$SOURCE_DATE_EPOCH"
+          bun run release:verify -- \
+            --manifest "$CANDIDATE_DIR/candidate-manifest.json" \
+            --native
+          bun run scripts/release/assemble-release-manifest.ts --extract \
+            --candidate "$CANDIDATE_DIR" \
+            --out-binary dist/aerotui-linux-arm64 \
+            --out-native-sidecar dist/aerotui-linux-arm64.native.json \
+            --stage-dir dist/release-stage
+          ls -la dist dist/release-stage
+
+      - name: Verify native Linux arm64 binary
+        run: |
+          set -euo pipefail
+          binary_version="$("$GITHUB_WORKSPACE/dist/aerotui-linux-arm64" --version)"
+          expected="AeroTUI $GITHUB_REF_NAME"
+          if [ "$binary_version" != "$expected" ]; then
+            echo "Version mismatch: binary='$binary_version' expected='$expected'" >&2
+            exit 1
+          fi
+          "$GITHUB_WORKSPACE/dist/aerotui-linux-arm64" doctor --json >/dev/null
+          "$GITHUB_WORKSPACE/dist/aerotui-linux-arm64" analyze "NACA 2412" -a 5 -r 1e6 --json >/dev/null
+
+      - name: Verify independent frozen builds (Linux arm64)
+        run: |
+          python3 scripts/ci/check-build-reproducibility.py \
+            --bun "$(command -v bun)" --revision "$GITHUB_SHA" \
+            --target bun-linux-arm64 \
+            --candidate-dir "$GITHUB_WORKSPACE/dist" \
+            --candidate-cache "${AEROTUI_NATIVE_CACHE:-$GITHUB_WORKSPACE/node_modules/.cache/aerotui-native}" \
+            --output "$(mktemp -d)/reproducibility"
+
+      - name: Verify native Linux arm64 installers
+        run: |
+          set -euo pipefail
+          CANDIDATE_DIR="${RUNNER_TEMP:-/tmp}/candidate-bun-linux-arm64"
+          EXEC_SHA="$(sha256sum dist/aerotui-linux-arm64 | awk '{print $1}')"
+          timeout 120s bash scripts/ci/smoke-native-installer.sh scripts/install-native-linux.sh ./dist/aerotui-linux-arm64
+          timeout 120s bash scripts/ci/smoke-archive-installer.sh \
+            scripts/install.sh \
+            "$CANDIDATE_DIR/candidate-manifest.json" \
+            "$CANDIDATE_DIR/aerotui-${RELEASE_VERSION}-linux-arm64.tar.gz" \
+            "$RELEASE_VERSION" \
+            "$EXEC_SHA"
+          cp dist/aerotui-linux-arm64 dist/release-stage/aerotui-linux-arm64
+
+      - name: Upload Linux arm64 release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-linux-arm64
+          path: dist/release-stage/*
+          if-no-files-found: error
+
+  build-macos-arm64:
+    name: Build + Verify macOS arm64
     runs-on: macos-latest
     defaults:
       run:
@@ -155,15 +297,15 @@ jobs:
         with:
           bun-version: "1.3.14"
 
-      - name: Cache native OpenTUI and Bun packages (macOS)
+      - name: Cache native OpenTUI and Bun packages (macOS arm64)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.bun/install/cache
-            ~/.cache/aerotui-native
-          key: macos-native-${{ hashFiles('bun.lock', 'scripts/native-opentui-manifest.ts', 'scripts/native-opentui.ts', 'patches/opentui/**') }}
+            node_modules/.cache/aerotui-native
+          key: macos-arm64-native-${{ hashFiles('bun.lock', 'scripts/native-opentui-manifest.ts', 'scripts/native-opentui.ts', 'patches/opentui/**') }}
           restore-keys: |
-            macos-native-
+            macos-arm64-native-
 
       - name: Verify tag and package version
         run: |
@@ -178,22 +320,37 @@ jobs:
             echo "Version mismatch: package.json=$package_version tag=$tag_version" >&2
             exit 1
           fi
+          source_epoch="$(git show -s --format=%ct "$GITHUB_SHA")"
+          {
+            echo "RELEASE_VERSION=$tag_version"
+            echo "SOURCE_DATE_EPOCH=$source_epoch"
+          } >> "$GITHUB_ENV"
 
       - name: Install dependencies
-        run: |
-          mkdir -p "$HOME/.cache/aerotui-native"
-          AEROTUI_NATIVE_CACHE="$HOME/.cache/aerotui-native" bun install --frozen-lockfile
+        run: bun install --frozen-lockfile
 
-      - name: Build macOS targets
-        run: |
-          mkdir -p dist
-          AEROTUI_NATIVE_CACHE="$HOME/.cache/aerotui-native" bun run scripts/build.ts --target=bun-darwin-arm64 --outfile dist/aerotui-darwin-arm64
-          AEROTUI_NATIVE_CACHE="$HOME/.cache/aerotui-native" bun run scripts/build.ts --target=bun-darwin-x64   --outfile dist/aerotui-darwin-x64
-          ls -la dist
-
-      - name: Verify native macOS binary
+      - name: Build macOS arm64 target + SPDX 2.3 SBOM
         run: |
           set -euo pipefail
+          CANDIDATE_DIR="${RUNNER_TEMP:-/tmp}/candidate-bun-darwin-arm64"
+          rm -rf "$CANDIDATE_DIR" dist
+          bun run release:build -- \
+            --targets bun-darwin-arm64 \
+            --output "$CANDIDATE_DIR" \
+            --source-date-epoch "$SOURCE_DATE_EPOCH"
+          bun run release:verify -- \
+            --manifest "$CANDIDATE_DIR/candidate-manifest.json" \
+            --native
+          bun run scripts/release/assemble-release-manifest.ts --extract \
+            --candidate "$CANDIDATE_DIR" \
+            --out-binary dist/aerotui-darwin-arm64 \
+            --stage-dir dist/release-stage
+          ls -la dist dist/release-stage
+
+      - name: Verify native macOS arm64 binary and installer
+        run: |
+          set -euo pipefail
+          CANDIDATE_DIR="${RUNNER_TEMP:-/tmp}/candidate-bun-darwin-arm64"
           binary_version="$("$GITHUB_WORKSPACE/dist/aerotui-darwin-arm64" --version)"
           expected="AeroTUI $GITHUB_REF_NAME"
           if [ "$binary_version" != "$expected" ]; then
@@ -202,18 +359,118 @@ jobs:
           fi
           "$GITHUB_WORKSPACE/dist/aerotui-darwin-arm64" doctor --json >/dev/null
           "$GITHUB_WORKSPACE/dist/aerotui-darwin-arm64" analyze "NACA 2412" -a 5 -r 1e6 --json >/dev/null
+          EXEC_SHA="$(shasum -a 256 dist/aerotui-darwin-arm64 | awk '{print $1}')"
+          bash scripts/ci/smoke-archive-installer.sh \
+            scripts/install.sh \
+            "$CANDIDATE_DIR/candidate-manifest.json" \
+            "$CANDIDATE_DIR/aerotui-${RELEASE_VERSION}-darwin-arm64.tar.gz" \
+            "$RELEASE_VERSION" \
+            "$EXEC_SHA"
+          cp dist/aerotui-darwin-arm64 dist/release-stage/aerotui-darwin-arm64
 
-      - name: Upload macOS release artifacts
+      - name: Upload macOS arm64 release artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dist-macos
-          path: |
-            dist/aerotui-darwin-arm64
-            dist/aerotui-darwin-x64
+          name: dist-macos-arm64
+          path: dist/release-stage/*
           if-no-files-found: error
 
-  build-windows:
-    name: Build + Verify Windows
+  build-macos-x64:
+    name: Build + Verify macOS x64
+    runs-on: macos-15-intel
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun 1.3.14
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.3.14"
+
+      - name: Cache native OpenTUI and Bun packages (macOS x64)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.bun/install/cache
+            node_modules/.cache/aerotui-native
+          key: macos-x64-native-${{ hashFiles('bun.lock', 'scripts/native-opentui-manifest.ts', 'scripts/native-opentui.ts', 'patches/opentui/**') }}
+          restore-keys: |
+            macos-x64-native-
+
+      - name: Verify tag and package version
+        run: |
+          set -euo pipefail
+          if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release ref must be a semver tag, got: $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          tag_version="${GITHUB_REF_NAME#v}"
+          package_version="$(bun -e 'console.log(require("./package.json").version)')"
+          if [ "$package_version" != "$tag_version" ]; then
+            echo "Version mismatch: package.json=$package_version tag=$tag_version" >&2
+            exit 1
+          fi
+          source_epoch="$(git show -s --format=%ct "$GITHUB_SHA")"
+          {
+            echo "RELEASE_VERSION=$tag_version"
+            echo "SOURCE_DATE_EPOCH=$source_epoch"
+          } >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build macOS x64 target + SPDX 2.3 SBOM
+        run: |
+          set -euo pipefail
+          CANDIDATE_DIR="${RUNNER_TEMP:-/tmp}/candidate-bun-darwin-x64"
+          rm -rf "$CANDIDATE_DIR" dist
+          bun run release:build -- \
+            --targets bun-darwin-x64 \
+            --output "$CANDIDATE_DIR" \
+            --source-date-epoch "$SOURCE_DATE_EPOCH"
+          bun run release:verify -- \
+            --manifest "$CANDIDATE_DIR/candidate-manifest.json" \
+            --native
+          bun run scripts/release/assemble-release-manifest.ts --extract \
+            --candidate "$CANDIDATE_DIR" \
+            --out-binary dist/aerotui-darwin-x64 \
+            --stage-dir dist/release-stage
+          ls -la dist dist/release-stage
+
+      - name: Verify native macOS x64 binary and installer
+        run: |
+          set -euo pipefail
+          CANDIDATE_DIR="${RUNNER_TEMP:-/tmp}/candidate-bun-darwin-x64"
+          binary_version="$("$GITHUB_WORKSPACE/dist/aerotui-darwin-x64" --version)"
+          expected="AeroTUI $GITHUB_REF_NAME"
+          if [ "$binary_version" != "$expected" ]; then
+            echo "Version mismatch: binary='$binary_version' expected='$expected'" >&2
+            exit 1
+          fi
+          "$GITHUB_WORKSPACE/dist/aerotui-darwin-x64" doctor --json >/dev/null
+          "$GITHUB_WORKSPACE/dist/aerotui-darwin-x64" analyze "NACA 2412" -a 5 -r 1e6 --json >/dev/null
+          EXEC_SHA="$(shasum -a 256 dist/aerotui-darwin-x64 | awk '{print $1}')"
+          bash scripts/ci/smoke-archive-installer.sh \
+            scripts/install.sh \
+            "$CANDIDATE_DIR/candidate-manifest.json" \
+            "$CANDIDATE_DIR/aerotui-${RELEASE_VERSION}-darwin-x64.tar.gz" \
+            "$RELEASE_VERSION" \
+            "$EXEC_SHA"
+          cp dist/aerotui-darwin-x64 dist/release-stage/aerotui-darwin-x64
+
+      - name: Upload macOS x64 release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-macos-x64
+          path: dist/release-stage/*
+          if-no-files-found: error
+
+  build-windows-x64:
+    name: Build + Verify Windows x64
     runs-on: windows-latest
     defaults:
       run:
@@ -228,15 +485,15 @@ jobs:
         with:
           bun-version: "1.3.14"
 
-      - name: Cache native OpenTUI and Bun packages (Windows)
+      - name: Cache native OpenTUI and Bun packages (Windows x64)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.bun/install/cache
-            ~/.cache/aerotui-native
-          key: windows-native-${{ hashFiles('bun.lock', 'scripts/native-opentui-manifest.ts', 'scripts/native-opentui.ts', 'patches/opentui/**') }}
+            node_modules/.cache/aerotui-native
+          key: windows-x64-native-${{ hashFiles('bun.lock', 'scripts/native-opentui-manifest.ts', 'scripts/native-opentui.ts', 'patches/opentui/**') }}
           restore-keys: |
-            windows-native-
+            windows-x64-native-
 
       - name: Verify tag and package version
         run: |
@@ -251,21 +508,37 @@ jobs:
             echo "Version mismatch: package.json=$package_version tag=$tag_version" >&2
             exit 1
           fi
+          source_epoch="$(git show -s --format=%ct "$GITHUB_SHA")"
+          {
+            echo "RELEASE_VERSION=$tag_version"
+            echo "SOURCE_DATE_EPOCH=$source_epoch"
+          } >> "$GITHUB_ENV"
 
       - name: Install dependencies
-        run: |
-          mkdir -p "$HOME/.cache/aerotui-native"
-          AEROTUI_NATIVE_CACHE="$HOME/.cache/aerotui-native" bun install --frozen-lockfile
+        run: bun install --frozen-lockfile
 
-      - name: Build Windows target
-        run: |
-          mkdir -p dist
-          AEROTUI_NATIVE_CACHE="$HOME/.cache/aerotui-native" bun run scripts/build.ts --target=bun-windows-x64 --outfile dist/aerotui-windows-x64.exe
-          ls -la dist
-
-      - name: Verify native Windows binary
+      - name: Build Windows x64 target + SPDX 2.3 SBOM
         run: |
           set -euo pipefail
+          CANDIDATE_DIR="$RUNNER_TEMP/candidate-bun-windows-x64"
+          rm -rf "$CANDIDATE_DIR" dist
+          bun run release:build -- \
+            --targets bun-windows-x64 \
+            --output "$CANDIDATE_DIR" \
+            --source-date-epoch "$SOURCE_DATE_EPOCH"
+          bun run release:verify -- \
+            --manifest "$CANDIDATE_DIR/candidate-manifest.json" \
+            --native
+          bun run scripts/release/assemble-release-manifest.ts --extract \
+            --candidate "$CANDIDATE_DIR" \
+            --out-binary dist/aerotui-windows-x64.exe \
+            --stage-dir dist/release-stage
+          ls -la dist dist/release-stage
+
+      - name: Verify native Windows binary and installer
+        run: |
+          set -euo pipefail
+          CANDIDATE_DIR="$RUNNER_TEMP/candidate-bun-windows-x64"
           binary_version="$(./dist/aerotui-windows-x64.exe --version | tr -d '\r')"
           expected="AeroTUI $GITHUB_REF_NAME"
           if [ "$binary_version" != "$expected" ]; then
@@ -274,47 +547,121 @@ jobs:
           fi
           ./dist/aerotui-windows-x64.exe doctor --json >/dev/null
           ./dist/aerotui-windows-x64.exe analyze "NACA 2412" -a 5 -r 1e6 --json >/dev/null
+          EXEC_SHA="$(sha256sum dist/aerotui-windows-x64.exe | awk '{print $1}')"
+          WIN_CANDIDATE="$(cygpath -w "$CANDIDATE_DIR")"
+          WIN_INSTALLER="$(cygpath -w "$GITHUB_WORKSPACE/scripts/install.ps1")"
+          WIN_SMOKE="$(cygpath -w "$GITHUB_WORKSPACE/scripts/ci/smoke-windows-installer.ps1")"
+          # Exercise both Windows PowerShell 5.1 (.NET 4.8) and PowerShell 7 on real NTFS.
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WIN_SMOKE" \
+            -Installer "$WIN_INSTALLER" \
+            -Manifest "$WIN_CANDIDATE\\candidate-manifest.json" \
+            -Archive "$WIN_CANDIDATE\\aerotui-${RELEASE_VERSION}-windows-x64.zip" \
+            -Version "$RELEASE_VERSION" \
+            -ExpectedSha256 "$EXEC_SHA"
+          pwsh -NoProfile -ExecutionPolicy Bypass -File "$WIN_SMOKE" \
+            -Installer "$WIN_INSTALLER" \
+            -Manifest "$WIN_CANDIDATE\\candidate-manifest.json" \
+            -Archive "$WIN_CANDIDATE\\aerotui-${RELEASE_VERSION}-windows-x64.zip" \
+            -Version "$RELEASE_VERSION" \
+            -ExpectedSha256 "$EXEC_SHA"
+          cp dist/aerotui-windows-x64.exe dist/release-stage/aerotui-windows-x64.exe
 
-      - name: Upload Windows release artifacts
+      - name: Upload Windows x64 release artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dist-windows
-          path: dist/aerotui-windows-x64.exe
+          name: dist-windows-x64
+          path: dist/release-stage/*
           if-no-files-found: error
 
   release:
-    name: Assemble Checksums + Publish Release
+    name: Assemble Manifest, SBOMs, Checksums + Publish Release
     needs:
-      - build-linux
-      - build-macos
-      - build-windows
+      - build-linux-x64
+      - build-linux-arm64
+      - build-macos-arm64
+      - build-macos-x64
+      - build-windows-x64
     runs-on: ubuntu-latest
     permissions:
       contents: write
     container:
       image: oven/bun:1.3.14
+      options: --init
     defaults:
       run:
         shell: bash
     steps:
-      - name: Clean dist directory
-        run: rm -rf dist && mkdir -p dist
+      - name: System deps (git for checkout)
+        run: |
+          set -e
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends git ca-certificates
+          git config --global --add safe.directory '*'
+          mkdir -p "$HOME/.bun/install/cache"
+          echo "BUN_INSTALL_CACHE_DIR=$HOME/.bun/install/cache" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache Bun packages (release assembler)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: release-assembler-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            release-assembler-bun-
+
+      - name: Install verification dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Clean staging directories
+        run: rm -rf dist staged dist-canonical dist-packages && mkdir -p dist staged
 
       - name: Download platform artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: dist
+          path: staged
           pattern: dist-*
           merge-multiple: true
+
+      - name: Assemble and verify canonical release manifest, SBOMs, and package definitions
+        run: |
+          set -euo pipefail
+          bun run scripts/release/assemble-release-manifest.ts --assemble \
+            --input staged \
+            --output dist-canonical \
+            --packages-out dist-packages
+
+      - name: Upload rendered package channel definitions
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-package-definitions
+          path: dist-packages
+          if-no-files-found: error
 
       - name: Prepare and verify checksums
         run: |
           set -euo pipefail
-          chmod +x dist/aerotui-linux-x64 dist/aerotui-linux-arm64 dist/aerotui-darwin-x64 dist/aerotui-darwin-arm64 dist/install-native-linux.sh
+          for f in aerotui-linux-x64 aerotui-linux-arm64 aerotui-windows-x64.exe \
+                   aerotui-darwin-x64 aerotui-darwin-arm64 \
+                   install-native-linux.sh install.sh install.ps1; do
+            cp "staged/$f" "dist/$f"
+          done
+          cp dist-canonical/release-manifest.json dist/release-manifest.json
+          cp dist-canonical/aerotui-*.tar.gz dist-canonical/aerotui-*.zip \
+             dist-canonical/aerotui-*.spdx.json dist-canonical/aerotui-*.build-inputs.json \
+             dist-canonical/aerotui-*.provenance.json dist/
+          chmod +x dist/aerotui-linux-x64 dist/aerotui-linux-arm64 \
+                   dist/aerotui-darwin-x64 dist/aerotui-darwin-arm64 \
+                   dist/install-native-linux.sh dist/install.sh
+          if find dist -maxdepth 1 \( -name '*.build.log' -o -name '*.metafile.json' -o -name '*.syft-diagnostic.json' -o -name '*.native.json' -o -name 'candidate-manifest*.json' -o -name '.incomplete' \) | grep -q .; then
+            echo "Diagnostic or candidate file leaked into dist/" >&2
+            exit 1
+          fi
           (
             cd dist
-            sha256sum aerotui-linux-x64 aerotui-linux-arm64 aerotui-windows-x64.exe \
-              aerotui-darwin-x64 aerotui-darwin-arm64 install-native-linux.sh > SHA256SUMS
+            LC_ALL=C ls -1 | grep -v '^SHA256SUMS$' | xargs sha256sum > SHA256SUMS
             sha256sum --check --strict SHA256SUMS
           )
           ls -la dist

@@ -58,23 +58,38 @@ describe("release integrity contract", () => {
 		expect(releaseWorkflow).toContain("--version");
 	});
 
-	test("release upload is gated by native platform verification and independent Linux frozen builds", () => {
+	test("release upload is gated by five-target native verification, SPDX SBOMs, and independent Linux frozen builds", () => {
 		const verification = releaseWorkflow.indexOf("Verify independent frozen builds");
 		expect(verification).toBeGreaterThan(releaseWorkflow.indexOf("Verify native compiled TUI"));
 		expect(verification).toBeLessThan(releaseWorkflow.indexOf("softprops/action-gh-release"));
-		const linuxStep = releaseWorkflow.slice(verification, releaseWorkflow.indexOf("Verify native Linux installer"));
-		for (const target of ["bun-linux-x64", "bun-linux-arm64"]) expect(linuxStep).toContain(`--target ${target}`);
-		expect(linuxStep).toContain('--revision "$GITHUB_SHA"');
-		expect(linuxStep).toContain('--candidate-dir "$GITHUB_WORKSPACE/dist"');
-		expect(linuxStep).toContain('--candidate-cache "${AEROTUI_NATIVE_CACHE:-$GITHUB_WORKSPACE/node_modules/.cache/aerotui-native}"');
-		// macOS and Windows compile and smoke-test natively on their own runners
-		expect(releaseWorkflow).toContain("runs-on: macos-latest");
-		expect(releaseWorkflow).toContain("Verify native macOS binary");
-		expect(releaseWorkflow).toContain("runs-on: windows-latest");
-		expect(releaseWorkflow).toContain("Verify native Windows binary");
-		for (const target of ["bun-linux-x64", "bun-linux-arm64", "bun-windows-x64", "bun-darwin-x64", "bun-darwin-arm64"]) {
-			expect(releaseWorkflow).toContain(`--target=${target}`);
+		const linuxX64Repro = releaseWorkflow.slice(verification, releaseWorkflow.indexOf("Verify native Linux x64 installers"));
+		expect(linuxX64Repro).toContain("--target bun-linux-x64");
+		expect(linuxX64Repro).toContain('--revision "$GITHUB_SHA"');
+		expect(linuxX64Repro).toContain('--candidate-dir "$GITHUB_WORKSPACE/dist"');
+		expect(linuxX64Repro).toContain('--candidate-cache "${AEROTUI_NATIVE_CACHE:-$GITHUB_WORKSPACE/node_modules/.cache/aerotui-native}"');
+		const linuxArm64Repro = releaseWorkflow.slice(
+			releaseWorkflow.indexOf("Verify independent frozen builds (Linux arm64)"),
+			releaseWorkflow.indexOf("Verify native Linux arm64 installers"),
+		);
+		expect(linuxArm64Repro).toContain("--target bun-linux-arm64");
+		// All five targets build, generate SPDX 2.3 SBOMs, and smoke-test natively on matching runners
+		for (const runner of ["ubuntu-latest", "ubuntu-24.04-arm", "macos-latest", "macos-15-intel", "windows-latest"]) {
+			expect(releaseWorkflow).toContain(`runs-on: ${runner}`);
 		}
+		expect(releaseWorkflow).toContain("Verify native Linux arm64 binary");
+		expect(releaseWorkflow).toContain("Verify native macOS arm64 binary and installer");
+		expect(releaseWorkflow).toContain("Verify native macOS x64 binary and installer");
+		expect(releaseWorkflow).toContain("Verify native Windows binary and installer");
+		for (const target of ["bun-linux-x64", "bun-linux-arm64", "bun-windows-x64", "bun-darwin-x64", "bun-darwin-arm64"]) {
+			expect(releaseWorkflow).toContain(`--targets ${target}`);
+		}
+		expect(releaseWorkflow).toContain("bun run release:build --");
+		expect(releaseWorkflow).toContain("bun run release:verify --");
+		expect(releaseWorkflow).toContain("assemble-release-manifest.ts --assemble");
+		expect(releaseWorkflow).toContain("release-manifest.json");
+		expect(releaseWorkflow).toContain(".spdx.json");
+		expect(releaseWorkflow).toContain(".build-inputs.json");
+		expect(releaseWorkflow).toContain(".provenance.json");
 	});
 
 	test("auto-tag paths commit the selected package version before tagging", () => {
@@ -88,8 +103,8 @@ describe("release integrity contract", () => {
 		}
 	});
 
-	test("native installer and target checksums are verified before upload", () => {
-		const installerStep = releaseWorkflow.indexOf("Verify native Linux installer");
+	test("native installers and target checksums are verified before upload", () => {
+		const installerStep = releaseWorkflow.indexOf("Verify native Linux x64 installers");
 		const checksumStep = releaseWorkflow.indexOf("Prepare and verify checksums");
 		const upload = releaseWorkflow.indexOf("softprops/action-gh-release");
 		expect(installerStep).toBeGreaterThan(releaseWorkflow.indexOf("Verify independent frozen builds"));
@@ -98,8 +113,22 @@ describe("release integrity contract", () => {
 		const installerText = releaseWorkflow.slice(installerStep, checksumStep);
 		expect(installerText).toContain("test-native-installer.py");
 		expect(installerText).toContain("smoke-native-installer.sh");
+		expect(installerText).toContain("smoke-archive-installer.sh");
+		expect(installerText).toContain("smoke-windows-installer.ps1");
 		const checksumText = releaseWorkflow.slice(checksumStep, upload);
-		for (const asset of ["aerotui-linux-x64", "aerotui-linux-arm64", "aerotui-windows-x64.exe", "aerotui-darwin-x64", "aerotui-darwin-arm64", "install-native-linux.sh"]) expect(checksumText).toContain(asset);
+		for (const asset of [
+			"aerotui-linux-x64",
+			"aerotui-linux-arm64",
+			"aerotui-windows-x64.exe",
+			"aerotui-darwin-x64",
+			"aerotui-darwin-arm64",
+			"install-native-linux.sh",
+			"install.sh",
+			"install.ps1",
+			"release-manifest.json",
+		]) {
+			expect(checksumText).toContain(asset);
+		}
 		expect(checksumText).toContain("sha256sum --check --strict SHA256SUMS");
 	});
 });

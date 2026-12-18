@@ -69,10 +69,10 @@ AeroTUI ships as **one standalone executable** (`aerotui`) that runs the full Te
 ## Next: Post-`v1.0.0` Roadmap
 
 ### `v1.0.x` — Polish, Distribution & Release Provenance
-- [ ] Merge Dependabot PR #452 (`@anthropic-ai/sdk` + `@types/three`) and keep `bun audit` + OSV.dev at 0 CVEs.
+- [x] Merge Dependabot PR #452 (`@anthropic-ai/sdk` + `@types/three`) and keep `bun audit` + OSV.dev at 0 CVEs.
 - [x] Switch README release badge to live shields.io GitHub Releases endpoint and remove direct-push tag trigger from `update-release-badge.yml` for protected `main`.
-- [ ] Wire deterministic SPDX 2.3 SBOM generation (`scripts/release/build-inputs.ts` + `generate-sbom.ts`) into `release.yml` (#428).
-- [ ] Publish package-manager feeds: Homebrew tap (`brew install sebishogun/tap/aerotui`), Arch AUR (`aerotui-bin`), and clean-machine standalone installer recovery (#425).
+- [x] Wire deterministic SPDX 2.3 SBOM generation (`scripts/release/build-inputs.ts` + `generate-sbom.ts` + `assemble-release-manifest.ts`), canonical five-target native verification (`ubuntu-latest`, `ubuntu-24.04-arm`, `macos-latest`, `macos-15-intel`, `windows-latest`), and native archive/PowerShell installer smokes into `release.yml` (#428, #425 — ready for `v1.0.1` publication).
+- [ ] Cut `v1.0.1` to publish verified five-target SPDX 2.3 SBOMs, `release-manifest.json`, and rendered package-manager feeds (`brew install sebishogun/tap/aerotui`, Arch AUR `aerotui-bin`).
 - [ ] Submit AeroTUI to OpenTUI / `awesome-opentui` and `awesome-tui` community showcases.
 
 ### `v1.1` — User Acceptance, Windows Parity & Chat Graduation
