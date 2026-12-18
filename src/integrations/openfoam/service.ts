@@ -74,6 +74,9 @@ import {
 export { parseForceCoeffText } from "./parser";
 export { CASE_MARKER_FILE, RETAINED_CASE_COUNT, RETAINED_CASE_MAX_AGE_MS };
 
+/** Default steady iteration cap matching upstream aerofoilNACA0012Steady (early-stopped by residualControl). */
+export const DEFAULT_TUTORIAL_ITERATIONS = 5000;
+
 export interface OpenFOAMStatus {
 	available: boolean;
 	version: string | null;
@@ -102,8 +105,14 @@ export interface FoamRunOptions {
 	 * actual Mach follows freestreamSpeed.
 	 */
 	Mach?: number;
-	/** solver iterations (steady); default 2000 */
+	/** solver iterations (steady); default 5000 (matching upstream tutorial, with residualControl early stop) */
 	iterations?: number;
+	/**
+	 * Continue an existing caller-owned OpenFOAM tutorial case from `latestTime`
+	 * up to `iterations` instead of wiping and re-meshing (recovery path when a
+	 * previous lower-iteration run stopped short of convergence, #399).
+	 */
+	continueFromLatest?: boolean;
 	/**
 	 * Case working directory. Default: a collision-safe per-run directory under
 	 * <dataDir>/openfoam/runs (each call gets its own; concurrent runs never
@@ -630,9 +639,10 @@ export async function prepareOpenFOAMTutorialCase(opts: FoamRunOptions): Promise
 		});
 	}
 
-	const iterations = Math.max(100, Math.round(opts.iterations ?? 2000));
+	const iterations = Math.max(100, Math.round(opts.iterations ?? DEFAULT_TUTORIAL_ITERATIONS));
 	const relaxU = opts.relaxU !== undefined ? Math.min(0.95, Math.max(0.1, opts.relaxU)) : undefined;
 	const relaxP = opts.relaxP !== undefined ? Math.min(0.9, Math.max(0.05, opts.relaxP)) : undefined;
+	const effectiveRelaxP = relaxP ?? 0.5;
 	const residualTarget =
 		opts.residualTarget !== undefined
 			? Math.min(1e-2, Math.max(1e-8, opts.residualTarget))
@@ -662,11 +672,26 @@ export async function prepareOpenFOAMTutorialCase(opts: FoamRunOptions): Promise
 	// A CALLER-supplied caseDir keeps caller-owned semantics: it is never
 	// clobbered unless empty or already an OpenFOAM case, and never pruned.
 	const managed = opts.caseDir === undefined;
+	const continueFromLatest = opts.continueFromLatest === true;
+	if (continueFromLatest && managed) {
+		throw new CfdError(
+			"unsupported-request",
+			"continueFromLatest requires an explicit existing OpenFOAM caseDir",
+			{ backend: "openfoam", retryable: false },
+		);
+	}
 	const caseStore = openFOAMTutorialCaseStore();
 	if (managed) caseStore.pruneCases();
 	const caseDir = managed
 		? caseStore.createCase()
 		: caseStore.assertCallerOwnedCaseDir(opts.caseDir as string);
+	if (continueFromLatest && !existsSync(join(caseDir, "system", "controlDict"))) {
+		throw new CfdError(
+			"unsupported-request",
+			`Cannot continue OpenFOAM case '${caseDir}' — system/controlDict not found`,
+			{ backend: "openfoam", retryable: false },
+		);
+	}
 	if (!managed && existsSync(caseDir)) {
 		const entries = readdirSync(caseDir);
 		const isCaseOrEmpty =
@@ -715,66 +740,104 @@ export async function prepareOpenFOAMTutorialCase(opts: FoamRunOptions): Promise
 	}
 
 	// One sourced shell does setup + the run; foamRun's residual log streams out.
-	const script = [
-		// A failed activation cannot run a different installation from PATH.
-		`source ${shq(status.bashrc)} >/dev/null 2>&1 || exit 127`,
-		"set -e",
-		// Managed dirs are fresh per-run (created with the ownership marker) —
-		// nothing to wipe. Caller-owned dirs keep the wipe after the guard above.
-		...(managed ? [] : [`rm -rf ${shq(caseDir)}`, `mkdir -p ${shq(caseDir)}`]),
-		`cp -r ${shq(`${tutorial}/.`)} ${shq(`${caseDir}/`)}`,
-		`mkdir -p ${shq(`${caseDir}/constant/geometry`)}`,
-		`cd ${shq(caseDir)}`,
-		...geomSteps,
-		`foamDictionary -entry angleOfAttack -set '${opts.alpha}' 0/U >/dev/null`,
-		`foamDictionary -entry speed -set '${speed}' 0/U >/dev/null`,
-		`foamDictionary -entry magUInf -set '${speed}' system/forceCoeffsCompressible >/dev/null`,
-		`foamDictionary -entry 'mixture/transport/mu' -set '${mu.toExponential(6)}' constant/physicalProperties >/dev/null`,
-		`foamDictionary -entry endTime -set '${iterations}' system/controlDict >/dev/null`,
-		// Turbulence: laminar, or a RAS model (kOmega/kEpsilon family, SpalartAllmaras).
-		turbModel === "laminar"
-			? `foamDictionary -entry simulationType -set 'laminar' constant/momentumTransport >/dev/null`
-			: `foamDictionary -entry simulationType -set 'RAS' constant/momentumTransport >/dev/null; foamDictionary -entry 'RAS/model' -set '${turbModel}' constant/momentumTransport >/dev/null`,
-		// Inlet k + omega (ship with the case; harmless for non-kOmega RAS models).
-		turbModel === "laminar"
-			? "true"
-			: `foamDictionary -entry kInlet -set '${k0.toExponential(5)}' 0/k >/dev/null; foamDictionary -entry omegaInlet -set '${omega0.toExponential(5)}' 0/omega >/dev/null`,
-		// Numerics knobs — schemes, relaxation, residual-based early stop. All are
-		// foamDictionary edits on the tutorial's fvSchemes/fvSolution, so the
-		// defaults stay exactly the tutorial's when unset.
-		opts.turbSchemeOrder === "second"
-			? `foamDictionary -entry 'divSchemes/turbulence' -set 'bounded Gauss linearUpwind limited' system/fvSchemes >/dev/null`
-			: "true",
-		relaxU !== undefined
-			? `foamDictionary -entry 'relaxationFactors/equations/U' -set '${relaxU}' system/fvSolution >/dev/null; foamDictionary -entry 'relaxationFactors/equations/"(k|omega)"' -set '${relaxU}' system/fvSolution >/dev/null`
-			: "true",
-		relaxP !== undefined
-			? `foamDictionary -entry 'relaxationFactors/fields/p' -set '${relaxP}' system/fvSolution >/dev/null`
+	// OpenFOAM 14's aerofoilNACA0012Steady uses `angleOfAttack 0 [deg];` with
+	// right-handed Ry(+alpha) rotating (1,0,0) downward and liftDir Ry(-alpha);
+	// preserve [deg] and align both directions with positive-alpha lift while
+	// leaving OpenFOAM 12/13 (no [deg] suffix, degToRad) untouched.
+	const alphaForOf14 = Object.is(-opts.alpha, -0) ? 0 : -opts.alpha;
+	const angleEdit = [
+		`if grep -qE 'angleOfAttack[[:space:]]+[^;]*\\[deg\\]' 0/U; then`,
+		`  foamDictionary -entry angleOfAttack -set '${alphaForOf14} [deg]' 0/U >/dev/null`,
+		`  sed -i 's/Ry(-\\$<scalar>angleOfAttack)/Ry(\\$<scalar>angleOfAttack)/g' 0/U`,
+		`else`,
+		`  foamDictionary -entry angleOfAttack -set '${opts.alpha}' 0/U >/dev/null`,
+		`fi`,
+	].join("\n");
+	// Low-Mach SIMPLEC pressure coupling (#399): the upstream tutorial ships
+	// rho=0.01 + non-consistent SIMPLE + 0 non-orthogonal correctors tuned for
+	// transonic M=0.73, causing pressure residuals to stall around 4e-5 at 50 m/s.
+	const lowMachCouplingEdits = [
+		`foamDictionary -entry 'PIMPLE/consistent' -set 'yes' system/fvSolution >/dev/null`,
+		`foamDictionary -entry 'PIMPLE/nNonOrthogonalCorrectors' -set '1' system/fvSolution >/dev/null`,
+		`foamDictionary -entry 'relaxationFactors/fields/p' -set '${effectiveRelaxP}' system/fvSolution >/dev/null`,
+		speed < 150
+			? `foamDictionary -entry 'relaxationFactors/fields/rho' -set '0.3' system/fvSolution >/dev/null`
 			: "true",
 		residualTarget !== undefined
 			? `foamDictionary -entry 'PIMPLE/residualControl/p' -set '${residualTarget.toExponential(1)}' system/fvSolution >/dev/null; foamDictionary -entry 'PIMPLE/residualControl/U' -set '${(residualTarget * 10).toExponential(1)}' system/fvSolution >/dev/null`
-			: "true",
-		// SpalartAllmaras needs 0/nuTilda (the inlet var drives internalField + the
-		// BCs, like the case's 0/k) plus a matching div scheme + linear solver (the
-		// case ships only k+omega).
-		needsNuTilda
-			? `cat > 0/nuTilda << 'FOAMEOF'\n${turbulenceFieldFile("nuTilda", "[ 0 2 -1 0 0 0 0 ]", "nuTildaInlet", nut0, { type: "fixedValue", value: "0" })}FOAMEOF`
-			: "true",
-		needsNuTilda
-			? `foamDictionary -entry 'divSchemes/div(phi,nuTilda)' -set 'bounded Gauss upwind' system/fvSchemes >/dev/null; foamDictionary -entry 'solvers/nuTilda' -set '{ solver PBiCGStab; preconditioner DILU; tolerance 1e-10; relTol 0.1; }' system/fvSolution >/dev/null`
-			: "true",
-		`echo '[mesh] blockMesh + extrude...'`,
-		`blockMesh >/dev/null 2>&1`,
-		`transformPoints "scale=(1 0 1)" >/dev/null 2>&1`,
-		`extrudeMesh >/dev/null 2>&1`,
-		`echo '[solve] foamRun — ${iterations} iters · ${turbModel} · U=${speed} m/s · TI=${intensityPct.toFixed(1)}%'`,
-		`foamRun`,
-		// Wall y+ report: tells the user whether the wall treatment was valid
-		// (laminar has no turbulence wall functions — skip).
-		opts.reportYPlus !== false && turbModel !== "laminar"
-			? `echo '[post] yPlus'; foamPostProcess -solver fluid -func yPlus -latestTime 2>/dev/null | grep -E 'y\+' || true`
-			: "true",
-	].join("\n");
+			: `foamDictionary -entry 'PIMPLE/residualControl/p' -set '1e-6' system/fvSolution >/dev/null; foamDictionary -entry 'PIMPLE/residualControl/U' -set '1e-6' system/fvSolution >/dev/null; foamDictionary -entry 'PIMPLE/residualControl/"(k|omega|h)"' -set '1e-6' system/fvSolution >/dev/null`,
+	];
+
+	const script = continueFromLatest
+		? [
+				`source ${shq(status.bashrc)} >/dev/null 2>&1 || exit 127`,
+				"set -e",
+				`cd ${shq(caseDir)}`,
+				`foamDictionary -entry startFrom -set 'latestTime' system/controlDict >/dev/null`,
+				`foamDictionary -entry endTime -set '${iterations}' system/controlDict >/dev/null`,
+				...lowMachCouplingEdits,
+				relaxU !== undefined
+					? `foamDictionary -entry 'relaxationFactors/equations/U' -set '${relaxU}' system/fvSolution >/dev/null; foamDictionary -entry 'relaxationFactors/equations/"(k|omega)"' -set '${relaxU}' system/fvSolution >/dev/null`
+					: "true",
+				`echo '[solve] foamRun (continue from latestTime) — ${iterations} iters · ${turbModel} · U=${speed} m/s'`,
+				`foamRun`,
+				opts.reportYPlus !== false && turbModel !== "laminar"
+					? `echo '[post] yPlus'; foamPostProcess -solver fluid -func yPlus -latestTime 2>/dev/null | grep -E 'y\\+' || true`
+					: "true",
+			].join("\n")
+		: [
+				// A failed activation cannot run a different installation from PATH.
+				`source ${shq(status.bashrc)} >/dev/null 2>&1 || exit 127`,
+				"set -e",
+				// Managed dirs are fresh per-run (created with the ownership marker) —
+				// nothing to wipe. Caller-owned dirs keep the wipe after the guard above.
+				...(managed ? [] : [`rm -rf ${shq(caseDir)}`, `mkdir -p ${shq(caseDir)}`]),
+				`cp -r ${shq(`${tutorial}/.`)} ${shq(`${caseDir}/`)}`,
+				`mkdir -p ${shq(`${caseDir}/constant/geometry`)}`,
+				`cd ${shq(caseDir)}`,
+				...geomSteps,
+				angleEdit,
+				`foamDictionary -entry speed -set '${speed}' 0/U >/dev/null`,
+				`foamDictionary -entry magUInf -set '${speed}' system/forceCoeffsCompressible >/dev/null`,
+				`foamDictionary -entry 'mixture/transport/mu' -set '${mu.toExponential(6)}' constant/physicalProperties >/dev/null`,
+				`foamDictionary -entry endTime -set '${iterations}' system/controlDict >/dev/null`,
+				// Turbulence: laminar, or a RAS model (kOmega/kEpsilon family, SpalartAllmaras).
+				turbModel === "laminar"
+					? `foamDictionary -entry simulationType -set 'laminar' constant/momentumTransport >/dev/null`
+					: `foamDictionary -entry simulationType -set 'RAS' constant/momentumTransport >/dev/null; foamDictionary -entry 'RAS/model' -set '${turbModel}' constant/momentumTransport >/dev/null`,
+				// Inlet k + omega (ship with the case; harmless for non-kOmega RAS models).
+				turbModel === "laminar"
+					? "true"
+					: `foamDictionary -entry kInlet -set '${k0.toExponential(5)}' 0/k >/dev/null; foamDictionary -entry omegaInlet -set '${omega0.toExponential(5)}' 0/omega >/dev/null`,
+				// Numerics knobs — schemes, SIMPLEC low-Mach coupling, relaxation, residual-based early stop.
+				opts.turbSchemeOrder === "second"
+					? `foamDictionary -entry 'divSchemes/turbulence' -set 'bounded Gauss linearUpwind limited' system/fvSchemes >/dev/null`
+					: "true",
+				...lowMachCouplingEdits,
+				relaxU !== undefined
+					? `foamDictionary -entry 'relaxationFactors/equations/U' -set '${relaxU}' system/fvSolution >/dev/null; foamDictionary -entry 'relaxationFactors/equations/"(k|omega)"' -set '${relaxU}' system/fvSolution >/dev/null`
+					: "true",
+				// SpalartAllmaras needs 0/nuTilda (the inlet var drives internalField + the
+				// BCs, like the case's 0/k) plus a matching div scheme + linear solver (the
+				// case ships only k+omega).
+				needsNuTilda
+					? `cat > 0/nuTilda << 'FOAMEOF'\n${turbulenceFieldFile("nuTilda", "[ 0 2 -1 0 0 0 0 ]", "nuTildaInlet", nut0, { type: "fixedValue", value: "0" })}FOAMEOF`
+					: "true",
+				needsNuTilda
+					? `foamDictionary -entry 'divSchemes/div(phi,nuTilda)' -set 'bounded Gauss upwind' system/fvSchemes >/dev/null; foamDictionary -entry 'solvers/nuTilda' -set '{ solver PBiCGStab; preconditioner DILU; tolerance 1e-10; relTol 0.1; }' system/fvSolution >/dev/null`
+					: "true",
+				`echo '[mesh] blockMesh + extrude...'`,
+				`blockMesh >/dev/null 2>&1`,
+				`transformPoints "scale=(1 0 1)" >/dev/null 2>&1`,
+				`extrudeMesh >/dev/null 2>&1`,
+				`echo '[solve] foamRun — ${iterations} iters · ${turbModel} · U=${speed} m/s · TI=${intensityPct.toFixed(1)}%'`,
+				`foamRun`,
+				// Wall y+ report: tells the user whether the wall treatment was valid
+				// (laminar has no turbulence wall functions — skip).
+				opts.reportYPlus !== false && turbModel !== "laminar"
+					? `echo '[post] yPlus'; foamPostProcess -solver fluid -func yPlus -latestTime 2>/dev/null | grep -E 'y\\+' || true`
+					: "true",
+			].join("\n");
 
 	return Object.freeze({
 		options: opts,
@@ -831,7 +894,10 @@ export async function executePreparedOpenFOAMTutorialCase(
 		const { code } = process;
 		const residualHistory = historyTracker.finish();
 		const logFiles: string[] = [];
-		for (const [name, content] of [["aerotui-solver.stdout.log", process.stdout], ["aerotui-solver.stderr.log", process.stderr]] as const) {
+		const logPrefix = opts.continueFromLatest
+			? `aerotui-solver-continue-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+			: "aerotui-solver";
+		for (const [name, content] of [[`${logPrefix}.stdout.log`, process.stdout], [`${logPrefix}.stderr.log`, process.stderr]] as const) {
 			if (content === undefined) continue;
 			const path = join(caseDir, name);
 			// New owned case, exclusive file creation: never follow or overwrite
@@ -1108,11 +1174,19 @@ export function airfoilProjectionAnchors(x: ArrayLike<number>, y: ArrayLike<numb
 	};
 }
 
-/** Read postProcessing/forceCoeffsCompressible/<t>/forceCoeffs.dat → Cl/Cd/Cm. */
+/** Read postProcessing/forceCoeffsCompressible/<latestStart>/forceCoeffs.dat → Cl/Cd/Cm. */
 function parseForceCoeffs(caseDir: string): ParsedOpenFoamForces {
-	const candidates = [
-		join(caseDir, "postProcessing/forceCoeffsCompressible/0/forceCoeffs.dat"),
-	];
+	const root = join(caseDir, "postProcessing/forceCoeffsCompressible");
+	const candidates: string[] = [];
+	if (existsSync(root)) {
+		const timeDirs = readdirSync(root)
+			.filter((entry) => /^\d+(?:\.\d+)?$/.test(entry))
+			.sort((a, b) => Number(b) - Number(a));
+		for (const dir of timeDirs) {
+			candidates.push(join(root, dir, "forceCoeffs.dat"));
+		}
+	}
+	candidates.push(join(root, "0", "forceCoeffs.dat"));
 	const file = candidates.find((f) => existsSync(f));
 	if (!file) throw new Error("no force-coefficient output (the solve produced no results)");
 	// ONE read — the rows and the final Cm come from the same pass.
