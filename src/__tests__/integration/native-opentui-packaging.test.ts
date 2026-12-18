@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { link, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { atomicCopy, fileHash, nativeBuildPlugin, readArtifact, readPatches, recordEmbeddedLibraries, releaseTarget, run, sha256, verifiedDownload, verifyVersions, type NativeArtifact } from "../../../scripts/native-opentui";
+import { atomicCopy, fileHash, nativeBuildPlugin, readArtifact, readPatches, recordEmbeddedLibraries, releaseTarget, run, sha256, tarExecutable, verifiedDownload, verifyVersions, type NativeArtifact } from "../../../scripts/native-opentui";
 import { NATIVE_TARGETS, PATCHES, RELEASE_TARGETS } from "../../../scripts/native-opentui-manifest";
 
 const roots: string[] = [];
@@ -31,6 +31,10 @@ describe("native dependency delivery", () => {
 		for (const target of ["bun-linux-x64", "bun-linux-arm64"] as const) expect(RELEASE_TARGETS[target]).toHaveLength(2);
 		expect(() => releaseTarget("bun-windows-arm64")).toThrow("Unsupported release target");
 		expect(() => releaseTarget("../outside")).toThrow();
+		expect(tarExecutable("linux")).toBe("tar");
+		expect(tarExecutable("darwin")).toBe("tar");
+		expect(tarExecutable("win32", "C:\\Windows")).toBe("C:\\Windows\\System32\\tar.exe");
+		expect(tarExecutable("win32", "D:\\Win\\")).toBe("D:\\Win\\System32\\tar.exe");
 	});
 
 	test("rejects a matching installed version when the project allows an unreviewed upgrade", async () => {
