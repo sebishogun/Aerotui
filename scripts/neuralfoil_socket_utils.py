@@ -137,9 +137,10 @@ def bound_socket_inode(path: str) -> int:
 
 
 def owns_socket_path(path: str, bound_inode: int) -> bool:
-    """True iff `path` still refers to the socket file we bound (inode match)."""
+    """True iff `path` still refers to the socket file we bound (socket + inode match)."""
     try:
-        return os.path.exists(path) and os.stat(path).st_ino == bound_inode
+        st = os.lstat(path)
+        return stat.S_ISSOCK(st.st_mode) and st.st_ino == bound_inode
     except OSError:
         return False
 

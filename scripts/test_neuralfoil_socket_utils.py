@@ -215,10 +215,13 @@ def test_unlink_if_owned():
     check("owns_socket_path True while bound", u.owns_socket_path(path, ino) is True)
 
     # A path that is NOT ours (another file at the same name) must not be removed.
+    # Create the replacement BEFORE unlinking the old socket so the filesystem
+    # cannot immediately recycle the freed inode onto the new file.
     server.close()
-    os.unlink(path)
-    with open(path, "w") as f:
+    other_path = os.path.join(tmp, "other.tmp")
+    with open(other_path, "w") as f:
         f.write("someone else's")
+    os.replace(other_path, path)
     u.unlink_if_owned(path, ino)
     check("unlink_if_owned leaves a non-owned path alone", os.path.exists(path) is True)
     os.unlink(path)

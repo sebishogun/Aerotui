@@ -84,9 +84,9 @@ jobs:
           set -euo pipefail
           cpus="$(nproc)"
           avail_gib="$(awk '/MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo)"
-          max_by_cpu="$cpus"
-          if [ "$cpus" -gt 4 ]; then max_by_cpu=$(( cpus / 4 )); fi
-          max_by_mem=$(( avail_gib / 3 ))
+          max_by_cpu=$(( cpus / 2 ))
+          if [ "$cpus" -gt 8 ]; then max_by_cpu=$(( cpus / 4 )); fi
+          max_by_mem=$(( avail_gib / 4 ))
           shard_jobs="$max_by_cpu"
           if [ "$max_by_mem" -lt "$shard_jobs" ]; then shard_jobs="$max_by_mem"; fi
           if [ "$shard_jobs" -lt 2 ]; then shard_jobs=2; fi

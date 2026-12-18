@@ -11,9 +11,21 @@
 > [!NOTE]
 > **Active work in progress.** AeroTUI is under active development. Core 2D analysis (analytical fallback, NeuralFoil, XFOIL), geometry design & git history, OpenVSP 3D, the offline 21-module Learn course, headless CLI, and 59 MCP tools are usable today. OpenFOAM / SU2 CFD (`diagnostic-only`) and the AI Chat tab are experimental and marked `·dev` in the TUI. See [Status](#status) and the [Release Roadmap](docs/roadmap/RELEASE_ROADMAP.md) for the exact breakdown.
 
-**[Website](https://sebishogun.github.io/Aerotui/)** · **[Quickstart & Install](#install)** · **[First 60 Seconds](#first-60-seconds-onboarding)** · **[Screenshots](#screenshots)** · **[Built-in Learn Course](#learn--a-free-aerodynamics-course-built-into-the-app)** · **[Status](#status)**
+**[Website](https://sebishogun.github.io/Aerotui/)** · **[Philosophy](#philosophy)** · **[Visual Walkthrough](#visual-walkthrough--how-to-use-aerotui)** · **[Install](#install)** · **[First 60 Seconds](#first-60-seconds-onboarding)** · **[Built-in Learn Course](#learn--a-free-aerodynamics-course-built-into-the-app)** · **[Status](#status)**
 
 ![AeroTUI Airfoils tab with Kitty graphics preview](docs/assets/screenshots/airfoils-browser-kitty.png)
+
+## Philosophy
+
+AeroTUI started from a simple frustration at university: **XFOIL** and classic aerospace solvers are genuinely extraordinary pieces of engineering, yet day-to-day they sit behind clunky 1990s interfaces that break focus and fight modern workflows.
+
+AeroTUI is built around five deliberate ideas:
+
+1. **Terminal-native craftsmanship (like Neovim, lazygit & Ghostty).** You should never have to bounce between five heavy GUIs just to browse an airfoil, run a viscous polar, tweak camber, compare versions, and export a figure. Everything stays fast, keyboard-driven, and composable in one terminal.
+2. **Honest physics over marketing.** Aerodynamic tools should never bluff. The status bar always tells you *which engine actually answered* (flagging amber whenever the zero-dependency analytical estimator stepped in). Experimental CFD (`OpenFOAM` / `SU2`) is explicitly labeled `diagnostic-only` until formally verified against benchmark qualification evidence.
+3. **Learn first, automate second.** AeroTUI ships a **free, offline 21-module aerodynamics course** (`Shift+L`) and guided exercises (`:start`) directly inside the binary — because understanding *why* a boundary layer separates or a mesh fails matters far more than clicking a button.
+4. **Human-first & agent-ready from one binary.** The exact same standalone executable powers the interactive TUI (`aerotui`), reproducible headless CLI scripts (`aerotui polar ... --json` / `.xlsx` / `.py` / `.plr`), and **59 MCP tools** (`aerotui --mcp`) for AI coding agents — with zero Bun or Zig required on a student's machine.
+5. **Open, inspectable, and built in public.** AeroTUI is an **active work in progress** released under the MIT license. Contributions from students, aerodynamicists, and educators — whether code, bug reports, or curriculum improvements — are always welcome (see [CONTRIBUTING.md](./CONTRIBUTING.md)).
 
 ## What It Does
 
@@ -102,6 +114,12 @@ Prefer to read on GitHub? The whole course is also generated to Markdown under
 **[`docs/learn/`](docs/learn/)** (one page per module, diagrams embedded) — run
 `bun run docs:learn` to regenerate it from the in-app content.
 
+| Lift Curve & Stall | Boundary Layer & Transition | CFD Near-Wall Mesh |
+|---|---|---|
+| ![Lift curve diagram from built-in Learn course](docs/learn/diagrams/liftCurve.png) | ![Boundary layer transition diagram from built-in Learn course](docs/learn/diagrams/boundaryLayer.png) | ![CFD mesh resolution diagram from built-in Learn course](docs/learn/diagrams/mesh.png) |
+
+*Sample pixel-rendered diagrams shipped offline inside `Shift+L` (`docs/learn/diagrams/`) — rendered natively via Kitty/Sixel with automatic ASCII fallback.*
+
 ### Contributing to the curriculum
 
 **Are you a professor, aerodynamicist, or educator?** The course is for students and
@@ -137,41 +155,51 @@ yet, it's a great excuse to learn the motions.
 See [CONTRIBUTING.md](./CONTRIBUTING.md) for more curated vim/Neovim and stack
 learning resources.
 
-## Screenshots
+## Visual Walkthrough — How to Use AeroTUI
 
-### CFD — OpenFOAM Flow Field in the Terminal
+Every workflow below runs inside your terminal (Kitty / Sixel native graphics with automatic Unicode braille & ASCII fallback). See the [Panels Guide](docs/guides/PANELS_GUIDE.md) and [Keybindings Reference](docs/reference/keybindings.md) for the complete map.
 
-The in-terminal equivalent of ParaView's coloured-field view: the OpenFOAM
-pressure field, velocity glyphs, and streamlines composited into one image and
-painted via the terminal's own graphics protocol (kitty **or** sixel). The
-solver conditions — α, freestream Mach, turbulence model, intensity, iterations —
-are editable right in the conditions panel.
+### 1 · Browse & Preview 1,500+ Airfoils (`[1]` Airfoils)
 
-![CFD flow-plane pressure field with velocity glyphs and streamlines](docs/assets/screenshots/cfd-field-streamlines-glyphs.png)
-
-### VSP — 3D Model in the Terminal
-
-OpenVSP geometry rendered in the centre panel — wireframe and solid-shaded,
-rotatable in place. Renders on kitty and sixel terminals, with a braille fallback
-everywhere else.
-
-![VSP 3D solid-shaded model rendered in the terminal](docs/assets/screenshots/vsp-3d-solid.png)
-
-### Airfoils Browser + Kitty Preview
+Press **`/`** to fuzzy-filter the built-in UIUC database, **`j`/`k`** to step through sections with live thickness/camber readouts, **`a`** for an immediate single-point solve, **`p`** for a polar sweep, and **`g`** to toggle graphics display modes.
 
 ![Airfoils browser and real-time Kitty-rendered airfoil preview](docs/assets/screenshots/airfoils-browser-kitty.png)
 
-### Command Mode with Live Preview
+### 2 · Analyze Polars, Cp Distributions & Boundary Layers (`[2]` Analysis)
+
+Press **`2`** to inspect full alpha sweeps ($C_L$, $C_D$, $C_M$, $L/D$, transition $x_{tr}/c$), cycle plots with **`.`** / **`,`**, open **Figure Studio** with **`Shift+F`**, or export everything in one command (`:export xlsx`, `:export py`, `:export all`, or XFOIL `.plr`).
+
+![XFOIL polar panel view integrated in AeroTUI](docs/assets/screenshots/analysis-polar-panels.png)
+
+Overlay viscous $C_p$ sweeps and boundary-layer curves directly from XFOIL:
+
+![XFOIL VPLO-style visualization overlay from Analysis tab](docs/assets/screenshots/analysis-vplo-overlay.png)
+
+### 3 · Modify Geometry & Track Design Lineage (`[3]` Design)
+
+Press **`3`** for GDES-style interactive controls (`TFAC` thickness/camber, `FLAP` deflection & hinge, `TGAP`, `LERA`, airfoil blending) plus MDES/QDES inverse design and a genetic optimizer. Press **`a`** to compare baseline vs. modified in place, **`V`** to open the git-backed genealogy tree, and **`Shift+C`** for overlaid side-by-side **Design Compare**.
+
+![Design tab with modified airfoil preview and GDES controls](docs/assets/screenshots/design-gdes-preview.png)
+
+### 4 · Loft 3D Aircraft, Run VSPAERO & Size Structures (`[4]` VSP)
+
+Press **`4`** to create parametric wings or full demo aircraft (`c`), rotate the solid-shaded or wireframe 3D model directly inside the terminal (`w`, mouse drag or arrow keys), run VSPAERO sweeps (`a`), or launch CalculiX aero-structural FEA (`f`). See the [OpenVSP Integration Guide](docs/guides/openvsp-integration-guide.md).
+
+![VSP 3D solid-shaded model rendered in the terminal](docs/assets/screenshots/vsp-3d-solid.png)
+
+### 5 · Inspect CFD Flow Fields in the Terminal (`[5]` CFD · experimental)
+
+Press **`5`** to edit steady-RANS flow conditions ($\alpha$, Mach, turbulence model, relaxation, iterations), launch an OpenFOAM or SU2 diagnostic run (`r` single point, `p` polar), and inspect pressure/velocity/Mach fields (`Shift+F`), velocity glyphs (`g`), and streamlines (`s`) right in the terminal. See the [OpenFOAM Setup Guide](docs/guides/openfoam-setup.md) and [SU2 Setup Guide](docs/guides/su2-setup.md).
+
+![CFD flow-plane pressure field with velocity glyphs and streamlines](docs/assets/screenshots/cfd-field-streamlines-glyphs.png)
+
+### 6 · Drive Everything from Command Mode (`:`) & Contextual Help (`?`)
+
+Press **`:`** anywhere to search commands with live inline airfoil preview (`:export`, `:start`, `:learn`, `:engine`, `:setup`), and press **`?`** (or **`i`** for the active panel guide) whenever you want keybindings for the current tab.
 
 ![Command mode with searchable commands and inline airfoil preview](docs/assets/screenshots/command-mode-palette.png)
 
-### Contextual Help Overlay
-
 ![Help overlay with navigation and keybindings](docs/assets/screenshots/help-overlay-navigation.png)
-
-### Design Tab (GDES-style Editing)
-
-![Design tab with modified airfoil preview and GDES controls](docs/assets/screenshots/design-gdes-preview.png)
 
 ## Install
 
@@ -391,16 +419,17 @@ aerotui/
 └── src/__tests__/         # 330+ test files (4,350+ tests)
 ```
 
-## Documentation
+## Documentation & Useful Links
 
 | Section | Contents |
 |---------|----------|
-| **Learn** (start here) | [**Panels guide**](docs/guides/PANELS_GUIDE.md) — a student's tour of every tab · [**The tools**](docs/guides/TOOLS.md) — XFOIL, NeuralFoil, OpenVSP, OpenFOAM, ParaView explained · [**Languages & performance**](docs/guides/LANGUAGES_AND_PERFORMANCE.md) — what's actually fast and what each language is for |
-| [Architecture](docs/architecture/) | [System design](docs/architecture/ARCHITECTURE.md), [TUI design](docs/architecture/tui-design.md), [Rendering](docs/architecture/rendering.md) |
-| [API](docs/api/) | [NeuralFoil](docs/api/neuralfoil-api.md), [XFOIL](docs/api/xfoil-api.md), [OpenVSP](docs/api/openvsp-api.md), [MCP](docs/api/mcp-server.md) |
-| [Reference](docs/reference/) | [Commands](docs/reference/commands.md), [Keybindings](docs/reference/keybindings.md) |
-| [Guides](docs/guides/) | [Panels](docs/guides/PANELS_GUIDE.md), [Tools](docs/guides/TOOLS.md), [Languages & performance](docs/guides/LANGUAGES_AND_PERFORMANCE.md), [Quick reference](docs/guides/QUICK_REFERENCE.md), [Git & version control](docs/guides/GIT.md), [AI agent setup](docs/guides/AI_AGENT_INTEGRATION.md), [OpenVSP install](docs/guides/openvsp-integration-guide.md) |
-| [Roadmap](docs/roadmap/) | [Full release roadmap](docs/roadmap/RELEASE_ROADMAP.md), [Historical development plan](docs/roadmap/ROADMAP.md), [Quality plan](docs/roadmap/QUALITY_PLAN.md) |
+| **Project Home** | [**Live Website**](https://sebishogun.github.io/Aerotui/) · [**Latest Releases**](https://github.com/sebishogun/Aerotui/releases/latest) · [**Issues & Feedback**](https://github.com/sebishogun/Aerotui/issues) · [**Contributing**](./CONTRIBUTING.md) · [**Security Policy**](./SECURITY.md) |
+| **Learn (Start Here)** | [**21-Module Course (Markdown)**](docs/learn/) · [**Panels Guide**](docs/guides/PANELS_GUIDE.md) — tour of every tab · [**The Tools**](docs/guides/TOOLS.md) — XFOIL, NeuralFoil, OpenVSP, OpenFOAM, ParaView explained · [**Languages & Performance**](docs/guides/LANGUAGES_AND_PERFORMANCE.md) |
+| **Guides & Setup** | [**Quick Reference**](docs/guides/QUICK_REFERENCE.md) · [**Native Linux Install**](docs/guides/native-linux-installation.md) · [**Windows Install**](docs/guides/native-windows-installation.md) · [**OpenVSP Setup**](docs/guides/openvsp-integration-guide.md) · [**OpenFOAM Setup**](docs/guides/openfoam-setup.md) · [**SU2 Setup**](docs/guides/su2-setup.md) · [**AI Agent / MCP Setup**](docs/guides/AI_AGENT_INTEGRATION.md) · [**Git Workflow**](docs/guides/GIT.md) |
+| **Reference** | [**Commands**](docs/reference/commands.md) · [**Keybindings**](docs/reference/keybindings.md) · [**CFD CLI**](docs/guides/cfd-cli.md) |
+| **Architecture & API** | [**System Design**](docs/architecture/ARCHITECTURE.md) · [**TUI Design**](docs/architecture/tui-design.md) · [**Rendering**](docs/architecture/rendering.md) · [**NeuralFoil API**](docs/api/neuralfoil-api.md) · [**XFOIL API**](docs/api/xfoil-api.md) · [**OpenVSP API**](docs/api/openvsp-api.md) · [**MCP Server (59 Tools)**](docs/api/mcp-server.md) |
+| **Roadmap & Security** | [**Release Roadmap**](docs/roadmap/RELEASE_ROADMAP.md) · [**Quality Plan**](docs/roadmap/QUALITY_PLAN.md) · [**Historical Roadmap**](docs/roadmap/ROADMAP.md) · [**Security Threat Model**](docs/security/threat-model.md) · [**Audit Ledger**](docs/security/audit-2026-09.md) |
+| **Upstream Ecosystem** | [XFOIL (MIT)](https://web.mit.edu/drela/Public/web/xfoil/) · [NeuralFoil](https://github.com/peterdsharpe/NeuralFoil) · [OpenVSP](https://openvsp.org/) · [OpenFOAM](https://openfoam.org/) · [SU2](https://su2code.github.io/) · [CalculiX](https://www.calculix.de/) · [OpenTUI](https://github.com/sst/opentui) · [Ghostty](https://ghostty.org/) |
 
 ## Development
 
