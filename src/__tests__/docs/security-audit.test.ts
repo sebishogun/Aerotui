@@ -301,14 +301,14 @@ describe("dependency remediation contract", () => {
 		};
 
 		expect(pkg.overrides).toEqual(expectedOverrides);
-		expect(pkg.dependencies["@modelcontextprotocol/sdk"]).toBe("^1.32.2");
-		expect(pkg.dependencies["solid-js"]).toBe("^1.9.19");
+		expect(pkg.dependencies["@modelcontextprotocol/sdk"]).toBe("^1.32.3");
+		expect(pkg.dependencies["solid-js"]).toBe("^1.9.21");
 		expect(pkg.dependencies.zod).toBe("^4.6.7");
 
 		const expectedResolvedMarkers = [
 			`"@babel/core": ["@babel/core@7.29.7",`,
 			`"@hono/node-server": ["@hono/node-server@2.1.8",`,
-			`"@modelcontextprotocol/sdk": ["@modelcontextprotocol/sdk@1.32.2",`,
+			`"@modelcontextprotocol/sdk": ["@modelcontextprotocol/sdk@1.32.3",`,
 			`"@xmldom/xmldom": ["@xmldom/xmldom@0.9.12",`,
 			`"ajv": ["ajv@8.20.0",`,
 			`"body-parser": ["body-parser@2.4.0",`,
@@ -326,7 +326,7 @@ describe("dependency remediation contract", () => {
 			`"qs": ["qs@6.17.1",`,
 			`"semver": ["semver@6.3.2",`,
 			`"seroval": ["seroval@1.6.12",`,
-			`"solid-js": ["solid-js@1.9.19",`,
+			`"solid-js": ["solid-js@1.9.21",`,
 			`"zod": ["zod@4.6.7",`,
 		];
 

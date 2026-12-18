@@ -26,10 +26,10 @@ describe("CFD qualification workflow", () => {
 			expect(versionComment).toMatch(/^v\d/);
 		}
 		expect(workflow).toContain(
-			"actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5",
+			"actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
 		);
 		expect(workflow).toContain(
-			"actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2",
+			"actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
 		);
 		expect(workflow).toMatch(/^\s+QUALIFICATION_IMAGE:\s*(?:UNREVIEWED|\S+@sha256:[a-f0-9]{64})$/gm);
 		expect(workflow).toContain('$QUALIFICATION_IMAGE" == "UNREVIEWED"');

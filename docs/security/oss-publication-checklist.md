@@ -19,9 +19,9 @@ Gate 2 is **ACTIVE**.
 
 ## 2. GitHub Repository Security Settings
 
-- [ ] Enable GitHub Private Vulnerability Reporting under repository Security settings.
-- [ ] Enable Dependabot alerts and Dependabot security updates.
-- [ ] Enable GitHub Secret Scanning and push protection.
+- [x] Enable GitHub Private Vulnerability Reporting under repository Security settings.
+- [x] Enable Dependabot alerts, Dependabot security updates, and `.github/dependabot.yml` (`bun` + `github-actions`).
+- [x] Enable GitHub Secret Scanning and push protection (historical upstream `bun-types` docs example triaged as false positive; 0 open alerts).
 - [ ] Set default branch protection rules (require passing CI, linear history, signed commits where applicable).
 
 ## 3. Public Packaging and Distribution Verification
