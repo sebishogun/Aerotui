@@ -266,6 +266,16 @@ const CLI_OPTIONS = {
 		query: { type: "string" },
 		"max-candidates": { type: "string" },
 		top: { type: "string" },
+		// 3D Prandtl Lifting-Line & ISA atmosphere options (wing)
+		taper: { type: "string" },
+		"aspect-ratio": { type: "string" },
+		twist: { type: "string" },
+		planform: { type: "string" },
+		airspeed: { type: "string" },
+		altitude: { type: "string" },
+		"delta-temp": { type: "string" },
+		modes: { type: "string" },
+		sweep: { type: "boolean", default: false },
 		// OpenFOAM case inspection (foam) — foamToVTK cap, seconds
 		"vtk-timeout": { type: "string" },
 	} as const;
@@ -1470,6 +1480,87 @@ Note: No CD in inviscid mode (friction/pressure drag requires BL).
 		console.log(JSON.stringify(report, null, 2));
 	} else {
 		console.log(formatScreeningTable(report));
+	}
+} else if (command === "wing") {
+	const { analyzeWingLLT, formatWingReport } = await import("../analysis/lifting-line");
+	const { withTerminalAbort, interruptAndExit } = await import("./abort");
+
+	const optNum = (raw: string | undefined, name: string): number | undefined => {
+		if (raw === undefined) return undefined;
+		const parsed = Number(raw);
+		if (!Number.isFinite(parsed)) {
+			console.error(`Error: --${name} must be a finite number (got "${raw}")`);
+			process.exit(1);
+		}
+		return parsed;
+	};
+
+	const span = optNum(values.span, "span");
+	if (span === undefined) {
+		console.error("Error: --span <meters> is required (e.g. aerotui wing \"NACA 2412\" --span 10 --aspect-ratio 8)");
+		process.exit(1);
+	}
+	const rootChord = optNum(values.chord ?? values.root, "chord");
+	const aspectRatio = optNum(values["aspect-ratio"], "aspect-ratio");
+	if (rootChord === undefined && aspectRatio === undefined) {
+		console.error("Error: specify either --chord <meters> or --aspect-ratio <AR>");
+		process.exit(1);
+	}
+
+	const rawPlanform = (values.planform ?? "trapezoidal").toLowerCase();
+	if (rawPlanform !== "trapezoidal" && rawPlanform !== "elliptic") {
+		console.error(`Error: --planform must be trapezoidal or elliptic (got "${rawPlanform}")`);
+		process.exit(1);
+	}
+	const rawEngine = (values.engine ?? "auto").toLowerCase();
+	if (!["auto", "neuralfoil", "xfoil", "analytical"].includes(rawEngine)) {
+		console.error(`Error: wing supports engines auto, neuralfoil, xfoil, analytical (got "${rawEngine}")`);
+		process.exit(1);
+	}
+
+	const airfoilName = positionals[1];
+	const doSweep =
+		values.sweep === true ||
+		values["alpha-start"] !== undefined ||
+		values["alpha-end"] !== undefined;
+	const sweep = doSweep
+		? {
+				start: optNum(values["alpha-start"], "alpha-start") ?? -4,
+				end: optNum(values["alpha-end"], "alpha-end") ?? 14,
+				step: optNum(values["alpha-step"], "alpha-step") ?? 1,
+			}
+		: undefined;
+
+	const outcome = await withTerminalAbort((term) =>
+		analyzeWingLLT({
+			geometry: {
+				span,
+				rootChord,
+				aspectRatio,
+				taperRatio: optNum(values.taper, "taper"),
+				twistDeg: optNum(values.twist, "twist"),
+				planform: rawPlanform as "trapezoidal" | "elliptic",
+			},
+			airfoil: airfoilName,
+			alphaDeg: optNum(values.alpha, "alpha") ?? 4,
+			sweep,
+			Re: optNum(values.re, "re"),
+			Mach: optNum(values.mach, "mach"),
+			airspeedMs: optNum(values.airspeed, "airspeed"),
+			altitudeM: optNum(values.altitude, "altitude"),
+			deltaTempK: optNum(values["delta-temp"], "delta-temp"),
+			modes: optNum(values.modes, "modes"),
+			engine: rawEngine as "auto" | "neuralfoil" | "xfoil" | "analytical",
+			signal: term.signal,
+		}),
+	);
+	if (outcome.interrupted) interruptAndExit(outcome);
+	const report = outcome.result;
+	if (!report) process.exit(1);
+	if (values.json) {
+		console.log(JSON.stringify(report, null, 2));
+	} else {
+		console.log(formatWingReport(report));
 	}
 } else if (command === "compare") {
 	// Compare airfoils

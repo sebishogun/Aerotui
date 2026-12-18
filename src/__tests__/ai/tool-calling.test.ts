@@ -123,13 +123,14 @@ describe("tool approval policy and formatting", () => {
 	});
 
 	test("built-in tool definitions tag mutating vault writes explicitly", () => {
-		expect(CHAT_TOOL_DEFINITIONS.length).toBe(7);
+		expect(CHAT_TOOL_DEFINITIONS.length).toBe(8);
 		expect(getChatToolDefinition("list_airfoils")?.tier).toBe("read-only");
 		expect(getChatToolDefinition("vault_list_polars")?.tier).toBe("read-only");
 		expect(getChatToolDefinition("analyze_airfoil")?.tier).toBe("compute");
 		expect(getChatToolDefinition("generate_polar")?.tier).toBe("compute");
 		expect(getChatToolDefinition("compare_airfoils")?.tier).toBe("compute");
 		expect(getChatToolDefinition("screen_airfoils")?.tier).toBe("compute");
+		expect(getChatToolDefinition("analyze_wing_llt")?.tier).toBe("compute");
 		expect(getChatToolDefinition("vault_save_polar")?.tier).toBe("mutating");
 	});
 });
@@ -240,6 +241,31 @@ describe("in-process executeChatTool", () => {
 		expect(parsed.results.length).toBeGreaterThan(0);
 		expect(parsed.results.length).toBeLessThanOrEqual(3);
 		expect(parsed.results[0].rank).toBe(1);
+	});
+
+	test("analyze_wing_llt computes 3D finite-wing aerodynamics and ISA loads in-process", async () => {
+		const res = await executeChatTool({
+			id: "call_wing",
+			name: "analyze_wing_llt",
+			arguments: {
+				span: 10,
+				aspect_ratio: 8,
+				taper_ratio: 0.5,
+				twist_deg: -2,
+				airfoil: "NACA 2412",
+				alpha: 4,
+				airspeed_ms: 45,
+				altitude_m: 1000,
+			},
+		});
+		expect(res.ok).toBe(true);
+		expect(res.summary).toContain("3D Wing");
+		const parsed = JSON.parse(res.output) as {
+			point: { CL: number; spanEfficiency: number; dimensional: { liftN: number } };
+		};
+		expect(parsed.point.CL).toBeGreaterThan(0.2);
+		expect(parsed.point.spanEfficiency).toBeGreaterThan(0.9);
+		expect(parsed.point.dimensional.liftN).toBeGreaterThan(1000);
 	});
 
 	test("vault_save_polar persists a real polar and vault_list_polars reads it back", async () => {
@@ -358,7 +384,7 @@ describe("OpenAICompatibleProvider native tool calling", () => {
 
 		expect(err).toBeNull();
 		expect(requests.length).toBe(2);
-		expect(requests[0].tools?.length).toBe(7);
+		expect(requests[0].tools?.length).toBe(CHAT_TOOL_DEFINITIONS.length);
 		expect(approved.length).toBe(1);
 		expect(approved[0].name).toBe("analyze_airfoil");
 		expect(results.length).toBe(1);
@@ -645,7 +671,7 @@ describe("AnthropicProvider native tool calling", () => {
 
 		expect(err).toBeNull();
 		expect(requests.length).toBe(2);
-		expect(requests[0].tools?.length).toBe(7);
+		expect(requests[0].tools?.length).toBe(CHAT_TOOL_DEFINITIONS.length);
 		expect(results.length).toBe(1);
 		expect(results[0].ok).toBe(true);
 		const lastUserContent = requests[1].messages.at(-1)?.content as Array<{

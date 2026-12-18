@@ -14,6 +14,7 @@ import type {
 	ToolSafetyTier,
 } from "../ai/tools";
 import { analyze, generatePolar } from "../analysis/router";
+import { analyzeWingLLT, type WingPlanformType } from "../analysis/lifting-line";
 import { screenAirfoils, type ScreeningObjective } from "../analysis/screener";
 import { createAirfoil } from "../core/airfoil";
 import { getDefaultVaultDir } from "../core/paths";
@@ -222,6 +223,67 @@ export const CHAT_TOOL_DEFINITIONS: readonly ChatToolDefinition[] = Object.freez
 					description: "Number of top-ranked results to return (1-15, default 5).",
 				},
 			},
+		},
+	},
+	{
+		name: "analyze_wing_llt",
+		description:
+			"Analyze a 3D finite wing via Prandtl Lifting-Line Theory coupled to any AeroTUI 2D airfoil (returns CL, CDi, CDp, L/D, Oswald efficiency e, root bending moment, root-vs-tip stall diagnosis, optional 3D polar, and ISA dimensional loads).",
+		tier: "compute",
+		inputSchema: {
+			type: "object",
+			properties: {
+				span: {
+					type: "number",
+					description: "Wingspan in meters (required).",
+				},
+				root_chord: {
+					type: "number",
+					description: "Root chord in meters (provide root_chord or aspect_ratio).",
+				},
+				aspect_ratio: {
+					type: "number",
+					description: "Wing aspect ratio AR = b^2/S (when root_chord omitted).",
+				},
+				taper_ratio: {
+					type: "number",
+					description: "Taper ratio c_tip/c_root (default 1.0).",
+				},
+				twist_deg: {
+					type: "number",
+					description: "Linear tip twist in degrees (negative = washout, default 0).",
+				},
+				planform: {
+					type: "string",
+					enum: ["trapezoidal", "elliptic"],
+					description: "Wing planform shape (default 'trapezoidal').",
+				},
+				airfoil: {
+					type: "string",
+					description: "Optional 2D airfoil name (e.g. 'NACA 2412', 'Clark Y').",
+				},
+				alpha: {
+					type: "number",
+					description: "Root angle of attack in degrees (default 4).",
+				},
+				Re: {
+					type: "number",
+					description: "Optional Reynolds number at MAC.",
+				},
+				airspeed_ms: {
+					type: "number",
+					description: "Optional true airspeed (m/s) for ISA atmosphere & dimensional loads.",
+				},
+				altitude_m: {
+					type: "number",
+					description: "Optional ISA altitude in meters (default 0).",
+				},
+				sweep: {
+					type: "boolean",
+					description: "Set true to include a 3D wing polar sweep (-4 to 14 deg).",
+				},
+			},
+			required: ["span"],
 		},
 	},
 	{
@@ -697,6 +759,58 @@ export async function executeChatTool(
 					ok: true,
 					summary,
 					output: clampOutput(report),
+				};
+			}
+
+			case "analyze_wing_llt": {
+				const span = readFiniteNumber(args, "span");
+				if (span === undefined || span <= 0) {
+					return failResult(call, "span must be a finite positive number (m)");
+				}
+				const rootChord = readFiniteNumber(args, "root_chord");
+				const aspectRatio = readFiniteNumber(args, "aspect_ratio");
+				if (rootChord === undefined && aspectRatio === undefined) {
+					return failResult(call, "Provide either root_chord or aspect_ratio");
+				}
+				const rawPlanform = readString(args, "planform")?.toLowerCase();
+				const planform: WingPlanformType =
+					rawPlanform === "elliptic" ? "elliptic" : "trapezoidal";
+				const doSweep = args.sweep === true;
+
+				const report = await analyzeWingLLT({
+					geometry: {
+						span,
+						rootChord,
+						aspectRatio,
+						taperRatio: readFiniteNumber(args, "taper_ratio"),
+						twistDeg: readFiniteNumber(args, "twist_deg"),
+						planform,
+					},
+					airfoil: readString(args, "airfoil"),
+					alphaDeg: readFiniteNumber(args, "alpha", 4),
+					Re: readFiniteNumber(args, "Re"),
+					airspeedMs: readFiniteNumber(args, "airspeed_ms"),
+					altitudeM: readFiniteNumber(args, "altitude_m"),
+					sweep: doSweep ? { start: -4, end: 14, step: 1 } : undefined,
+					signal,
+				});
+
+				// Compact spanwise array for LLM context budget while keeping full summary.
+				const compactReport = {
+					...report,
+					point: {
+						...report.point,
+						stations: report.point.stations.filter((_, idx) => idx % 3 === 0),
+					},
+				};
+				const p = report.point;
+				const summary = `3D Wing (${report.section.label}, AR=${report.geometry.aspectRatio}, α=${p.alphaDeg}°): CL=${p.CL.toFixed(3)}, CD=${p.CD.toFixed(4)}, L/D=${p.LD.toFixed(1)}, e=${p.spanEfficiency?.toFixed(3) ?? "n/a"}, stall=${p.stallPattern}`;
+				return {
+					callId: call.id,
+					name: call.name,
+					ok: true,
+					summary,
+					output: clampOutput(compactReport),
 				};
 			}
 

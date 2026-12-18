@@ -774,6 +774,94 @@ registerTool(
 	},
 );
 
+// 3D finite-wing Prandtl Lifting-Line analysis + ISA atmosphere
+registerTool(
+	"analyze_wing_llt",
+	TOOL_CATALOG.analyze_wing_llt.schema,
+	async (
+		{
+			span,
+			root_chord,
+			aspect_ratio,
+			taper_ratio,
+			twist_deg,
+			planform,
+			airfoil,
+			alpha,
+			Re,
+			Mach,
+			airspeed_ms,
+			altitude_m,
+			delta_temp_k,
+			engine,
+			sweep,
+			alpha_start,
+			alpha_end,
+			alpha_step,
+			modes,
+			output_format = "both",
+		},
+		context,
+	) => {
+		try {
+			const { analyzeWingLLT, formatWingReport } = await import("../analysis/lifting-line");
+			const doSweep = sweep === true || alpha_start !== undefined || alpha_end !== undefined;
+			const report = await analyzeWingLLT({
+				geometry: {
+					span,
+					rootChord: root_chord,
+					aspectRatio: aspect_ratio,
+					taperRatio: taper_ratio,
+					twistDeg: twist_deg,
+					planform,
+				},
+				airfoil,
+				alphaDeg: alpha,
+				Re,
+				Mach,
+				airspeedMs: airspeed_ms,
+				altitudeM: altitude_m,
+				deltaTempK: delta_temp_k,
+				engine,
+				modes,
+				sweep: doSweep
+					? {
+							start: alpha_start ?? -4,
+							end: alpha_end ?? 14,
+							step: alpha_step ?? 1,
+						}
+					: undefined,
+				signal: context?.signal,
+			});
+			const text = formatWingReport(report);
+			if (output_format === "json") {
+				return { content: [{ type: "text", text: JSON.stringify(report, null, 2) }] };
+			}
+			if (output_format === "text") {
+				return { content: [{ type: "text", text }] };
+			}
+			return {
+				content: [
+					{
+						type: "text",
+						text: `${text}\n\n\`\`\`json\n${JSON.stringify(report, null, 2)}\n\`\`\``,
+					},
+				],
+			};
+		} catch (error) {
+			return {
+				content: [
+					{
+						type: "text",
+						text: `Error analyzing 3D wing (LLT): ${error instanceof Error ? error.message : String(error)}`,
+					},
+				],
+				isError: true,
+			};
+		}
+	},
+);
+
 // Compare multiple airfoils
 registerTool(
 	"compare_airfoils",

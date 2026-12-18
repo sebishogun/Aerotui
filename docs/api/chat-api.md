@@ -13,7 +13,7 @@
 | File | Purpose |
 |------|---------|
 | `src/ai/tools.ts` | Shared native tool-calling types (`ToolSafetyTier`, `ToolApprovalPolicy`, `ChatToolRuntime`) |
-| `src/chat/tool-runtime.ts` | Built-in bounded in-process AeroTUI tools (`list_airfoils`, `analyze_airfoil`, `generate_polar`, `compare_airfoils`, `screen_airfoils`, `vault_list_polars`, `vault_save_polar`) and approval policy helpers |
+| `src/chat/tool-runtime.ts` | Built-in bounded in-process AeroTUI tools (`list_airfoils`, `analyze_airfoil`, `generate_polar`, `compare_airfoils`, `screen_airfoils`, `analyze_wing_llt`, `vault_list_polars`, `vault_save_polar`) and approval policy helpers |
 | `src/chat/llm-commands.ts` | Direct LLM slash commands (`/context`, `/model`, `/tools`, `/export`, `/clear`, `/help`) and Markdown transcript export |
 | `src/chat/artifacts.ts` | Artifact types, capture pipeline, compression, restore helpers |
 | `src/chat/artifact-render.ts` | Pure helpers: pair labels, diff-block headers, stage grouping |
@@ -138,7 +138,7 @@ uncounted register put retains its existing unrestricted behavior. See
 Direct LLM providers (Anthropic Claude, OpenAI, Google Gemini, and OpenAI-compatible local servers) receive seven bounded in-process AeroTUI tools tagged by safety tier:
 
 - `read-only`: `list_airfoils`, `vault_list_polars`
-- `compute`: `analyze_airfoil`, `generate_polar`, `compare_airfoils`, `screen_airfoils`
+- `compute`: `analyze_airfoil`, `generate_polar`, `compare_airfoils`, `screen_airfoils`, `analyze_wing_llt`
 - `mutating`: `vault_save_polar`
 
 Approval policy is controlled via `/tools [ask|auto|off]` (default: `ask`):

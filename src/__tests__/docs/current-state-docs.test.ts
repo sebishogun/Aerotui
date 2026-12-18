@@ -294,7 +294,7 @@ describe("documentation and in-app guidance synchronization", () => {
 		expect(agents).not.toContain("11 test suites");
 		expect(agents).toContain("8 tabs");
 		expect(agents).toContain("40+ TUI components");
-		expect(agents).toContain("60 MCP tools");
+		expect(agents).toContain("61 MCP tools");
 		expect(agents).toContain("200+ test files");
 		expect(agents).toMatch(/Python subprocess bridge/);
 	});
