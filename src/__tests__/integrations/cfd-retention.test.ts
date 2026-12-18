@@ -237,6 +237,7 @@ describe("pruneManagedCases: symlinks", () => {
 describe("runAirfoilCFD marker lifecycle", () => {
 	test("concurrent creation: every run has its marker DURING the run and a concurrent pruner preserves it", async () => {
 		let spawned = 0;
+		let midRunRemoved = 0;
 		__setSpawnForTests(
 			spawnSeam(0, (script) => {
 				spawned++;
@@ -244,8 +245,9 @@ describe("runAirfoilCFD marker lifecycle", () => {
 				const caseDir = m ? m[1] : "/nonexistent";
 				// The ownership marker exists DURING the run...
 				expect(existsSync(join(caseDir, CASE_MARKER_FILE))).toBe(true);
-				// ...so a pruner running mid-run must preserve the live case.
-				pruneManagedCases();
+				// ...so a pruner running mid-run must preserve the live case (while
+				// already-completed earlier runs may be pruned under slower scheduling).
+				midRunRemoved += pruneManagedCases();
 				expect(existsSync(caseDir)).toBe(true);
 			}),
 		);
@@ -259,7 +261,7 @@ describe("runAirfoilCFD marker lifecycle", () => {
 			expect(existsSync(join(r.caseDir, CASE_MARKER_FILE))).toBe(false);
 		}
 		// Completed retention: 25 → keep the newest RETAINED_CASE_COUNT.
-		const removed = pruneManagedCases();
+		const removed = midRunRemoved + pruneManagedCases();
 		expect(removed).toBe(25 - RETAINED_CASE_COUNT);
 		expect(results.filter((r) => existsSync(r.caseDir)).length).toBe(RETAINED_CASE_COUNT);
 	});
