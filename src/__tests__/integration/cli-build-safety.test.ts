@@ -80,11 +80,16 @@ describe("compiled CLI build contract", () => {
 			["CI", ciWorkflow],
 			["release", releaseWorkflow],
 		] as const) {
-			const commands = workflow.split("\n").filter((line) => /bun run (?:build\s*$|scripts\/build\.ts)/.test(line));
+			const commands = workflow
+				.split("\n")
+				.filter((line) => /bun run (?:build\s*$|scripts\/build\.ts|release:build\b)/.test(line));
 			expect(commands.length, `${name} must compile the CLI`).toBeGreaterThan(0);
 			expect(workflow).not.toContain("bun build src/cli/index.ts");
 			expect(workflow).toContain("python3 scripts/ci/smoke-compiled-tui.py");
 		}
+		expect(readFileSync(join(root, "scripts/release/build-artifacts.ts"), "utf8")).toContain(
+			'join(root, "scripts/build.ts")',
+		);
 
 		expect(binaryBuildScript).toContain("bun run scripts/build.ts");
 		expect(binaryBuildScript).not.toContain("src/cli/standalone.ts");

@@ -328,7 +328,13 @@ describe("workflow security and trust boundaries", () => {
 	});
 
 	test("all workflows run on GitHub-hosted runners with ephemeral isolation (zero self-hosted)", () => {
-		const ALLOWED_HOSTED_RUNNERS = new Set(["ubuntu-latest", "macos-latest", "windows-latest"]);
+		const ALLOWED_HOSTED_RUNNERS = new Set([
+			"ubuntu-latest",
+			"ubuntu-24.04-arm",
+			"macos-latest",
+			"macos-15-intel",
+			"windows-latest",
+		]);
 		for (const wf of workflows) {
 			for (const [jobId, job] of wf.jobs) {
 				expect(

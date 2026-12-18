@@ -158,11 +158,13 @@ export async function generateSbom(options: SbomContext & { sourceRoot: string; 
 			await writeFile(join(input, pkg.manifestPath), bytes, { mode: 0o600, flag: "wx" });
 		}
 		const env: NodeJS.ProcessEnv = { HOME: process.env.HOME, PATH: process.env.PATH };
+		for (const [key, name] of [["TMPDIR", "tmp"], ["XDG_CONFIG_HOME", "config"], ["XDG_CACHE_HOME", "cache"]]) { await mkdir(join(directory, name)); env[key] = join(directory, name); }
 		if (process.platform === "win32") {
 			env.SystemRoot = process.env.SystemRoot ?? process.env.SYSTEMROOT;
 			env.USERPROFILE = process.env.USERPROFILE;
+			env.TMP = join(directory, "tmp");
+			env.TEMP = join(directory, "tmp");
 		}
-		for (const [key, name] of [["TMPDIR", "tmp"], ["XDG_CONFIG_HOME", "config"], ["XDG_CACHE_HOME", "cache"]]) { await mkdir(join(directory, name)); env[key] = join(directory, name); }
 		const run = async (args: string[], limit: number, timeout: number) => {
 			const result = await runCommandTreeArgv({ args: [executable, "--config", join(directory, "syft.yaml"), ...args], cwd: directory, env, timeout, maxOutputBytes: limit, stdin: "ignore", killGraceMs: 150, signal: options.signal });
 			if (!result.success) throw new Error(`Syft failed (exit ${result.code}, timeout ${result.timedOut}): ${result.stderr.slice(0, 1024)}`);

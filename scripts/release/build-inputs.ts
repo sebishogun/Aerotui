@@ -54,12 +54,22 @@ export async function collectBuildInputs(options: {
 	root: string; metadataBase: string; metafile: Bun.BuildMetafile; binary: Buffer; target: Target;
 	nativeLibraries: readonly NativeInput[];
 }): Promise<BuildInputs> {
-	const root = await realpath(options.root);
+	const rawRoot = resolve(options.root);
+	const root = await realpath(rawRoot);
+	const metadataBase = await realpath(options.metadataBase);
+	const remapRootPrefix = (candidate: string): string => {
+		const resolved = resolve(candidate);
+		const rel = relative(rawRoot, resolved);
+		if (rel && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)) {
+			return resolve(root, rel);
+		}
+		return resolved;
+	};
 	const contributions = new Map<string, { key: string; bytes: number }>();
 	for (const output of Object.values(options.metafile.outputs)) for (const [key, input] of Object.entries(output.inputs)) {
 		if (!Number.isSafeInteger(input.bytesInOutput) || input.bytesInOutput < 0) throw new Error("Invalid build input contribution");
 		if (input.bytesInOutput === 0) continue;
-		const path = within(root, resolve(options.metadataBase, key));
+		const path = within(root, resolve(metadataBase, key));
 		if (!options.metafile.inputs[key]) throw new Error("Contributing input is missing from build graph");
 		const previous = contributions.get(path);
 		contributions.set(path, { key, bytes: (previous?.bytes ?? 0) + input.bytesInOutput });
@@ -69,7 +79,7 @@ export async function collectBuildInputs(options: {
 	const manifests = new Set<string>(), external = new Set<string>();
 	const nativeLibraries: BuildInputs["nativeLibraries"] = [];
 	for (const native of options.nativeLibraries) {
-		const libraryPath = within(root, resolve(native.library)), entrypointPath = within(root, resolve(native.entrypoint));
+		const libraryPath = within(root, remapRootPrefix(native.library)), entrypointPath = within(root, remapRootPrefix(native.entrypoint));
 		const bytes = await containedFile(root, libraryPath);
 		if (sha256(bytes) !== native.sha256 || options.binary.indexOf(bytes) < 0) throw new Error("Native library is not embedded with the expected digest");
 		nativeLibraries.push({ target: native.target, key: native.key, sha256: native.sha256, libraryPath, entrypointPath, size: bytes.length, offset: options.binary.indexOf(bytes) });
