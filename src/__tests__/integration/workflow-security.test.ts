@@ -20,12 +20,12 @@ type WorkflowFileName = (typeof WORKFLOW_FILES)[number];
 
 const APPROVED_ACTION_PINS: Record<string, { sha: string; comment: string }> = {
 	"actions/cache": {
-		sha: "5a3ec84eff668545956fd18022155c47e93e2684",
-		comment: "v4.2.3",
+		sha: "55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+		comment: "v6.1.0",
 	},
 	"actions/checkout": {
-		sha: "fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09",
-		comment: "v5",
+		sha: "3d3c42e5aac5ba805825da76410c181273ba90b1",
+		comment: "v7.0.1",
 	},
 	"actions/configure-pages": {
 		sha: "45bfe0192ca1faeb007ade9deae92b16b8254a0d",
@@ -36,28 +36,28 @@ const APPROVED_ACTION_PINS: Record<string, { sha: string; comment: string }> = {
 		comment: "v5.0.1",
 	},
 	"actions/github-script": {
-		sha: "f28e40c7f34bde8b3046d885e986cb6290c5673b",
-		comment: "v7",
+		sha: "3a2844b7e9c422d3c10d287c895573f7108da1b3",
+		comment: "v9.0.0",
 	},
 	"actions/upload-artifact": {
-		sha: "ea165f8d65b6e75b540449e92b4886f43607fa02",
-		comment: "v4.6.2",
+		sha: "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+		comment: "v7.0.2",
 	},
 	"actions/upload-pages-artifact": {
 		sha: "184611a949513b20f61dfa428290541c8711cfdf",
 		comment: "v5.0.1",
 	},
 	"actions/download-artifact": {
-		sha: "d3f86a106a0bac45b974a628896c90dbdf5c8093",
-		comment: "v4.3.0",
+		sha: "9000827ccba6bdab643e8b6fd33ac0654aef8333",
+		comment: "v8.0.2",
 	},
 	"oven-sh/setup-bun": {
-		sha: "735343b667d3e6f658f44d0eca948eb6282f2b76",
-		comment: "v2.0.2",
+		sha: "0c5077e51419868618aeaa5fe8019c62421857d6",
+		comment: "v2.2.0",
 	},
 	"softprops/action-gh-release": {
-		sha: "3bb12739c298aeb8a4eeaf626c5b8d85266b0e65",
-		comment: "v2",
+		sha: "76df9a0d4636bcedaa4271df5a97749b18adabf5",
+		comment: "v3.0.6",
 	},
 };
 
