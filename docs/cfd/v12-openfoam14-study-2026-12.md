@@ -43,6 +43,44 @@ Auditing wall-owner $C_p(x)$ inside $x/c \le 0.15$ on AeroTUI's cubic-spline + V
 
 Added an independent SU2 ASCII mesh auditor (`src/integrations/cfd/mesh/su2-mesh-audit.ts`, wired into `convertGmshToSu2` and tested in `su2-mesh-audit.test.ts`) verifying all four physical markers (`farfield`, `airfoil-wall`, `front`, `back`), positive hexahedral volumes, zero duplicate vertices, and strictly finite clamped face orthogonality angles (immune to SU2 8.5.0's unclamped `acos(1 + 1e-16)` NaN bug). On the real Gmsh-converted coarse NACA 0012 C-grid `.su2` mesh, all 13,232 hexahedra and 4 markers pass with finite `maxNonOrthogonality = 22.63°`.
 
-## 5. Honest Qualification Status (Why `support-manifest.json` Remains Unqualified)
+## 5. `500c` Farfield C-Grid Extension & 3-Grid OpenFOAM 14 TMR Study (`cgrid.ts` v2)
 
-While all residual, force-window, $y^+ \le 1$, wall-distance, and LE smoothness gates pass on both `coarse` and `medium`, the converged forces ($C_L \approx 1.040$, $C_D \approx 0.0185$) still show a systematic offset from the NASA TMR 500-chord reference ($C_L \approx 1.0909$, $C_D \approx 0.01227$) attributable to AeroTUI's current `farfieldDistance: 10` chords domain without point-vortex circulation correction. Consequently, `src/integrations/cfd/qualification/support-manifest.json` is **not** promoted yet; extending the C-grid farfield (or adding farfield circulation correction) plus a full 3-grid (`coarse` / `medium` / `fine`) + SU2 repeatability study remains the explicit gate before support promotion.
+### 5.1 Root Cause of Farfield Line Crossing & Outer Non-Orthogonality
+
+Scaling `cgrid.ts` v1 past `farfieldDistance ≈ 30c` previously failed for two coupled geometric reasons:
+1. The cubic Hermite wall tangent scaled with farfield ray length (`0.15 * L`), pushing concave trailing-edge lines across the wake cut at `farfieldDistance >= 50c`.
+2. Packing outer-boundary nodes to `dTe = 0.004c` along `z = ±R` produced ~30,000:1 vertical needles at `(x_TE, ±R)` whose trapezoid centroid shift caused `~88°` non-orthogonality.
+
+`cgrid.ts` v2 replaces the single-scale Hermite curve with a chord-bounded two-scale exponential normal-to-radial curve (`WALL_BLEND_LENGTH = 0.15c`, cancellation-free `expm1` formulation), matched outer trailing-edge spacing (`OUTER_TE_STRETCH = 0.35`), and shared-`z` wake columns that remain exact rectangles through the near-wake shear layer while fanning smoothly to matched outer spacing. Across all five regression airfoils (`NACA 0012`, `NACA 2412`, `NACA 4412`, `Clark Y`, `S1223`) from `10c` to `500c`, `maximumNonOrthogonality` remains `< 35°` (`27.7°` on NACA 0012) and `maximumAdjacentAreaRatio <= 1.82` (`1.16` on `fine`).
+
+### 5.2 Controlled Farfield Sensitivity Sweep (OpenFOAM 14, `coarse`, `low-speed-steady-v4`)
+
+| Domain (`farfieldDistance = wakeLength`) | Cells (`J`) | `CL` | `CD` | `CM` | `p` / `U` / `nuTilda` Res | `bounding nuTilda` | Max $y^+$ |
+|---|---|---|---|---|---|---|---|
+| Prior `10c` (`wakeLength=19c`, `J=64`) | 11,776 | `1.03932` | `0.01794` | `0.00718` | `8.1e-9` / `4.9e-7` / `7.9e-6` | `0` | `0.367` |
+| `50c` (`J=64`) | 12,288 | `1.06382` | `0.01409` | `0.00712` | `1.2e-8` / `8.6e-7` / `1.4e-6` | `0` | `0.375` |
+| `100c` (`J=80`) | 15,840 | `1.06891` | `0.01327` | `0.00696` | `7.2e-9` / `1.0e-7` / `1.2e-6` | `0` | `0.375` |
+| `500c` (`J=80`) | 16,800 | `1.07105` | `0.01281` | `0.00712` | `5.7e-9` / `4.1e-8` / `2.5e-7` | `0` | `0.375` |
+| `500c` (`J=80`, `nut = fixedValue 0` control) | 16,800 | `1.07105` | `0.01281` | `0.00712` | `5.7e-9` / `4.1e-8` / `2.5e-7` | `0` | `0.375` |
+
+### 5.3 Full 3-Grid `500c` OpenFOAM 14 TMR Study (`normalCells = 80 / 160 / 320`, Exact $r = 2$)
+
+Canonical `CFD_MESH_PARAMETERS` updated to `farfieldDistance: 500`, `wakeLength: 500`, `normalCells: 80 / 160 / 320` (preserving `rho = 1.263 / 1.124 / 1.060` and exact refinement ratio `2` in every direction). All three grids executed serially with `foamRun -solver incompressibleFluid` (`low-speed-steady-v4`):
+
+| Grid | Cells | `checkMesh` (`nonOrth` / `skew`) | `CL` (100-it span) | `CD` (100-it span) | `CM` (100-it span) | `p` / `U` / `nuTilda` Res | `bounding` | Max $y^+$ | LE $C_p$ (`Cp_min`, ripples, TVR) |
+|---|---|---|---|---|---|---|---|---|---|
+| `coarse` (3000 it) | 16,800 | `27.68°` / `1.276` (**OK**) | `1.071000` (`±6.6e-6`) | `0.012809` (`±1.1e-6`) | `0.007124` (`±1.1e-6`) | `8.7e-9` / `4.0e-8` / `2.2e-7` | `0` | `0.375` | `-5.5840`, **0**, `1.0000` |
+| `medium` (3500 it) | 66,560 | `27.70°` / `1.273` (**OK**) | `1.076503` (`±2.1e-5`) | `0.012346` (`±1.4e-6`) | `0.006203` (`±3.8e-6`) | `6.7e-9` / `2.3e-8` / `2.8e-7` | `0` | `0.189` | `-5.5820`, **0**, `1.0000` |
+| `fine` (3500 it) | 265,600 | `27.69°` / `1.271` (**OK**) | `1.078233` (`±6.8e-6`) | `0.012358` (`±2.4e-6`) | `0.005872` (`±2.0e-6`) | `9.2e-9` / `3.5e-8` / `2.6e-7` | `0` | `0.095` | `-5.5806`, **0**, `1.0000` |
+
+**Richardson Extrapolation & Independent Mesh Audits (`500c`):**
+- **`CL`:** Strictly monotonic with observed order $p = 1.669$, Richardson continuum estimate $C_{L,\infty} = 1.07903$ (`GCI_fine = 0.00099`, `0.09%`). Applying the Prandtl-Glauert $M = 0.15$ compressibility factor ($1/\sqrt{1-0.15^2} = 1.01144$) maps incompressible $1.07903 \to 1.09137$, within `0.04%` of NASA TMR's compressible SA reference (`1.0909`). Even without compressibility correction, `|1.0782 - 1.0909| = 0.0127 <= 0.02`.
+- **`CM`:** Strictly monotonic with observed order $p = 1.474$, Richardson estimate $C_{M,\infty} = 0.00569$ (`GCI_fine = 0.00023`).
+- **`CD`:** Fine-grid drag (`0.012358`) agrees with NASA TMR SA (`0.01227–0.01231`) to **0.5–0.9 drag counts** (`<= 0.00009`, vs tolerance `0.002`), with a slight `+0.12` drag-count (`1.24e-5`) non-monotonic crossover between `medium` (`0.012346`) and `fine` (`0.012358`) due to opposing pressure-drag decrease vs skin-friction increase under first-order upwind SA advection.
+- **Wall distance (`#431`), LE $C_p$ (`#416`), and SU2 (`#340`):** `500c` coarse `wallDist` maintains **`0.0000%`** near-wall ($\le 0.01c$) error (`1.85%` far-wake global p99); all three grids have **0 spurious LE ripples** (`TVR = 1.0000`); Gmsh-converted `500c` `.su2` passes all 16,800 hexahedra and 4 markers with finite clamped `maxNonOrthogonality = 27.66°`.
+
+## 6. Honest Qualification Status (Why `support-manifest.json` Remains Unqualified)
+
+Extending the structured C-grid to `500c` eliminated the domain-confinement error and achieved sub-count drag agreement and monotonic `CL`/`CM` Richardson convergence across `coarse` / `medium` / `fine` with all residual, force-window, $y^+ \le 1$, and LE smoothness gates passing. `src/integrations/cfd/qualification/support-manifest.json` remains honestly **unqualified** until:
+1. The `+0.12`-drag-count (`1.24e-5`) `medium → fine` `CD` non-monotonicity is resolved (or evaluated under a reviewed `calculateGridConvergence` policy) so all three coefficients pass formal equal-ratio GCI; and
+2. A full 14-run qualification transaction (`scripts/cfd/qualify.ts` with `linux-glibc-audit` runtime capture, 3 clean repeats, 4 perturbation axes, 7 negative paths, reviewed $C_p$ and reference-uncertainty artifacts, and independent review sign-off) is executed and committed under `src/integrations/cfd/qualification/evidence/`.

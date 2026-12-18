@@ -8,13 +8,17 @@
  * structured gap block behind a blunt trailing edge), so neighbouring cell
  * sizes change only by the prescribed growth ratios.
  *
- * Construction is closed-form, not marched: each grid line is a cubic Hermite
+ * Construction is closed-form, not marched: each grid line is a two-scale
  * curve from a wall/wake node to a point on a C-shaped outer boundary. It
  * leaves the wall along the (smoothed) normal — so the first cell is exactly
- * `firstCellHeight` and orthogonal — and bends toward its outer point, where
- * the lines diverge. Outward marching was tried first and fails at the
- * trailing edge: that corner is concave, layer steps soon dwarf the 0.004c
- * node spacing there, and lines cross.
+ * `firstCellHeight` and orthogonal — then decays exponentially over a fixed
+ * chord-scale length (`WALL_BLEND_LENGTH`) onto the straight ray to its outer
+ * boundary node. Keeping the normal-blend scale bounded in chord units rather
+ * than proportional to the farfield radius prevents trailing-edge lines from
+ * crossing at large domains (50c–500c). Wake lines share identical vertical
+ * layer heights so the high-aspect-ratio near-wake cells remain exact
+ * rectangles, while fanning smoothly in x toward matched farfield spacing so
+ * outer trailing-edge cells stay low-aspect-ratio and well-conditioned.
  *
  * Layout is struct-of-arrays, one contiguous row per layer:
  *   x[j * ni + i], z[j * ni + i]
@@ -66,10 +70,17 @@ export interface CGrid {
 	readonly trailingEdgeClosure: number;
 }
 
-/** Fraction of each line's chord length used as its wall tangent (Hermite T0 = a·L·n). */
-const WALL_TANGENT_FRACTION = 0.15;
+/** Chord-scale decay length over which wall-normal curves bend into farfield rays. */
+const WALL_BLEND_LENGTH = 0.15;
+/** Outer-boundary TE spacing as a fraction of the mean wake/body outer cell spacing. */
+const OUTER_TE_STRETCH = 0.35;
 /** Arc length over which body normals blend into the wake-line direction at each TE. */
 const TE_BLEND = 0.1;
+
+/** Cancellation-free value of `x + expm1(-x)` for x >= 0 (= x²/2 - x³/6 + ...). */
+function expResidual(x: number): number {
+	return x < 1e-4 ? 0.5 * x * x * (1 - x / 3) : x + Math.expm1(-x);
+}
 
 function invalid(message: string): never {
 	throw new CfdError("invalid-mesh", `C-grid: ${message}`, { retryable: false });
@@ -319,69 +330,125 @@ export function generateCGrid(geometry: CfdGeometrySnapshot, spec: CGridSpec): C
 	}
 
 	// --- outer boundary: bottom line, semicircle around the section (radius
-	// R about mid-chord), top line. Wake nodes go straight down/up to it, so
-	// every wake cell is an exact rectangle: next to the cut those cells are
-	// ~1e6:1, and any lean between neighbouring lines (even 0.02% in height)
-	// moves their area centroids sideways enough to read as ~89° non-
-	// orthogonal. Body nodes are spread from (x_TE, -R) round the arc to
-	// (x_TE, R), with end spacing matching the first wake column.
+	// R about mid-chord), top line. Outer TE spacing scales gently with the
+	// domain size (never smaller than dTe, never wider than the mean outer
+	// spacing) so cells near (x_TE, ±R) remain well-conditioned even at
+	// 50c–500c farfields while matching seamlessly across the TE line.
 	const xc = 0.5, R = spec.farfieldDistance + 0.5;
-	const ox = new Float64Array(ni), oz = new Float64Array(ni), onx = new Float64Array(ni), onz = new Float64Array(ni);
-	for (let i = 0; i < bodyStart; i++) { ox[i] = x[i]; oz[i] = -R; onx[i] = 0; onz[i] = -1; }
-	for (let i = bodyEnd + 1; i < ni; i++) { ox[i] = x[i]; oz[i] = R; onx[i] = 0; onz[i] = 1; }
+	const xLow = x[bodyStart], xUp = x[bodyEnd];
+	const lowLine = xLow - xc, upLine = xUp - xc, arcLen = Math.PI * R;
+	const bodyOuterPath = lowLine + arcLen + upLine;
+	const minMeanOuter = Math.min(spec.wakeLength / W, bodyOuterPath / B);
+	const dOuterTe = Math.min(minMeanOuter, Math.max(dTe, minMeanOuter * OUTER_TE_STRETCH));
+	const ox = new Float64Array(ni), oz = new Float64Array(ni);
 	{
-		const xLow = x[bodyStart], xUp = x[bodyEnd];
-		const lowLine = xLow - xc, upLine = xUp - xc, arcLen = Math.PI * R;
-		const path = lowLine + arcLen + upLine;
+		const wakeOuterRatio = geometricRatio(dOuterTe, W, spec.wakeLength);
+		let pos = 0, step = dOuterTe;
+		ox[bodyStart] = xLow; oz[bodyStart] = -R;
+		ox[bodyEnd] = xUp; oz[bodyEnd] = R;
+		for (let k = 1; k <= W; k++) {
+			pos = k === W ? spec.wakeLength : pos + step;
+			step *= wakeOuterRatio;
+			ox[bodyStart - k] = xLow + pos; oz[bodyStart - k] = -R;
+			ox[bodyEnd + k] = xUp + pos; oz[bodyEnd + k] = R;
+		}
 		const frac = new Float64Array(B + 1);
-		vinokurDistribution(B, (x[bodyStart - 1] - xLow) / path, (x[bodyEnd + 1] - xUp) / path, frac);
-		for (let s = 0; s <= B; s++) {
-			const d = frac[s] * path, i = bodyStart + s;
+		vinokurDistribution(B, dOuterTe / bodyOuterPath, dOuterTe / bodyOuterPath, frac);
+		for (let s = 1; s < B; s++) {
+			const d = frac[s] * bodyOuterPath, i = bodyStart + s;
 			if (d <= lowLine) {
-				ox[i] = xLow - d; oz[i] = -R; onx[i] = 0; onz[i] = -1;
+				ox[i] = xLow - d; oz[i] = -R;
 			} else if (d <= lowLine + arcLen) {
 				const phi = -Math.PI / 2 - (d - lowLine) / R;
 				ox[i] = xc + R * Math.cos(phi); oz[i] = R * Math.sin(phi);
-				onx[i] = Math.cos(phi); onz[i] = Math.sin(phi);
 			} else {
-				ox[i] = xc + (d - lowLine - arcLen); oz[i] = R; onx[i] = 0; onz[i] = 1;
+				ox[i] = xc + (d - lowLine - arcLen); oz[i] = R;
 			}
 		}
 	}
 
-	// --- Hermite lines, wall → outer boundary. Each line is sampled on a fine
-	// geometric parameter table, then its J nodes are placed by true arc
-	// length: first step exactly h1, geometric growth to the line's own
-	// length. Equal wall distances on neighbouring lines keep the layer lines
-	// smooth where curved body lines meet straight wake lines.
+	// --- wake columns: shared vertical layer heights (exact h1, geometric
+	// growth to ±R) so every near-wake cell is strictly horizontal (zero
+	// centroid shift across ~1e6:1 shear-layer cells), with the same two-scale
+	// horizontal blend g(u) used on the body so width matches continuously
+	// across the vertical TE line (i = bodyStart, bodyEnd). Outflow edges
+	// (i = 0, ni - 1) have ox[i] === x[i] and stay strictly vertical.
+	const lowDepth = R + lowerTeZ, upDepth = R - upperTeZ;
+	const rhoLow = geometricRatio(h1, J, lowDepth);
+	const rhoUp = geometricRatio(h1, J, upDepth);
+	const wallGrowth = rhoLow;
+	const zWakeLow = new Float64Array(J + 1), zWakeUp = new Float64Array(J + 1);
+	{
+		let sL = 0, dsL = h1, sU = 0, dsU = h1;
+		zWakeLow[0] = lowerTeZ; zWakeUp[0] = upperTeZ;
+		for (let j = 1; j <= J; j++) {
+			sL = j === J ? lowDepth : sL + dsL; dsL *= rhoLow;
+			sU = j === J ? upDepth : sU + dsU; dsU *= rhoUp;
+			zWakeLow[j] = lowerTeZ - sL;
+			zWakeUp[j] = upperTeZ + sU;
+		}
+	}
+	{
+		const effEllLow = Math.min(WALL_BLEND_LENGTH, 0.15 * lowDepth);
+		const ellFracLow = effEllLow / lowDepth;
+		for (let i = 0; i < bodyStart; i++) {
+			const x0 = x[i], dxOuter = ox[i] - x0;
+			for (let j = 1; j <= J; j++) {
+				const r = lowerTeZ - zWakeLow[j];
+				const u = r / lowDepth;
+				const oneMinusU = 1 - u;
+				const g = u * u * (2 - u) + ellFracLow * oneMinusU * oneMinusU * expResidual(r / effEllLow);
+				x[j * ni + i] = x0 + g * dxOuter;
+				z[j * ni + i] = zWakeLow[j];
+			}
+		}
+		const effEllUp = Math.min(WALL_BLEND_LENGTH, 0.15 * upDepth);
+		const ellFracUp = effEllUp / upDepth;
+		for (let i = bodyEnd + 1; i < ni; i++) {
+			const x0 = x[i], dxOuter = ox[i] - x0;
+			for (let j = 1; j <= J; j++) {
+				const r = zWakeUp[j] - upperTeZ;
+				const u = r / upDepth;
+				const oneMinusU = 1 - u;
+				const g = u * u * (2 - u) + ellFracUp * oneMinusU * oneMinusU * expResidual(r / effEllUp);
+				x[j * ni + i] = x0 + g * dxOuter;
+				z[j * ni + i] = zWakeUp[j];
+			}
+		}
+	}
+
+	// --- body columns (bodyStart .. bodyEnd): two-scale exponential
+	// normal-to-radial curves, P(u) = P0 + u·D + ell·(1 - exp(-u·L/ell))·(1 - u)²·(n - dHat).
+	// Leaves the wall along unit normal n regardless of R, decays onto the
+	// straight ray to (ox, oz) over chord-scale WALL_BLEND_LENGTH, and places J
+	// nodes by true arc length starting at exact h1.
 	const SUB = 8;
 	const samples = SUB * J;
-	const tTab = new Float64Array(samples + 1), sTab = new Float64Array(samples + 1);
+	const sTab = new Float64Array(samples + 1);
 	const txTab = new Float64Array(samples + 1), tzTab = new Float64Array(samples + 1);
-	let wallGrowth = 0;
-	for (let i = 0; i < ni; i++) {
+	for (let i = bodyStart; i <= bodyEnd; i++) {
 		const p0x = x[i], p0z = z[i];
-		const L = Math.hypot(ox[i] - p0x, oz[i] - p0z);
-		const t0x = WALL_TANGENT_FRACTION * L * nx[i], t0z = WALL_TANGENT_FRACTION * L * nz[i];
-		const t1x = L * onx[i], t1z = L * onz[i];
-		// parameter table: geometric, first step well below h1's parameter
-		const firstT = h1 / (4 * WALL_TANGENT_FRACTION * L);
-		const tRatio = geometricRatio(firstT, samples, 1);
-		let t = 0, dt = firstT;
-		txTab[0] = p0x; tzTab[0] = p0z; tTab[0] = 0; sTab[0] = 0;
+		const dxLine = ox[i] - p0x, dzLine = oz[i] - p0z;
+		const L = Math.hypot(dxLine, dzLine);
+		const dHatX = dxLine / L, dHatZ = dzLine / L;
+		const diffX = nx[i] - dHatX, diffZ = nz[i] - dHatZ;
+		const effEll = Math.min(WALL_BLEND_LENGTH, 0.15 * L);
+		const firstU = h1 / (4 * L);
+		const uRatio = geometricRatio(firstU, samples, 1);
+		let u = 0, du = firstU;
+		txTab[0] = p0x; tzTab[0] = p0z; sTab[0] = 0;
 		for (let k = 1; k <= samples; k++) {
-			t = k === samples ? 1 : t + dt;
-			dt *= tRatio;
-			const t2 = t * t, t3 = t2 * t;
-			const h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t, h01 = 3 * t2 - 2 * t3, h11 = t3 - t2;
-			txTab[k] = h00 * p0x + h10 * t0x + h01 * ox[i] + h11 * t1x;
-			tzTab[k] = h00 * p0z + h10 * t0z + h01 * oz[i] + h11 * t1z;
-			tTab[k] = t;
+			u = k === samples ? 1 : u + du;
+			du *= uRatio;
+			const r = u * L;
+			const oneMinusU = 1 - u;
+			const decay = effEll * -Math.expm1(-r / effEll) * oneMinusU * oneMinusU;
+			txTab[k] = p0x + u * dxLine + decay * diffX;
+			tzTab[k] = p0z + u * dzLine + decay * diffZ;
 			sTab[k] = sTab[k - 1] + Math.hypot(txTab[k] - txTab[k - 1], tzTab[k] - tzTab[k - 1]);
 		}
 		const length = sTab[samples];
 		const rho = geometricRatio(h1, J, length);
-		if (i === bodyStart) wallGrowth = rho;
 		let target = 0, ds = h1, k = 0;
 		for (let j = 1; j <= J; j++) {
 			target = j === J ? length : target + ds;

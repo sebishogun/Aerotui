@@ -174,7 +174,7 @@ const meshFamilySchema = z
 		generator: z
 			.object({
 				name: z.literal("aerotui-cgrid"),
-				version: z.literal("1"),
+				version: z.literal("2"),
 				sourcePath: z.literal("src/integrations/cfd/mesh/cgrid.ts"),
 				sourceSha256: sha256,
 			})

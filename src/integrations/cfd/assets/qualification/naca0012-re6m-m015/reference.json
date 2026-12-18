@@ -90,5 +90,5 @@
     },
     "rationale": "The TMR page publishes no formal pointwise uncertainty. The recorded half-ranges are the observed spread among the three Ladson grit series near 10 degrees, not a substitute for experimental or numerical uncertainty."
   },
-  "acceptanceRationale": "This package establishes licensed geometry and a reproducible mesh-refinement family only. Its 10-chord upstream, 20-chord downstream, and 10-chord vertical extents do not satisfy the source's approximately 500-chord farfield recommendation, and no point-vortex correction is applied here. It does not qualify a solver tuple; later evidence must justify interpolation, farfield treatment, model-form error, Cp comparison, GCI, and final tolerances through independent review."
+  "acceptanceRationale": "This package establishes licensed geometry and a reproducible 500-chord farfield mesh-refinement family matching the source's approximately 500-chord farfield recommendation (no point-vortex correction applied). It does not qualify a solver tuple; later evidence must still justify interpolation, model-form error, Cp comparison, monotonic GCI, runtime-captured repeats/perturbations, and final tolerances through independent review."
 }

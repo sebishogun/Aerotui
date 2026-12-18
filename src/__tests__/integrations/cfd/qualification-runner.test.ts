@@ -813,9 +813,9 @@ describe("CFD qualification runner", () => {
 		expect(stdout).toContain("mesh-level=medium first-cell-height=5e-7");
 		expect(stdout).toContain("mesh-level=fine first-cell-height=2.5e-7");
 		for (const meshDigest of [
-			"c69401e00d5fcf0416bb7af2a5683ed0d19cf85b7740cb51928f89d9b4ce8943",
-			"3e66ac1a1d8bcc0a55388ad58c3e0823d1607124d1ecba4284e24003de59c712",
-			"d014e79015b160e5a68e33d0f7bc0c59f0dcff873939edc072e864b684457c23",
+			"62e6a7b1a9eb60399fb9610ffbc4a5e2d3d517fa915ae85e5ee4e1453eebf86d",
+			"4976a0304cd3740ede374695148a81209dfe3201cf22888ca3418ed621ada1db",
+			"df550b0ebdf47692c9ed2e52e9c9ce218cf441239338703317b6ccb3fbf51041",
 		]) {
 			expect(stdout).toContain(`mesh=${meshDigest}`);
 		}
