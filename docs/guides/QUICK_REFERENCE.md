@@ -130,7 +130,7 @@ opencode run -m opencode/grok-code "Create OpenVSP wing, span=10m, save and open
 ### Tool Categories
 | Category | Tools | Description |
 |----------|-------|-------------|
-| `analysis` | 11 | Airfoil aerodynamics & CFD |
+| `analysis` | 12 | Airfoil aerodynamics & CFD |
 | `geometry` | 6 | Airfoil generation |
 | `advanced` | 11 | Optimization, design history & environment |
 | `batch` | 3 | Batch & sweep analysis |

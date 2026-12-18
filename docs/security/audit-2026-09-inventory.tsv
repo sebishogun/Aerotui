@@ -202,6 +202,7 @@ src/__tests__/analysis/neuralfoil-shutdown.test.ts	3	pending
 src/__tests__/analysis/neuralfoil-start-race.test.ts	3	pending
 src/__tests__/analysis/polar-characteristics.test.ts	3	pending
 src/__tests__/analysis/retry-pool-sim.test.ts	3	pending
+src/__tests__/analysis/screener.test.ts	3	reviewed-clean
 src/__tests__/analysis/sensitivity.test.ts	3	pending
 src/__tests__/analysis/separation-detection.test.ts	3	pending
 src/__tests__/analysis/stall-detection.test.ts	3	pending
@@ -535,6 +536,7 @@ src/analysis/index.ts	3	pending
 src/analysis/neuralfoil/engine.ts	3	pending
 src/analysis/neuralfoil/python-bridge.ts	3	pending
 src/analysis/router.ts	3	pending
+src/analysis/screener.ts	3	reviewed-clean
 src/analysis/sensitivity.ts	3	pending
 src/analysis/stall-detection.ts	3	pending
 src/analysis/transition.ts	3	pending

@@ -14,6 +14,7 @@ import type {
 	ToolSafetyTier,
 } from "../ai/tools";
 import { analyze, generatePolar } from "../analysis/router";
+import { screenAirfoils, type ScreeningObjective } from "../analysis/screener";
 import { createAirfoil } from "../core/airfoil";
 import { getDefaultVaultDir } from "../core/paths";
 import { tryAnalyzePolar } from "../core/polar";
@@ -165,6 +166,62 @@ export const CHAT_TOOL_DEFINITIONS: readonly ChatToolDefinition[] = Object.freez
 				},
 			},
 			required: ["airfoils"],
+		},
+	},
+	{
+		name: "screen_airfoils",
+		description:
+			"Screen AeroTUI's UIUC airfoil database against mission conditions (Re, target_cl, min/max thickness %, min_clmax, max_abs_cm) and rank top candidates by max-ld, min-cd, max-clmax, min-power (CL^(3/2)/CD), or balanced.",
+		tier: "compute",
+		inputSchema: {
+			type: "object",
+			properties: {
+				Re: {
+					type: "number",
+					description: "Reynolds number (default 1000000).",
+				},
+				objective: {
+					type: "string",
+					enum: ["max-ld", "min-cd", "max-clmax", "min-power", "balanced"],
+					description: "Ranking objective (default 'max-ld').",
+				},
+				target_cl: {
+					type: "number",
+					description: "Optional cruise CL target for design-point interpolation.",
+				},
+				min_thickness_pct: {
+					type: "number",
+					description: "Optional minimum max thickness % chord (e.g. 11).",
+				},
+				max_thickness_pct: {
+					type: "number",
+					description: "Optional maximum max thickness % chord (e.g. 18).",
+				},
+				min_clmax: {
+					type: "number",
+					description: "Optional minimum stall CL_max constraint.",
+				},
+				max_abs_cm: {
+					type: "number",
+					description: "Optional maximum |CM| constraint.",
+				},
+				category: {
+					type: "string",
+					description: "Optional UIUC category filter.",
+				},
+				query: {
+					type: "string",
+					description: "Optional airfoil name substring filter.",
+				},
+				max_candidates: {
+					type: "number",
+					description: "Max geometry-filtered candidates to evaluate (1-60, default 25).",
+				},
+				top: {
+					type: "number",
+					description: "Number of top-ranked results to return (1-15, default 5).",
+				},
+			},
 		},
 	},
 	{
@@ -596,6 +653,50 @@ export async function executeChatTool(
 						alphaRange: { start: alphaStart, end: alphaEnd, step: alphaStep },
 						comparisons,
 					}),
+				};
+			}
+
+			case "screen_airfoils": {
+				const Re = readFiniteNumber(args, "Re", 1e6);
+				if (Re === undefined || Re < 1e3 || Re > 1e9) {
+					return failResult(call, "Re must be a finite number between 1e3 and 1e9");
+				}
+				const rawObjective = readString(args, "objective")?.toLowerCase() ?? "max-ld";
+				const objective: ScreeningObjective = (
+					["max-ld", "min-cd", "max-clmax", "min-power", "balanced"] as const
+				).includes(rawObjective as ScreeningObjective)
+					? (rawObjective as ScreeningObjective)
+					: "max-ld";
+				const rawMaxCand = readFiniteNumber(args, "max_candidates", 25) ?? 25;
+				const maxCandidates = Math.max(1, Math.min(Math.floor(rawMaxCand), 60));
+				const rawTop = readFiniteNumber(args, "top", 5) ?? 5;
+				const top = Math.max(1, Math.min(Math.floor(rawTop), 15));
+
+				const report = await screenAirfoils({
+					Re,
+					objective,
+					targetCl: readFiniteNumber(args, "target_cl"),
+					minThicknessPct: readFiniteNumber(args, "min_thickness_pct"),
+					maxThicknessPct: readFiniteNumber(args, "max_thickness_pct"),
+					minClMax: readFiniteNumber(args, "min_clmax"),
+					maxAbsCm: readFiniteNumber(args, "max_abs_cm"),
+					category: readString(args, "category"),
+					query: readString(args, "query"),
+					maxCandidates,
+					top,
+					signal,
+				});
+
+				const leader = report.results[0];
+				const summary = leader
+					? `Top ${report.results.length}/${report.stats.evaluated} (${objective}): #1 ${leader.name} (score=${leader.score}, L/Dmax=${leader.LD_max}, CLmax=${leader.CL_max})`
+					: `0/${report.stats.evaluated} airfoils satisfied all constraints`;
+				return {
+					callId: call.id,
+					name: call.name,
+					ok: true,
+					summary,
+					output: clampOutput(report),
 				};
 			}
 

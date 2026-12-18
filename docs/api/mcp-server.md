@@ -2,7 +2,7 @@
 
 > Model Context Protocol (MCP) server exposing aerodynamic analysis, geometry operations, OpenVSP modeling, FEA structural analysis, polar storage, and educational content to AI agents.
 
-Registered tools: 59
+Registered tools: 60
 
 ## Table of Contents
 
@@ -10,7 +10,7 @@ Registered tools: 59
 2. [Protocol & Architecture](#protocol--architecture)
 3. [Server Execution](#server-execution)
 4. [Tool Catalog](#tool-catalog)
-   - [Analysis Tools (11)](#analysis-tools-11)
+   - [Analysis Tools (12)](#analysis-tools-12)
    - [Geometry Tools (6)](#geometry-tools-6)
    - [Advanced Tools (11)](#advanced-tools-11)
    - [Batch Tools (3)](#batch-tools-3)
@@ -41,8 +41,8 @@ The AeroTUI MCP Server exposes the complete aerodynamic analysis and aircraft mo
 ┌─────────────────────────────────────────────────────────────────┐
 │                    AeroTUI MCP Server                           │
 │  ┌──────────────────────────────┐  ┌─────────────────────────┐  │
-│  │     Tool Registry (59)       │  │    Resource Providers   │  │
-│  │ • Analysis (11)              │  │ • airfoil://naca        │  │
+│  │     Tool Registry (60)       │  │    Resource Providers   │  │
+│  │ • Analysis (12)              │  │ • airfoil://naca        │  │
 │  │ • Geometry (6)               │  │ • settings://defaults   │  │
 │  │ • Advanced (11)              │  │ • docs://analysis       │  │
 │  │ • Batch (3)                  │  └─────────────────────────┘  │
@@ -66,7 +66,7 @@ The server implements the Model Context Protocol specification over stdio using 
 
 ### Modes
 
-1. **Standard Mode (default)**: Exposes all 59 tools directly to the client. Ideal for capable frontier models (Claude 3.7/3.5 Sonnet, GPT-4o, Grok).
+1. **Standard Mode (default)**: Exposes all 60 tools directly to the client. Ideal for capable frontier models (Claude 3.7/3.5 Sonnet, GPT-4o, Grok).
 2. **Lazy Router Mode (`AEROTUI_MCP_LAZY=true`)**: Exposes 3 meta-tools (`browse_tools`, `get_tool_schema`, `execute_tool`) for progressive discovery, reducing context token overhead for smaller or local models.
 
 ---
@@ -83,7 +83,7 @@ remain owned through shutdown.
 ### Standalone (Source)
 
 ```bash
-# Standard mode (all 59 tools)
+# Standard mode (all 60 tools)
 bun run src/mcp/server.ts
 
 # Lazy router mode (3 meta-tools)
@@ -101,9 +101,9 @@ aerotui --mcp
 
 ## Tool Catalog
 
-Registered tools: 59
+Registered tools: 60
 
-### Analysis Tools (11)
+### Analysis Tools (12)
 
 | Tool | Description | Key Parameters |
 |------|-------------|----------------|
@@ -114,6 +114,7 @@ Registered tools: 59
 | `generate_polar` | Alpha sweep polar generation. Computes CL_max, (L/D)_max, alpha_0, and polar data tables. | `airfoil`, `alpha_start?`, `alpha_end?`, `alpha_step?`, `Re`, `Mach?`, `Ncrit?`, `engine?`, `alphas?`, `panels?`, `bunching?`, `te_le_ratio?`, `output_format?` |
 | `generate_cl_polar` | Sweep target CL values using XFOIL CSEQ mode. | `airfoil`, `Re`, `cl_start?`, `cl_end?`, `cl_step?`, `Mach?` |
 | `compare_airfoils` | Multi-airfoil comparison at identical operating conditions, ranked by L/D. | `airfoils`, `alpha?`, `Re`, `output_format?` |
+| `screen_airfoils` | Mission-constrained airfoil screening over the UIUC database with geometry pre-filtering, cruise target-CL interpolation, and ranking by `max-ld`, `min-cd`, `max-clmax`, `min-power` ($C_L^{3/2}/C_D$), or `balanced`. | `Re`, `objective?`, `target_cl?`, `min_thickness_pct?`, `max_thickness_pct?`, `min_clmax?`, `max_abs_cm?`, `category?`, `query?`, `max_candidates?`, `top?`, `output_format?` |
 | `analyze_stall` | Detailed stall analysis identifying stall type, severity, critical alpha, and stall CL. | `airfoil`, `Re`, `alpha_start?`, `alpha_end?` |
 | `get_cp_distribution` | Surface pressure coefficient (Cp) distribution at specified alpha/Re. | `airfoil`, `alpha`, `Re`, `Mach?`, `Ncrit?` |
 | `get_bl_data` | Boundary layer parameters (delta*, theta, Cf, H) and transition/separation locations. | `airfoil`, `alpha`, `Re`, `Mach?`, `Ncrit?` |

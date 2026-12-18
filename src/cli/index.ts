@@ -254,8 +254,18 @@ const CLI_OPTIONS = {
 		"refine-ratio": { type: "string" },
 		"refine-start": { type: "string" },
 		"refine-end": { type: "string" },
-		// Airfoil catalogue search (search/list)
+		// Airfoil catalogue search (search/list) and mission screening (screen)
 		limit: { type: "string" },
+		"min-thickness": { type: "string" },
+		"max-thickness": { type: "string" },
+		"min-camber": { type: "string" },
+		"max-camber": { type: "string" },
+		"min-clmax": { type: "string" },
+		"max-abs-cm": { type: "string" },
+		category: { type: "string" },
+		query: { type: "string" },
+		"max-candidates": { type: "string" },
+		top: { type: "string" },
 		// OpenFOAM case inspection (foam) — foamToVTK cap, seconds
 		"vtk-timeout": { type: "string" },
 	} as const;
@@ -1394,6 +1404,72 @@ Note: No CD in inviscid mode (friction/pressure drag requires BL).
 	} catch (error) {
 		console.error("Error:", error);
 		process.exit(1);
+	}
+} else if (command === "screen") {
+	const {
+		formatScreeningTable,
+		SCREENING_OBJECTIVES,
+		screenAirfoils,
+	} = await import("../analysis/screener");
+	const { withTerminalAbort, interruptAndExit } = await import("./abort");
+
+	const optNum = (raw: string | undefined, name: string): number | undefined => {
+		if (raw === undefined) return undefined;
+		const parsed = Number(raw);
+		if (!Number.isFinite(parsed)) {
+			console.error(`Error: --${name} must be a finite number (got "${raw}")`);
+			process.exit(1);
+		}
+		return parsed;
+	};
+
+	const rawObjective = (values.objective ?? "max-ld").toLowerCase();
+	if (!(SCREENING_OBJECTIVES as readonly string[]).includes(rawObjective)) {
+		console.error(
+			`Error: --objective must be one of ${SCREENING_OBJECTIVES.join(", ")} (got "${rawObjective}")`,
+		);
+		process.exit(1);
+	}
+	const rawEngine = (values.engine ?? "auto").toLowerCase();
+	if (!["auto", "neuralfoil", "xfoil", "analytical"].includes(rawEngine)) {
+		console.error(
+			`Error: screen supports engines auto, neuralfoil, xfoil, analytical (got "${rawEngine}")`,
+		);
+		process.exit(1);
+	}
+
+	const conditions = getFlowConditions();
+	const outcome = await withTerminalAbort((term) =>
+		screenAirfoils({
+			Re: conditions.Re as number,
+			Mach: conditions.Mach ?? 0,
+			Ncrit: conditions.Ncrit ?? 9,
+			engine: rawEngine as "auto" | "neuralfoil" | "xfoil" | "analytical",
+			objective: rawObjective as Parameters<typeof screenAirfoils>[0]["objective"],
+			targetCl: optNum(values["target-cl"], "target-cl"),
+			minThicknessPct: optNum(values["min-thickness"], "min-thickness"),
+			maxThicknessPct: optNum(values["max-thickness"], "max-thickness"),
+			minCamberPct: optNum(values["min-camber"], "min-camber"),
+			maxCamberPct: optNum(values["max-camber"], "max-camber"),
+			minClMax: optNum(values["min-clmax"], "min-clmax"),
+			maxAbsCm: optNum(values["max-abs-cm"], "max-abs-cm"),
+			category: values.category,
+			query: values.query ?? positionals[1],
+			alphaStart: optNum(values["alpha-start"], "alpha-start"),
+			alphaEnd: optNum(values["alpha-end"], "alpha-end"),
+			alphaStep: optNum(values["alpha-step"], "alpha-step"),
+			maxCandidates: optNum(values["max-candidates"], "max-candidates"),
+			top: optNum(values.top ?? values.limit, "top"),
+			signal: term.signal,
+		}),
+	);
+	if (outcome.interrupted) interruptAndExit(outcome);
+	const report = outcome.result;
+	if (!report) process.exit(1);
+	if (values.json) {
+		console.log(JSON.stringify(report, null, 2));
+	} else {
+		console.log(formatScreeningTable(report));
 	}
 } else if (command === "compare") {
 	// Compare airfoils
