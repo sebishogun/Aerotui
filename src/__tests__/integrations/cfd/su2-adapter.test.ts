@@ -15,7 +15,8 @@ import type {
 } from "../../../integrations/cfd/backend";
 import { CASE_MARKER_FILE } from "../../../integrations/cfd/case-store";
 import type { CfdArgvRunner } from "../../../integrations/cfd/mesh/types";
-import type { GeneratedGmshMesh, MeshConversionMetadata } from "../../../integrations/cfd/mesh/types";
+import { CFD_MESH_PARAMETERS, type GeneratedGmshMesh, type MeshConversionMetadata } from "../../../integrations/cfd/mesh/types";
+import { CGRID_GENERATOR_LABEL } from "../../../integrations/cfd/mesh/spec";
 import { prepareCfdMeshPreview } from "../../../integrations/cfd/mesh/prepare-preview";
 import { runCfd } from "../../../integrations/cfd/orchestrator";
 import {
@@ -45,13 +46,6 @@ import type {
 
 const encoder = new TextEncoder();
 const validMesh = readFileSync(new URL("../../fixtures/cfd/gmsh/valid.msh", import.meta.url));
-const invalidMesh = readFileSync(new URL("../../fixtures/cfd/gmsh/invalid.msh", import.meta.url));
-const missingMarkerMesh = encoder.encode(
-	validMesh
-		.toString("utf8")
-		.replace('2 4 "back"\n', "")
-		.replace("$PhysicalNames\n5", "$PhysicalNames\n4"),
-);
 
 const validSu2Mesh = [
 	"NDIME= 3",
@@ -290,7 +284,7 @@ function managedCases(): string[] {
 
 test("SU2 converts the exact inspected preview without invoking the mesher again", async () => {
 	const fixture = backendFixture(), cfdRequest = request();
-	const preview = await prepareCfdMeshPreview(cfdRequest, { executable: "gmsh", temporaryRoot: home, run: fakeGmsh([]) });
+	const preview = await prepareCfdMeshPreview(cfdRequest, { temporaryRoot: home });
 	try {
 		const prepared = await fixture.backend.prepare(cfdRequest, fixture.capability, undefined, preview.source);
 		const metadata = prepared.metadata as unknown as { generatedMesh: GeneratedGmshMesh; convertedMesh: MeshConversionMetadata };
@@ -388,19 +382,8 @@ describe("SU2 neutral backend", () => {
 
 		expect(dirname(prepared.caseDir)).toBe(join(home, "cfd", "runs", "su2"));
 		expect(existsSync(join(prepared.caseDir, CASE_MARKER_FILE))).toBe(true);
+		// The mesh is generated in-process; Gmsh only converts it for SU2.
 		expect(fixture.gmshCalls.map(({ args }) => args)).toEqual([
-			["gmsh", "--version"],
-			[
-				"gmsh",
-				join(prepared.caseDir, "airfoil.geo"),
-				"-3",
-				"-format",
-				"msh2",
-				"-o",
-				join(prepared.caseDir, "airfoil.msh"),
-				"-v",
-				"2",
-			],
 			[
 				"gmsh",
 				join(prepared.caseDir, "airfoil.msh"),
@@ -416,7 +399,7 @@ describe("SU2 neutral backend", () => {
 		const config = readFileSync(join(prepared.caseDir, SU2_CONFIG_FILENAME), "utf8");
 		expect(config).toContain("SOLVER= INC_RANS");
 		expect(config).toContain("REF_AREA= 0.4");
-		expect(readFileSync(join(prepared.caseDir, "airfoil.geo"), "utf8")).toContain("Point(1) = { 2, 0, 0, surfaceSize };");
+		expect(JSON.parse(readFileSync(join(prepared.caseDir, "airfoil.mesh.json"), "utf8"))).toMatchObject({ generator: "aerotui-cgrid", chord: 2 });
 		expect(config).toContain("MESH_FILENAME= mesh.su2");
 		expect(config).toContain("MARKER_HEATFLUX= (airfoil-wall, 0)");
 		expect(config).toContain("MARKER_FAR= (farfield)");
@@ -480,10 +463,10 @@ describe("SU2 neutral backend", () => {
 			mesh: {
 				cellCount: 1,
 				dimensionality: "3d",
-				generator: "Gmsh 4.15.2",
+				generator: CGRID_GENERATOR_LABEL,
 				physicalChord: 1,
 				span: 0.1,
-				firstCellHeight: 0.00025,
+				firstCellHeight: CFD_MESH_PARAMETERS.medium.firstCellHeight,
 			},
 			yPlus: { minimum: 0.5, maximum: 1.5, average: 1 },
 		});
@@ -812,21 +795,6 @@ describe("SU2 neutral backend", () => {
 				backend: "su2",
 			});
 			expect(existsSync(join(prepared.caseDir, CASE_MARKER_FILE))).toBe(false);
-		}
-	});
-
-	test("fails preparation for missing markers and invalid cells without launching SU2", async () => {
-		for (const sourceMesh of [missingMarkerMesh, invalidMesh]) {
-			const fixture = backendFixture({ gmsh: { sourceMesh } });
-			await expect(fixture.backend.prepare(request(), fixture.capability)).rejects.toMatchObject({
-				code: "invalid-mesh",
-				backend: "su2",
-			});
-			expect(fixture.solverCalls).toHaveLength(0);
-			const caseDir = managedCases().at(-1);
-			expect(caseDir).toBeDefined();
-			expect(existsSync(join(caseDir!, CASE_MARKER_FILE))).toBe(false);
-			expect(existsSync(join(caseDir!, SU2_CONFIG_FILENAME))).toBe(false);
 		}
 	});
 

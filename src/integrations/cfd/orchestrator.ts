@@ -267,14 +267,6 @@ export async function selectCfdBackend(
 	);
 }
 
-function validateRetainedMeshTool(source: RetainedGmshMesh | undefined, capability: CfdCapabilityReport): void {
-	if (source && source.executable !== capability.executablePaths.gmsh) {
-		throw new CfdError("invalid-mesh", `${capability.backend} selects a different Gmsh installation from the preview; check setup and regenerate the mesh`, {
-			backend: capability.backend, retryable: false,
-		});
-	}
-}
-
 async function executeSelection(
 	request: CfdRequest,
 	selection: SelectedCfdBackend,
@@ -282,7 +274,6 @@ async function executeSelection(
 	retainedMesh?: RetainedGmshMesh,
 ): Promise<CfdResult> {
 	requireActive(request.signal, selection.backend.id);
-	validateRetainedMeshTool(retainedMesh, selection.capability);
 	const prepared = await selection.backend.prepare(request, selection.capability, emit, retainedMesh);
 	// execute owns prepared-case cleanup, including an abort after preparation.
 	const result = await selection.backend.execute(prepared, emit);
@@ -446,9 +437,6 @@ export async function compareCfd(
 		selections.push(Object.freeze({ backend, capability }));
 	}
 	if (validationFailure) throw validationFailure;
-	// A known setup mismatch must reject the whole comparison before its first
-	// expensive solve, rather than failing only when the second case is prepared.
-	for (const selection of selections) validateRetainedMeshTool(retainedMesh, selection.capability);
 
 	const clock = options.clock ?? (() => performance.now());
 	const runs: CfdComparisonRun[] = [];

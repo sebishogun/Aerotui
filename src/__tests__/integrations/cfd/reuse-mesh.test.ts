@@ -8,34 +8,24 @@ import { createCfdRequest } from "../../../integrations/cfd/types";
 import { prepareCfdMeshPreview } from "../../../integrations/cfd/mesh/prepare-preview";
 import { generateGmshAirfoilMesh } from "../../../integrations/cfd/mesh/gmsh";
 import { copyRetainedMesh } from "../../../integrations/cfd/mesh/reuse";
-import type { CfdArgvRunner, RetainedGmshMesh } from "../../../integrations/cfd/mesh/types";
-import type { RunCommandTreeResult } from "../../../integrations/process-runner";
+import type { RetainedGmshMesh } from "../../../integrations/cfd/mesh/types";
 
 const roots: string[] = [];
-const bytes = await readFile(new URL("../../fixtures/cfd/gmsh/valid.msh", import.meta.url));
-const success = (stdout = ""): RunCommandTreeResult => ({ success: true, output: stdout, stdout, stderr: "", code: 0,
-	signal: null, timedOut: false, cancelled: false, outputLimitExceeded: false, spawnFailed: false });
 const shape = generateNACA4("0012");
 const input = () => createCfdRequest({ geometry: { name: shape.name, ...shape.coordinates! }, backend: "su2",
-	preset: "low-speed-steady", mesh: "medium", chord: 1, alpha: 5, reynolds: 1e6, mach: 0.15 });
-const executable = "/selected gmsh/bin/gmsh";
-const versionOnly: CfdArgvRunner = async command => {
-	expect(command.args).toEqual([executable, "--version"]);
-	return success("4.15.2\n");
-};
-async function preview(contents = bytes) {
+	preset: "low-speed-steady", mesh: "coarse", chord: 1, alpha: 5, reynolds: 1e6, mach: 0.15 });
+let bytes = Buffer.alloc(0);
+async function preview() {
 	const root = await mkdtemp(join(tmpdir(), "aerotui-reuse-test-")); roots.push(root);
 	const request = input();
-	const mesh = await prepareCfdMeshPreview(request, { temporaryRoot: root, executable, run: async command => {
-		if (command.args.includes("--version")) return success("4.15.2");
-		await writeFile(command.args[command.args.indexOf("-o") + 1], contents); return success();
-	} });
+	const mesh = await prepareCfdMeshPreview(request, { temporaryRoot: root });
+	bytes = await readFile(mesh.files.meshPath);
 	return { root, request, mesh, options: { caseDir: join(root, "solver"), geometry: request.geometry,
-		preset: request.mesh, chord: request.chord, executable, retainedMesh: mesh.source, run: versionOnly } };
+		preset: request.mesh, chord: request.chord, retainedMesh: mesh.source } };
 }
 afterEach(async () => { await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
 
-test("copies exactly the inspected bytes and preserves the preview, without another mesher invocation", async () => {
+test("copies exactly the inspected bytes and preserves the preview, without regenerating", async () => {
 	const h = await preview(), before = await stat(h.mesh.files.meshPath, { bigint: true });
 	const result = await generateGmshAirfoilMesh(h.options);
 	expect(result.meshPath).not.toBe(h.mesh.files.meshPath);
@@ -49,36 +39,31 @@ test("copies exactly the inspected bytes and preserves the preview, without anot
 
 test("same-size changed bytes with restored mtime cannot pass as the preview", async () => {
 	const h = await preview(), before = await stat(h.mesh.files.meshPath);
-	await writeFile(h.mesh.files.meshPath, bytes.toString().replace("maximumNonOrthogonality 20", "maximumNonOrthogonality 21"));
+	const changed = Buffer.from(bytes);
+	const digit = changed.indexOf("1 1 ") + 2; // first node line: "1 <x> ..."
+	changed[digit] = changed[digit] === 0x31 ? 0x32 : 0x31;
+	await writeFile(h.mesh.files.meshPath, changed);
 	await utimes(h.mesh.files.meshPath, before.atime, before.mtime);
 	await expect(generateGmshAirfoilMesh(h.options)).rejects.toThrow("no longer matches");
 	expect(await access(join(h.options.caseDir, "airfoil.msh")).then(() => true, () => false)).toBe(false);
 	expect(await access(h.mesh.files.meshPath).then(() => true)).toBe(true);
 });
 
-test("rejects geometry, preset, scale, script, installation and version mismatches", async () => {
+test("rejects geometry, preset, scale, spec and generator mismatches", async () => {
 	const h = await preview();
-	const mutations: Partial<RetainedGmshMesh>[] = [{ geometryDigest: "a".repeat(64) }, { preset: "coarse" }, { chord: 2 },
-		{ scriptDigest: "b".repeat(64) }, { executable: "/other/gmsh" }, { gmshVersion: "4.16.0" }];
+	const mutations: Partial<RetainedGmshMesh>[] = [{ geometryDigest: "a".repeat(64) }, { preset: "medium" }, { chord: 2 },
+		{ scriptDigest: "b".repeat(64) }, { generatorVersion: "AeroTUI C-grid 0" }];
 	for (const [index, change] of mutations.entries()) await expect(generateGmshAirfoilMesh({ ...h.options,
 		caseDir: join(h.root, `mismatch-${index}`), retainedMesh: { ...h.mesh.source, ...change } })).rejects.toThrow("regenerate");
 	await expect(generateGmshAirfoilMesh({ ...h.options, caseDir: join(h.mesh.files.meshPath, "..") })).rejects.toThrow("overwrite");
 	expect(await readFile(h.mesh.files.meshPath)).toEqual(bytes);
 });
 
-test("preview quality warnings still fail solver inspection without regeneration", async () => {
-	const h = await preview(Buffer.from(bytes.toString().replace("maximumNonOrthogonality 20", "maximumNonOrthogonality 90")));
-	expect(h.mesh.mesh.qualityFailure).toContain("non-orthogonality");
-	await expect(generateGmshAirfoilMesh(h.options)).rejects.toThrow("non-orthogonality 90 exceeds 70");
-	expect(await readFile(h.mesh.files.meshPath)).toEqual(await readFile(join(h.options.caseDir, "airfoil.msh")));
-});
-
-test("snapshots retained identity before asynchronous tool execution", async () => {
+test("snapshots retained identity before asynchronous work", async () => {
 	const h = await preview(), source = { ...h.mesh.source };
-	const result = await generateGmshAirfoilMesh({ ...h.options, retainedMesh: source, run: async command => {
-		source.meshPath = "/unrelated"; source.meshDigest = "0".repeat(64); return versionOnly(command);
-	} });
-	expect(result.metadata.digest).toBe(h.mesh.source.meshDigest);
+	const pending = generateGmshAirfoilMesh({ ...h.options, retainedMesh: source });
+	source.meshPath = "/unrelated"; source.meshDigest = "0".repeat(64);
+	expect((await pending).metadata.digest).toBe(h.mesh.source.meshDigest);
 });
 
 test("bounded copies reject missing/oversized inputs and never overwrite an existing target", async () => {

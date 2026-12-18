@@ -4,7 +4,9 @@ import {
 	CFD_GEOMETRY_SCHEMA_VERSION,
 	canonicalizeCfdGeometry,
 } from "../../../integrations/cfd/geometry";
-import { renderGmshAirfoilGeo } from "../../../integrations/cfd/mesh/gmsh-template";
+import { generateCGrid } from "../../../integrations/cfd/mesh/cgrid";
+import { renderAirfoilMeshSpec } from "../../../integrations/cfd/mesh/spec";
+import { CFD_MESH_PARAMETERS } from "../../../integrations/cfd/mesh/types";
 import type { CfdGeometryInput, CfdGeometrySnapshot } from "../../../integrations/cfd/types";
 
 const base: CfdGeometryInput = {
@@ -62,12 +64,13 @@ describe("canonical CFD geometry", () => {
 		expect(geometry.digest).toBe(digest);
 		expect(canonicalizeCfdGeometry(geometry).digest).toBe(digest);
 	});
-	test("canonicalization and Gmsh rendering read each defensive column once", () => {
+	test("canonicalization and mesh generation read each defensive column once", () => {
 		const geometry = canonicalizeCfdGeometry(base); let reads = 0;
 		const counted: CfdGeometrySnapshot = { name: geometry.name, id: geometry.id, digest: geometry.digest,
 			get x() { reads++; return geometry.x; }, get y() { reads++; return geometry.y; } };
 		expect(canonicalizeCfdGeometry(counted).digest).toBe(geometry.digest); expect(reads).toBe(2);
-		reads = 0; expect(renderGmshAirfoilGeo(counted, "medium")).toEqual(renderGmshAirfoilGeo(geometry, "medium")); expect(reads).toBe(2);
+		reads = 0; expect(renderAirfoilMeshSpec(counted, "medium")).toEqual(renderAirfoilMeshSpec(geometry, "medium")); expect(reads).toBe(0);
+		reads = 0; generateCGrid(counted, CFD_MESH_PARAMETERS.coarse); expect(reads).toBe(2);
 	});
 	test("produces byte-identical coordinates after translation and uniform scale", () => {
 		const expected = canonicalizeCfdGeometry(base);

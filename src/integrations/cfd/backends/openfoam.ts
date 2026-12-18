@@ -92,7 +92,6 @@ export interface OpenFOAMBackendDependencies {
 	readonly gmshRun?: CfdArgvRunner;
 	readonly solverRun?: CfdArgvRunner;
 	readonly createCaseStore?: (request: CfdRequest) => CfdCaseStore;
-	readonly gmshExecutable?: string;
 	readonly solverTimeoutMs?: number;
 	readonly probe?: (signal?: AbortSignal) => Promise<CfdCapabilityReport>;
 	readonly now?: () => Date;
@@ -241,9 +240,8 @@ function validateOwnedRequest(request: CfdRequest, capability: CfdCapabilityRepo
 	if (!capability.turbulenceModels.includes(OPENFOAM_LOW_SPEED_STEADY_PRESET.turbulenceModel)) {
 		reasons.push("SpalartAllmaras was not proven by the OpenFOAM model probe");
 	}
-	if (!capability.executablePaths.gmsh) {
-		reasons.push("Gmsh was not proven by the OpenFOAM capability probe");
-	}
+	// The owned C-grid is generated in-process; OpenFOAM needs only its own
+	// gmshToFoam reader and checkMesh, not a Gmsh executable.
 	for (const utility of ["gmshToFoam", "checkMesh"] as const) {
 		if (!capability.meshUtilities.includes(utility) || !capability.executablePaths[utility]) {
 			reasons.push(`${utility} was not proven by the OpenFOAM utility probe`);
@@ -604,7 +602,6 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 	const gmshRun = dependencies.gmshRun ?? runCommandTreeArgv;
 	const solverRun = dependencies.solverRun ?? runCommandTreeArgv;
 	const createCaseStore = dependencies.createCaseStore ?? defaultCaseStore;
-	const gmshExecutable = dependencies.gmshExecutable;
 	const solverTimeoutMs = dependencies.solverTimeoutMs ?? OPENFOAM_SOLVER_TIMEOUT_MS;
 	if (!Number.isSafeInteger(solverTimeoutMs) || solverTimeoutMs <= 0) {
 		throw new TypeError("solverTimeoutMs must be a positive safe integer");
@@ -655,16 +652,14 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 					const preparedAt = now().toISOString();
 					emit(emitEvent, "preparing-geometry", "Preparing normalized airfoil geometry");
 					await writeOpenFOAMLowSpeedCase(caseDir, rendered);
-					emit(emitEvent, "meshing", retainedMesh ? "Reusing and converting the inspected mesh" : "Generating and converting the shared Gmsh mesh");
+					emit(emitEvent, "meshing", retainedMesh ? "Reusing and converting the inspected mesh" : "Generating and converting the structured C-grid mesh");
 					const generatedMesh = await generateGmshAirfoilMesh({
 						retainedMesh,
 						caseDir,
 						geometry: request.geometry,
 						preset: request.mesh,
 						chord: request.chord,
-						executable: gmshExecutable ?? capability.executablePaths.gmsh ?? "gmsh",
 						signal: request.signal,
-						run: gmshRun,
 					});
 					const convertedMesh = await convertGmshToOpenFoam({
 						sourceMeshPath: generatedMesh.meshPath,
@@ -922,7 +917,7 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 						mesh: {
 							cellCount: convertedMesh.cellCount,
 							dimensionality: generatedMesh.metadata.dimensionality,
-							generator: `Gmsh ${generatedMesh.gmshVersion}`,
+							generator: generatedMesh.generatorVersion,
 							digest: convertedMesh.convertedMeshDigest,
 							physicalChord: generatedMesh.metadata.physicalChord,
 							span: generatedMesh.metadata.span,
@@ -957,7 +952,7 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 							configDigest: ownedConfigDigest,
 							geometryDigest: request.geometry.digest,
 							meshDigest: convertedMesh.convertedMeshDigest,
-							meshGenerator: `Gmsh ${generatedMesh.gmshVersion}`,
+							meshGenerator: generatedMesh.generatorVersion,
 							conditions: {
 								alpha: request.alpha,
 								reynolds: request.reynolds,

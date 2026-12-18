@@ -11,7 +11,7 @@ import {
 	createMeshConversionMetadata,
 } from "../../../integrations/cfd/mesh/convert";
 import { generateGmshAirfoilMesh } from "../../../integrations/cfd/mesh/gmsh";
-import { renderGmshAirfoilGeo } from "../../../integrations/cfd/mesh/gmsh-template";
+import { CGRID_GENERATOR_LABEL, renderAirfoilMeshSpec } from "../../../integrations/cfd/mesh/spec";
 import { inspectGmshMesh } from "../../../integrations/cfd/mesh/inspect";
 import { CFD_MESH_PARAMETERS } from "../../../integrations/cfd/mesh/types";
 import type {
@@ -43,104 +43,64 @@ function successful(stdout = ""): RunCommandTreeResult {
 	};
 }
 
-describe("deterministic Gmsh mesh pipeline", () => {
-	test("uses recombined wall cells and fans at convex corners in a closed profile", () => {
-		const sharp = canonicalizeCfdGeometry({
-			name: "sharp capability profile",
-			x: [1, 0.75, 0.5, 0.25, 0, 0.25, 0.5, 0.75, 1],
-			y: [0, 0.03, 0.05, 0.04, 0, -0.04, -0.05, -0.03, 0],
-		});
-		const rendered = renderGmshAirfoilGeo(sharp, "coarse");
-		expect(rendered.text).toContain("Field[1].Quads = 1;");
-		expect(rendered.text).toContain("Field[1].FanPointsList = { 1, 5 };");
-	});
-
-	test("handles both corners of a blunt trailing edge without fanning smooth segments", () => {
-		const rendered = renderGmshAirfoilGeo(geometry, "medium");
-		// Canonical order starts with the upper and lower trailing edge, then
-		// follows the lower surface to the nose and returns over the upper side.
-		expect(rendered.text).toContain("Field[1].FanPointsList = { 1, 2, 6 };");
-	});
-
-	test("resolves the outer fan arc at least as finely as the last radial layer", () => {
-		for (const preset of ["coarse", "medium", "fine"] as const) {
-			const rendered = renderGmshAirfoilGeo(geometry, preset);
-			const fans = rendered.text.match(/FanPointsList = \{ ([^}]+) \}/)![1].split(", ").map(Number);
-			const density = Number(rendered.text.match(/Mesh.BoundaryLayerFanElements = (\d+);/)?.[1]);
-			expect(Number.isSafeInteger(density)).toBe(true);
-			const points = geometry.x.length - 1;
-			for (let fan = 0; fan < fans.length; fan++) {
-				const i = fans[fan] - 1;
-				const previous = (i + points - 1) % points;
-				const next = (i + 1) % points;
-				const ax = geometry.x[i] - geometry.x[previous];
-				const az = geometry.y[i] - geometry.y[previous];
-				const bx = geometry.x[next] - geometry.x[i];
-				const bz = geometry.y[next] - geometry.y[i];
-				const turn = Math.acos((ax * bx + az * bz) / (Math.hypot(ax, az) * Math.hypot(bx, bz)));
-				const growth = rendered.parameters.boundaryLayerGrowth;
-				// Last radial cell / outer radius approaches (growth-1)/growth.
-				const sectors = Math.round(turn * density / Math.PI) + 1;
-				expect(turn / sectors).toBeLessThanOrEqual((growth - 1) / growth);
-			}
-		}
-	});
-
-	test("renders byte-identical owned geometry with every physical marker", () => {
-		const first = renderGmshAirfoilGeo(geometry, "medium");
-		const second = renderGmshAirfoilGeo(geometry, "medium");
+describe("owned C-grid mesh files", () => {
+	test("renders a deterministic spec keyed by geometry, preset and chord", () => {
+		const first = renderAirfoilMeshSpec(geometry, "medium");
+		const second = renderAirfoilMeshSpec(geometry, "medium");
 		expect(first.text).toBe(second.text);
 		expect(first.digest).toBe(second.digest);
-		expect(first.text).toContain("Point(1) = { 1, 0, 0.01, surfaceSize };");
-		expect(first.text).toContain("Extrude { 0, span, 0 }");
-		for (const marker of ["farfield", "airfoil-wall", "front", "back"]) {
-			expect(first.text).toContain(`Physical Surface("${marker}")`);
-		}
 		expect(first.parameters).toBe(CFD_MESH_PARAMETERS.medium);
+		expect(JSON.parse(first.text)).toMatchObject({
+			generator: "aerotui-cgrid", geometryDigest: geometry.digest, preset: "medium", chord: 1,
+		});
 		expect(first.text.endsWith("\n")).toBe(true);
+		expect(renderAirfoilMeshSpec(geometry, "coarse").digest).not.toBe(first.digest);
+		expect(renderAirfoilMeshSpec(geometry, "medium", 2).digest).not.toBe(first.digest);
 	});
 
-	test("passes paths as literal argv and records version plus script digest", async () => {
-		const caseDir = await mkdtemp(join(tmpdir(), "aerotui gmsh case "));
-		const fixture = await readFile(fixtureUrl);
-		const calls: RunCommandTreeArgvOptions[] = [];
+	test("writes the spec and an inspected hexahedral C-grid with every marker", async () => {
+		const caseDir = await mkdtemp(join(tmpdir(), "aerotui cgrid case "));
 		try {
-			const generated = await generateGmshAirfoilMesh({
-				caseDir,
-				geometry,
-				preset: "medium",
-				executable: "/opt/Gmsh 4.15/bin/gmsh",
-				run: async (options) => {
-					calls.push(options);
-					if (options.args.includes("--version")) return successful("4.15.2\n");
-					const outputIndex = options.args.indexOf("-o") + 1;
-					await writeFile(options.args[outputIndex], fixture);
-					return successful();
-				},
-			});
-			const rendered = renderGmshAirfoilGeo(geometry, "medium");
-			expect(calls[0].args).toEqual(["/opt/Gmsh 4.15/bin/gmsh", "--version"]);
-			expect(calls[1].args).toEqual([
-				"/opt/Gmsh 4.15/bin/gmsh",
-				generated.geoPath,
-				"-3",
-				"-format",
-				"msh2",
-				"-o",
-				generated.meshPath,
-				"-v",
-				"2",
-			]);
-			expect(calls[1].cwd).toBe(caseDir);
-			expect(generated.gmshVersion).toBe("4.15.2");
+			const generated = await generateGmshAirfoilMesh({ caseDir, geometry, preset: "coarse" });
+			const rendered = renderAirfoilMeshSpec(geometry, "coarse");
+			expect(await readFile(generated.specPath, "utf8")).toBe(rendered.text);
 			expect(generated.scriptDigest).toBe(rendered.digest);
-			expect(generated.metadata.generatorVersion).toBe("4.15.2");
-			expect(generated.metadata.markerCounts).toEqual({
-				farfield: 1,
-				"airfoil-wall": 2,
-				front: 1,
-				back: 1,
-			});
+			expect(generated.generatorVersion).toBe(CGRID_GENERATOR_LABEL);
+			expect(generated.metadata.generatorVersion).toBe(CGRID_GENERATOR_LABEL);
+			expect(generated.metadata.topology).toBe("hexahedron");
+			expect(generated.metadata.dimensionality).toBe("3d");
+			expect(generated.metadata.firstCellHeight).toBe(CFD_MESH_PARAMETERS.coarse.firstCellHeight);
+			const { markerCounts, cellCount } = generated.metadata;
+			expect(markerCounts.front).toBe(cellCount);
+			expect(markerCounts.back).toBe(cellCount);
+			expect(markerCounts["airfoil-wall"]).toBeGreaterThanOrEqual(2 * CFD_MESH_PARAMETERS.coarse.surfaceCellsPerSide);
+			expect(markerCounts.farfield).toBeGreaterThan(0);
+			const again = await generateGmshAirfoilMesh({ caseDir: join(caseDir, "again"), geometry, preset: "coarse" });
+			expect(again.metadata.digest).toBe(generated.metadata.digest);
+		} finally {
+			await rm(caseDir, { recursive: true, force: true });
+		}
+	});
+
+	test("scales coordinates and span by the physical chord", async () => {
+		const caseDir = await mkdtemp(join(tmpdir(), "aerotui cgrid chord "));
+		try {
+			const generated = await generateGmshAirfoilMesh({ caseDir, geometry, preset: "coarse", chord: 2 });
+			expect(generated.metadata.span).toBeCloseTo(2 * CFD_MESH_PARAMETERS.coarse.span, 12);
+			expect(generated.metadata.firstCellHeight).toBeCloseTo(2 * CFD_MESH_PARAMETERS.coarse.firstCellHeight, 18);
+			expect(generated.metadata.physicalChord).toBe(2);
+		} finally {
+			await rm(caseDir, { recursive: true, force: true });
+		}
+	});
+
+	test("does not start when cancelled", async () => {
+		const caseDir = await mkdtemp(join(tmpdir(), "aerotui cgrid cancel "));
+		try {
+			const controller = new AbortController();
+			controller.abort();
+			await expect(generateGmshAirfoilMesh({ caseDir, geometry, preset: "coarse", signal: controller.signal }))
+				.rejects.toMatchObject({ code: "cancellation" });
 		} finally {
 			await rm(caseDir, { recursive: true, force: true });
 		}
@@ -160,22 +120,6 @@ describe("deterministic Gmsh mesh pipeline", () => {
 		expect(inspected.maximumSkewness).toBeLessThan(1);
 		expect(inspected.maximumNonOrthogonality).toBe(20);
 		expect(inspected.digest).toMatch(/^[a-f0-9]{64}$/);
-	});
-
-	test("rejects a generated mesh whose measured span disagrees with the requested chord", async () => {
-		const caseDir = await mkdtemp(join(tmpdir(), "aerotui gmsh wrong span "));
-		try {
-			await expect(generateGmshAirfoilMesh({
-				caseDir, geometry, preset: "medium", chord: 2,
-				run: async (options) => {
-					if (options.args.includes("--version")) return successful("4.15.2\n");
-					await writeFile(options.args[options.args.indexOf("-o") + 1], await readFile(fixtureUrl));
-					return successful();
-				},
-			})).rejects.toMatchObject({ code: "invalid-mesh", message: expect.stringMatching(/span/) });
-		} finally {
-			await rm(caseDir, { recursive: true, force: true });
-		}
 	});
 
 	test("rejects missing and duplicate physical markers", async () => {
@@ -348,5 +292,39 @@ describe("deterministic Gmsh mesh pipeline", () => {
 		} finally {
 			await rm(caseDir, { recursive: true, force: true });
 		}
+	});
+
+	test("accepts wall-resolved aspect ratio only when it is the single checkMesh failure", async () => {
+		const aspect = " ***High aspect ratio cells found, Max aspect ratio: 4.33592e+06, number of cells 2296\n";
+		const metrics = "cells: 1\nMesh non-orthogonality Max: 22 average: 3\nMax skewness = 0.2 OK.\n";
+		const convert = async (checkOutput: string) => {
+			const caseDir = await mkdtemp(join(tmpdir(), "aerotui aspect ratio "));
+			const sourcePath = join(caseDir, "mesh.msh");
+			await writeFile(sourcePath, await readFile(fixtureUrl));
+			try {
+				return await convertGmshToOpenFoam({
+					sourceMeshPath: sourcePath, caseDir, source: inspectGmshMesh(await readFile(fixtureUrl)),
+					run: async (options) => {
+						if (options.args[0] === "gmshToFoam") {
+							const polyMesh = join(caseDir, "constant", "polyMesh");
+							await mkdir(polyMesh, { recursive: true });
+							for (const name of ["boundary", "cellZones", "faces", "neighbour", "owner", "points"]) {
+								await writeFile(join(polyMesh, name), `${name}\n`);
+							}
+							return successful();
+						}
+						return successful(checkOutput);
+					},
+				});
+			} finally {
+				await rm(caseDir, { recursive: true, force: true });
+			}
+		};
+		const accepted = await convert(`${metrics}${aspect}Failed 1 mesh checks.\n`);
+		expect(accepted.maximumAspectRatio).toBe(4.33592e6);
+		expect(accepted.maximumNonOrthogonality).toBe(22);
+		await expect(convert(`${metrics}${aspect} ***Error in face pyramids: 4 faces are incorrectly oriented.\nFailed 2 mesh checks.\n`))
+			.rejects.toMatchObject({ code: "invalid-mesh", message: expect.stringMatching(/face pyramids/) });
+		await expect(convert(`${metrics}${aspect}`)).rejects.toMatchObject({ code: "invalid-mesh" });
 	});
 });

@@ -3,7 +3,7 @@ import { constants, type BigIntStats } from "node:fs";
 import { open, rm, stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { CfdError } from "../errors";
-import type { GenerateGmshAirfoilMeshOptions, GmshRenderResult, RetainedGmshMesh } from "./types";
+import type { GenerateGmshAirfoilMeshOptions, MeshSpecRender, RetainedGmshMesh } from "./types";
 
 function invalid(message: string): never {
 	throw new CfdError("invalid-mesh", `${message}; regenerate the mesh preview`, { retryable: false });
@@ -15,13 +15,12 @@ function unchanged(a: BigIntStats, b: BigIntStats): boolean {
 	return a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
 }
 
-export function validateRetainedMesh(source: RetainedGmshMesh, options: GenerateGmshAirfoilMeshOptions, rendered: GmshRenderResult, target: string): void {
+export function validateRetainedMesh(source: RetainedGmshMesh, options: GenerateGmshAirfoilMeshOptions, rendered: MeshSpecRender, target: string): void {
 	if (!isAbsolute(source.meshPath) || !/^[a-f0-9]{64}$/.test(source.meshDigest)) invalid("Retained mesh identity is invalid");
 	const canonical = (path: string) => process.platform === "win32" ? resolve(path).toLowerCase() : resolve(path);
 	if (canonical(source.meshPath) === canonical(target)) invalid("A solver case must not overwrite the preview mesh");
 	if (source.geometryDigest !== options.geometry.digest || source.preset !== options.preset
 		|| source.chord !== (options.chord ?? 1) || source.scriptDigest !== rendered.digest) invalid("Retained mesh does not match the selected geometry and mesh settings");
-	if (source.executable !== (options.executable ?? "gmsh")) invalid("The selected Gmsh installation changed");
 }
 
 /** Bounded copy with content verification. Never overwrites an existing target. */

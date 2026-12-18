@@ -17,9 +17,9 @@ function deferred<T>() { let resolve!: (value: T) => void; const promise = new P
 function artifact(request: CfdRequest, release: () => Promise<void>): PreparedCfdMeshPreview {
 	return { geometry: request.geometry, chord: request.chord, preset: request.mesh, contextKey: request.id, release,
 		source: { geometryDigest: request.geometry.digest, chord: request.chord, preset: request.mesh, scriptDigest: "f".repeat(64),
-			meshPath: "/owned/airfoil.msh", meshDigest: readGmshPlanarMesh(bytes).inspection.digest, gmshVersion: "4.15.2", executable: "/selected/gmsh" },
-		mesh: readGmshPlanarMesh(bytes), files: { geoPath: "/owned/airfoil.geo", meshPath: "/owned/airfoil.msh",
-			gmshVersion: "4.15.2", scriptDigest: "f".repeat(64), parameters: getCfdMeshParameters(request.mesh, request.chord) } };
+			meshPath: "/owned/airfoil.msh", meshDigest: readGmshPlanarMesh(bytes).inspection.digest, generatorVersion: "AeroTUI C-grid 1" },
+		mesh: readGmshPlanarMesh(bytes), files: { specPath: "/owned/airfoil.mesh.json", meshPath: "/owned/airfoil.msh",
+			generatorVersion: "AeroTUI C-grid 1", scriptDigest: "f".repeat(64), parameters: getCfdMeshParameters(request.mesh, request.chord) } };
 }
 function makeStore(overrides: Partial<CfdControlsDependencies> = {}) {
 	let prepared = 0, released = 0, version = "4.15.2";

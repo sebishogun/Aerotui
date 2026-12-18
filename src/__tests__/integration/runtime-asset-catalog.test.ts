@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { RUNTIME_ASSETS } from "../../generated/runtime-assets";
 import { readRuntimeAsset } from "../../core/runtime-assets";
 import { createCfdRequest } from "../../integrations/cfd/types";
-import { renderGmshAirfoilGeo } from "../../integrations/cfd/mesh/gmsh-template";
+import { renderAirfoilMeshSpec } from "../../integrations/cfd/mesh/spec";
 import { createOpenFOAMLowSpeedCaseDefinition, renderOpenFOAMLowSpeedCase } from "../../integrations/cfd/openfoam/case";
 
 describe("owned runtime asset catalog", () => {
@@ -21,7 +21,7 @@ describe("owned runtime asset catalog", () => {
 			};
 			const request = createCfdRequest(input);
 			const templates = {
-				gmsh: renderGmshAirfoilGeo(request.geometry, request.mesh, request.reference.chord).digest,
+				meshSpec: renderAirfoilMeshSpec(request.geometry, request.mesh, request.reference.chord).digest,
 				foundation: renderOpenFOAMLowSpeedCase(createOpenFOAMLowSpeedCaseDefinition(request, "foundation")).configDigest,
 				opencfd: renderOpenFOAMLowSpeedCase(createOpenFOAMLowSpeedCaseDefinition(request, "opencfd")).configDigest,
 			};
@@ -33,7 +33,7 @@ import { getRepository } from ${JSON.stringify(join(source, "data/sqlite/reposit
 import { materializeRuntimeAsset, readRuntimeAsset } from ${JSON.stringify(join(source, "core/runtime-assets.ts"))};
 import { loadBundledSupportManifest } from ${JSON.stringify(join(source, "integrations/cfd/qualification/manifest.ts"))};
 import { RUNTIME_ASSETS } from ${JSON.stringify(join(source, "generated/runtime-assets.ts"))};
-import { renderGmshAirfoilGeo } from ${JSON.stringify(join(source, "integrations/cfd/mesh/gmsh-template.ts"))};
+import { renderAirfoilMeshSpec } from ${JSON.stringify(join(source, "integrations/cfd/mesh/spec.ts"))};
 import { createCfdRequest } from ${JSON.stringify(join(source, "integrations/cfd/types.ts"))};
 import { createOpenFOAMLowSpeedCaseDefinition, renderOpenFOAMLowSpeedCase } from ${JSON.stringify(join(source, "integrations/cfd/openfoam/case.ts"))};
 console.error('support revision', loadBundledSupportManifest().revision);
@@ -41,7 +41,7 @@ console.error('support revision', loadBundledSupportManifest().revision);
 for (const asset of RUNTIME_ASSETS) await readRuntimeAsset(asset.key);
 const request = createCfdRequest(${JSON.stringify(input)});
 const templates = {
-gmsh: renderGmshAirfoilGeo(request.geometry, request.mesh, request.reference.chord).digest,
+meshSpec: renderAirfoilMeshSpec(request.geometry, request.mesh, request.reference.chord).digest,
 foundation: renderOpenFOAMLowSpeedCase(createOpenFOAMLowSpeedCaseDefinition(request, 'foundation')).configDigest,
 opencfd: renderOpenFOAMLowSpeedCase(createOpenFOAMLowSpeedCaseDefinition(request, 'opencfd')).configDigest,
 };
@@ -86,7 +86,6 @@ console.log(JSON.stringify({ templates, image: !!image?.width, uiuc: getReposito
 			"src/learn/assets/four-forces-nasa-pd.png",
 			"scripts/neuralfoil_server.py", "scripts/neuralfoil_socket_utils.py",
 			"scripts/install-openvsp-linux.sh",
-			"src/integrations/cfd/assets/templates/gmsh/airfoil-2d.geo.tmpl",
 			"src/integrations/cfd/assets/qualification/naca0012-re6m-m015/coarse.msh.gz",
 			"src/integrations/cfd/qualification/support-manifest.json",
 		]) expect(keys).toContain(key);

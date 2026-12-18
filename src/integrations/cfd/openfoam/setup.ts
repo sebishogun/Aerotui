@@ -20,7 +20,7 @@ import {
 	type OpenFOAMEnvironmentFacts,
 } from "./probe";
 import { createOpenFOAMLowSpeedCaseDefinition, renderOpenFOAMLowSpeedCase } from "./case";
-import { renderGmshAirfoilGeo } from "../mesh/gmsh-template";
+import { renderAirfoilMeshSpec } from "../mesh/spec";
 import { runCommandTreeArgv } from "../../process-runner";
 import { CfdError } from "../errors";
 import {
@@ -63,7 +63,7 @@ export function openFOAMSetupOperation() {
 		gmshVersion: "4.15.2",
 		iterations: 1,
 		geometryDigest: request.geometry.digest,
-		gmshDigest: renderGmshAirfoilGeo(request.geometry, request.mesh, request.chord).digest,
+		meshSpecDigest: renderAirfoilMeshSpec(request.geometry, request.mesh, request.chord).digest,
 		caseDigest: sha256(
 			JSON.stringify(renderOpenFOAMLowSpeedCase(createOpenFOAMLowSpeedCaseDefinition(request, "foundation"))),
 		),

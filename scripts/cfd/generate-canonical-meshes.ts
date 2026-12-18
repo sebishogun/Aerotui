@@ -6,6 +6,7 @@ import { gzipSync } from "node:zlib";
 import { z } from "zod";
 import { canonicalizeCfdGeometry } from "../../src/integrations/cfd/geometry";
 import { generateGmshAirfoilMesh } from "../../src/integrations/cfd/mesh/gmsh";
+import { CGRID_GENERATOR, CGRID_GENERATOR_VERSION } from "../../src/integrations/cfd/mesh/spec";
 import { CFD_MESH_PARAMETERS } from "../../src/integrations/cfd/mesh/types";
 
 const repositoryRoot = resolve(import.meta.dir, "../..");
@@ -19,17 +20,7 @@ const outputRoot = join(
 	"naca0012-re6m-m015",
 );
 const referencePath = join(outputRoot, "reference.json");
-const templatePath = join(
-	repositoryRoot,
-	"src",
-	"integrations",
-	"cfd",
-	"assets",
-	"templates",
-	"gmsh",
-	"airfoil-2d.geo.tmpl",
-);
-const templateRepositoryPath = "src/integrations/cfd/assets/templates/gmsh/airfoil-2d.geo.tmpl";
+const generatorRepositoryPath = "src/integrations/cfd/mesh/cgrid.ts";
 const levels = ["coarse", "medium", "fine"] as const;
 const MAXIMUM_MESH_BYTES = 256 * 1024 * 1024;
 const MAXIMUM_COMPRESSED_BYTES = 64 * 1024 * 1024;
@@ -117,25 +108,12 @@ async function atomicWrite(path: string, contents: Uint8Array | string): Promise
 	}
 }
 
-function expectedVersionArgument(): string {
-	const arguments_ = process.argv.slice(2);
-	if (arguments_.length !== 2 || arguments_[0] !== "--gmsh-version") {
-		throw new Error("Usage: bun run cfd:generate-meshes --gmsh-version <version>");
-	}
-	if (!/^\d+\.\d+\.\d+$/.test(arguments_[1])) {
-		throw new Error("--gmsh-version must be an exact semantic version");
-	}
-	return arguments_[1];
-}
-
-const expectedVersion = expectedVersionArgument();
-const executable = Bun.which("gmsh");
-if (!executable) throw new Error("Gmsh is required to regenerate canonical meshes");
+if (process.argv.length > 2) throw new Error("Usage: bun run cfd:generate-meshes");
 
 const referenceBytes = await readFile(referencePath);
 const reference = referenceInputSchema.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(referenceBytes)));
 const geometry = geometryFromReference(reference);
-const templateBytes = await readFile(templatePath);
+const generatorBytes = await readFile(join(repositoryRoot, generatorRepositoryPath));
 const workspace = await mkdtemp(join(tmpdir(), "aerotui-canonical-meshes-"));
 const generatedFiles: Array<{ path: string; bytes: Buffer }> = [];
 const generatedLevels: Array<Record<string, unknown>> = [];
@@ -146,14 +124,8 @@ try {
 			caseDir: join(workspace, level),
 			geometry,
 			preset: level,
-			executable,
 			maximumMeshBytes: MAXIMUM_MESH_BYTES,
 		});
-		if (generated.gmshVersion !== expectedVersion) {
-			throw new Error(
-				`canonical meshes require Gmsh ${expectedVersion}, detected ${generated.gmshVersion}`,
-			);
-		}
 		const meshBytes = await readFile(generated.meshPath);
 		const compressed = deterministicGzip(meshBytes);
 		const filename = `${level}.msh.gz`;
@@ -183,10 +155,10 @@ try {
 		geometryPointCount: geometry.x.length,
 		refinementRatio: 2,
 		generator: {
-			name: "Gmsh",
-			version: expectedVersion,
-			templatePath: templateRepositoryPath,
-			templateSha256: digest(templateBytes),
+			name: CGRID_GENERATOR,
+			version: CGRID_GENERATOR_VERSION,
+			sourcePath: generatorRepositoryPath,
+			sourceSha256: digest(generatorBytes),
 		},
 		compression: {
 			format: "gzip",

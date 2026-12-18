@@ -152,6 +152,7 @@ export function createMeshConversionMetadata(
 		...(output.maximumNonOrthogonality === undefined
 			? {}
 			: { maximumNonOrthogonality: output.maximumNonOrthogonality }),
+		...(output.maximumAspectRatio === undefined ? {} : { maximumAspectRatio: output.maximumAspectRatio }),
 	});
 }
 
@@ -234,20 +235,31 @@ function parseCheckMesh(output: string): {
 	cellCount: number;
 	maximumSkewness: number;
 	maximumNonOrthogonality: number;
+	maximumAspectRatio?: number;
 } {
 	const cellCount = Number(output.match(/^\s*cells:\s*(\d+)\s*$/im)?.[1]);
 	const maximumSkewness = Number(output.match(/Max skewness\s*=\s*([\d.eE+-]+)/i)?.[1]);
 	const maximumNonOrthogonality = Number(
 		output.match(/Mesh non-orthogonality Max:\s*([\d.eE+-]+)/i)?.[1],
 	);
+	const failedChecks: string[] = [];
 	if (!/\bMesh OK\./.test(output)) {
-		const failedChecks: string[] = [];
 		for (const match of Bun.stripANSI(output).matchAll(/^[\t ]*\*{3}([^\r\n]*)/gm)) {
 			// biome-ignore lint/suspicious/noControlCharactersInRegex: Strip untrusted terminal control bytes from displayed diagnostics.
 			const text = match[1].replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim();
 			if (text) failedChecks.push(text.length > 240 ? `${text.slice(0, 237)}...` : text);
 			if (failedChecks.length === 8) break;
 		}
+	}
+	// A wall-resolved mesh (first cell y+ ≤ 1, required by the SA wall-resolution
+	// contract) has wall and wake-cut cells far beyond checkMesh's fixed 1000:1
+	// aspect-ratio threshold. That alone is not a defect: accept it only when it
+	// is the single reported failure; every other failed check stays fatal.
+	const failedCount = Number(output.match(/Failed\s+(\d+)\s+mesh checks/i)?.[1]);
+	const aspectRatioOnly = failedChecks.length === 1 && failedCount === 1
+		&& /^High aspect ratio cells found\b/.test(failedChecks[0]);
+	const maximumAspectRatio = Number(output.match(/Max aspect ratio\s*[:=]\s*([\d.eE+-]+)/i)?.[1]);
+	if (!/\bMesh OK\./.test(output) && !aspectRatioOnly) {
 		// Lead with the actual failed criteria. Healthy skewness/non-orthogonality
 		// values alone cannot explain an aspect-ratio or other geometry failure.
 		const metrics: string[] = [...failedChecks];
@@ -276,7 +288,10 @@ function parseCheckMesh(output: string): {
 		{ maximumSkewness, maximumNonOrthogonality },
 		OPENFOAM_MESH_QUALITY_LIMITS,
 	);
-	return { cellCount, maximumSkewness, maximumNonOrthogonality };
+	return {
+		cellCount, maximumSkewness, maximumNonOrthogonality,
+		...(Number.isFinite(maximumAspectRatio) ? { maximumAspectRatio } : {}),
+	};
 }
 
 async function digestPolyMesh(polyMeshPath: string, maximumBytes: number): Promise<string> {
@@ -451,5 +466,6 @@ export async function convertGmshToOpenFoam(
 		topologyChanged: quality.cellCount === options.source.cellCount ? null : true,
 		maximumSkewness: quality.maximumSkewness,
 		maximumNonOrthogonality: quality.maximumNonOrthogonality,
+		...(quality.maximumAspectRatio === undefined ? {} : { maximumAspectRatio: quality.maximumAspectRatio }),
 	});
 }

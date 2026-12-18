@@ -88,9 +88,9 @@ for (const [width, height] of [[80, 24], [120, 40]]) test(`${width}x${height}: m
 		prepared++;
 		return { geometry: request.geometry, chord: request.chord, preset: request.mesh, contextKey: request.id,
 			source: { geometryDigest: request.geometry.digest, chord: request.chord, preset: request.mesh, scriptDigest: "f".repeat(64),
-				meshPath: "/owned/airfoil.msh", meshDigest: readGmshPlanarMesh(meshBytes).inspection.digest, gmshVersion: "4.15.2", executable: "/selected/gmsh" },
+				meshPath: "/owned/airfoil.msh", meshDigest: readGmshPlanarMesh(meshBytes).inspection.digest, generatorVersion: "AeroTUI C-grid 1" },
 			mesh: readGmshPlanarMesh(meshBytes), release: async () => { released++; },
-			files: { gmshVersion: "4.15.2", geoPath: "/owned/airfoil.geo", meshPath: "/owned/airfoil.msh", scriptDigest: "f".repeat(64), parameters: getCfdMeshParameters(request.mesh, request.chord) } };
+			files: { generatorVersion: "AeroTUI C-grid 1", specPath: "/owned/airfoil.mesh.json", meshPath: "/owned/airfoil.msh", scriptDigest: "f".repeat(64), parameters: getCfdMeshParameters(request.mesh, request.chord) } };
 	} });
 	await mount(width, height); press("m"); await settle();
 	let frame = setup!.captureCharFrame();

@@ -4,14 +4,10 @@ import { tmpdir } from "node:os";
 import { CfdError } from "../errors";
 import type { CfdEventSink } from "../backend";
 import type { CfdGeometrySnapshot, CfdMeshPresetId, CfdRequest } from "../types";
-import type { DependencyProbe } from "../../deps/collector";
-import { createCfdDependencyProbe } from "../../deps/cfd-probe";
 import { generateGmshAirfoilMeshFiles } from "./gmsh";
 import { MeshPreviewLoader } from "./preview-loader";
 import type { CfdPlanarMesh } from "./planar";
-import type { CfdArgvRunner, GeneratedGmshMeshFiles, RetainedGmshMesh } from "./types";
-
-const probeGmsh = createCfdDependencyProbe();
+import type { GeneratedGmshMeshFiles, RetainedGmshMesh } from "./types";
 
 /** Session-owned generated mesh. Releasing it removes only its private directory. */
 export interface PreparedCfdMeshPreview {
@@ -27,10 +23,6 @@ export interface PreparedCfdMeshPreview {
 
 export interface PrepareCfdMeshPreviewOptions {
 	readonly emit?: CfdEventSink;
-	readonly executable?: string;
-	readonly run?: CfdArgvRunner;
-	readonly probe?: DependencyProbe;
-	readonly timeoutMs?: number;
 	readonly temporaryRoot?: string;
 }
 
@@ -47,17 +39,6 @@ export async function prepareCfdMeshPreview(
 	if (request.preset !== "low-speed-steady") {
 		throw new CfdError("unsupported-request", "A mesh generator is not defined for this fidelity yet", { retryable: false });
 	}
-	options.emit?.({ phase: "preparing-geometry", message: "Checking the selected Gmsh installation" });
-	let executable = options.executable;
-	if (!executable) {
-		const features = request.backend === "auto" ? ["openfoam", "su2"] : [request.backend];
-		const tool = await (options.probe ?? probeGmsh)("gmsh", { signal, mode: "detect", features });
-		checkCancelled();
-		if (!["detected", "operational"].includes(tool.state) || !tool.path) {
-			throw new CfdError("missing-dependency", tool.reason ?? "Select a Gmsh installation in CFD setup", { retryable: false });
-		}
-		executable = tool.path;
-	}
 	const directory = await mkdtemp(join(options.temporaryRoot ?? tmpdir(), "aerotui-mesh-preview-"));
 	const loader = new MeshPreviewLoader();
 	let releaseWork: Promise<void> | undefined;
@@ -68,10 +49,10 @@ export async function prepareCfdMeshPreview(
 			checkCancelled();
 			options.emit?.({ phase: "meshing", message: `Generating the ${request.mesh} mesh for ${request.geometry.name}` });
 			const files = await generateGmshAirfoilMeshFiles({ caseDir: directory, geometry: request.geometry,
-				preset: request.mesh, chord: request.chord, executable, signal, run: options.run, timeoutMs: options.timeoutMs });
+				preset: request.mesh, chord: request.chord, signal });
 			checkCancelled();
 			const contextKey = JSON.stringify([request.geometry.digest, request.mesh, request.chord,
-				request.backend, executable, files.gmshVersion, files.scriptDigest]);
+				request.backend, files.generatorVersion, files.scriptDigest]);
 			options.emit?.({ phase: "meshing", message: "Reading the real cell edges and wall layers" });
 			const preview = await loader.load({ path: files.meshPath, contextKey, signal });
 			checkCancelled();
@@ -80,7 +61,7 @@ export async function prepareCfdMeshPreview(
 			}
 			const source: RetainedGmshMesh = Object.freeze({ meshPath: files.meshPath, meshDigest: preview.mesh.inspection.digest,
 				geometryDigest: request.geometry.digest, preset: request.mesh, chord: request.chord,
-				scriptDigest: files.scriptDigest, gmshVersion: files.gmshVersion, executable });
+				scriptDigest: files.scriptDigest, generatorVersion: files.generatorVersion });
 			prepared = Object.freeze({ geometry: request.geometry, chord: request.chord, preset: request.mesh,
 				contextKey, files, mesh: preview.mesh, source, release });
 		} finally { await loader.dispose(); }

@@ -4,7 +4,7 @@ import { generateNACA4 } from "../../../core/airfoil";
 import { createSu2Backend } from "../backends/su2";
 import { createCfdCaseStore } from "../case-store";
 import { createCfdRequest } from "../types";
-import { renderGmshAirfoilGeo } from "../mesh/gmsh-template";
+import { renderAirfoilMeshSpec } from "../mesh/spec";
 import { createSu2LowSpeedConfig, renderSu2Config } from "./config";
 import { probeSu2Capabilities } from "./discovery";
 import { parseSu2History, SU2_HISTORY_RESIDUAL_IDS } from "./history-parser";
@@ -23,7 +23,7 @@ function request(signal?: AbortSignal) {
 export function su2SetupOperation() {
 	const input = request();
 	return Object.freeze({ revision: "su2-owned-naca0012-step-v1", solverVersion: "8.5.0", gmshVersion: "4.15.2",
-		geometryDigest: input.geometry.digest, gmshDigest: renderGmshAirfoilGeo(input.geometry, input.mesh, input.chord).digest,
+		geometryDigest: input.geometry.digest, meshSpecDigest: renderAirfoilMeshSpec(input.geometry, input.mesh, input.chord).digest,
 		configDigest: sha256(renderSu2Config(createSu2LowSpeedConfig(input))), iterations: 1, threads: 2 });
 }
 async function boundedOutput(path: string): Promise<Buffer> {

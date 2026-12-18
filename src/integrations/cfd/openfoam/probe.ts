@@ -437,7 +437,8 @@ export async function runOpenFOAMOwnedCapabilityProbe(
 			unsupportedReasons: [`${familyPreset.executableName} executable probe failed`],
 		};
 	}
-	for (const dependency of ["gmsh", "gmshToFoam", "checkMesh"] as const) {
+	// The owned mesh is generated in-process; only OpenFOAM's reader and checker are needed.
+	for (const dependency of ["gmshToFoam", "checkMesh"] as const) {
 		if (!facts.executablePaths[dependency]) {
 			return {
 				executableProbePassed: true,
@@ -466,11 +467,7 @@ export async function runOpenFOAMOwnedCapabilityProbe(
 			caseDir,
 			geometry: request.geometry,
 			preset: request.mesh,
-			executable: facts.executablePaths.gmsh,
-			run,
 			signal: options.signal,
-			timeoutMs: MODEL_PROBE_TIMEOUT_MS,
-			maximumOutputBytes: MODEL_PROBE_OUTPUT_LIMIT,
 		});
 		await convertGmshToOpenFoam({
 			sourceMeshPath: generated.meshPath,
