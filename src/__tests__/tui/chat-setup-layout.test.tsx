@@ -61,7 +61,7 @@ for (const [width, height] of [[32, 20], [42, 26], [56, 36]]) {
 		let pages = first;
 		const observed = new Map<number, string>();
 		collectVisibleRows("chat-setup-guide", observed);
-		for (let i = 0; i < 25; i++) {
+		for (let i = 0; i < 35; i++) {
 			press("\x1b[6~");
 			await setup.flush();
 			const frame = setup.captureCharFrame();
@@ -70,9 +70,8 @@ for (const [width, height] of [[32, 20], [42, 26], [56, 36]]) {
 			expect(frame).toContain("PgUp/PgDn: Setup");
 			expect(frame.split("\n").at(-2)).toMatch(/^└─+┘$/);
 		}
-		for (const label of ["Ollama", "llama.cpp", "LM Studio", "vLLM", "Anthropic Claude", "ollama serve", "llama-server -m model.gguf", "vllm serve MODEL", "ANTHROPIC_API_KEY", "Restart if you add it outside this session."]) expect(joinedRows(observed)).toContain(label.replace(/\s/g, ""));
-		expect(pages).not.toMatch(/GEMINI_API_KEY|OPENAI_API_KEY|Google · OpenAI/);
-		for (let i = 0; i < 25; i++) press("\x1b[5~");
+		for (const label of ["Ollama", "llama.cpp", "LM Studio", "vLLM", "Anthropic Claude", "OpenAI", "Google Gemini", "ollama serve", "llama-server -m model.gguf", "vllm serve MODEL", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "Restart if you add it outside this session."]) expect(joinedRows(observed)).toContain(label.replace(/\s/g, ""));
+		for (let i = 0; i < 35; i++) press("\x1b[5~");
 		await setup.flush();
 		expect(setup.captureCharFrame()).toBe(first);
 	});

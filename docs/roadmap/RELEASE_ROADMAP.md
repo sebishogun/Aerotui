@@ -79,7 +79,7 @@ AeroTUI ships as **one standalone executable** (`aerotui`) that runs the full Te
 - [ ] Run clean-machine student acceptance with 5 fresh users (`install → aerotui doctor → first polar → export → Learn`) and fix friction points (#426).
 - [ ] Verify Windows OpenVSP / VSPAERO supervised nested solver exit handling (#388).
 - [ ] Unify complete dependency inventory and async feature reports across installers and `doctor` (#356).
-- [ ] Graduate the **Chat** tab from `·dev` to Stable (streamlined local/cloud provider setup + tool-call approval UX).
+- [ ] Graduate the **Chat** tab from `·dev` to Stable (built-in OpenAI & Google Gemini providers, full-workspace CFD/FEA/VSP context injection, and `/context`, `/model`, `/export`, `/clear` slash commands shipped; remaining: interactive tool-call approval UX).
 
 ### `v1.2` — Scientific CFD Qualification & Structural Validation
 - [ ] Inspect generated C-grid mesh over the selected airfoil before solving (#433).

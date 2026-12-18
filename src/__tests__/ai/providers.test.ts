@@ -46,6 +46,8 @@ const msg = (content: string): ChatMessage => ({
 describe("createProvider factory", () => {
 	test("maps each provider type to its implementation", () => {
 		expect(createProvider({ type: "anthropic", model: "m" })).toBeInstanceOf(AnthropicProvider);
+		expect(createProvider({ type: "openai", model: "m" })).toBeInstanceOf(OpenAICompatibleProvider);
+		expect(createProvider({ type: "gemini", model: "m" })).toBeInstanceOf(OpenAICompatibleProvider);
 		expect(createProvider({ type: "ollama", model: "m" })).toBeInstanceOf(OpenAICompatibleProvider);
 		expect(createProvider({ type: "llamacpp", model: "m" })).toBeInstanceOf(OpenAICompatibleProvider);
 		expect(createProvider({ type: "lmstudio", model: "m" })).toBeInstanceOf(OpenAICompatibleProvider);
@@ -409,5 +411,104 @@ describe("AeroTUICloudProvider (in development)", () => {
 		expect(tokens).toHaveLength(1);
 		expect(completed).toBe(false);
 		expect((error as Error | null)?.name).toBe("AbortError");
+	});
+});
+
+describe("OpenAI and Google Gemini built-in providers", () => {
+	test("openai authenticates via Bearer token, targets /chat/completions without double /v1, and redacts leaked keys", async () => {
+		const captured: Array<{ url: string; auth: string | null; model?: string }> = [];
+		globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+			const url = typeof input === "string" ? input : input.toString();
+			const headers = new Headers(init?.headers);
+			const body = init?.body ? (JSON.parse(String(init.body)) as { model?: string }) : {};
+			captured.push({ url, auth: headers.get("authorization"), model: body.model });
+			if (url.endsWith("/chat/completions") && body.model === "trigger-err") {
+				return new Response("invalid key sk-test-secret-9999 rejected", {
+					status: 401,
+					statusText: "Unauthorized",
+				});
+			}
+			return new Response(JSON.stringify({ choices: [{ message: { content: "ok from openai" } }] }));
+		}) as typeof fetch;
+
+		const provider = new OpenAICompatibleProvider({
+			type: "openai",
+			model: "gpt-4.1-mini",
+			apiKey: "sk-test-secret-9999",
+		});
+		expect(provider.name).toBe("OpenAI");
+		expect(await provider.isAvailable()).toBe(true);
+		expect(await provider.chat([msg("hello")], {})).toBe("ok from openai");
+		expect(captured[0]).toEqual({
+			url: "https://api.openai.com/v1/chat/completions",
+			auth: "Bearer sk-test-secret-9999",
+			model: "gpt-4.1-mini",
+		});
+
+		const errProvider = new OpenAICompatibleProvider({
+			type: "openai",
+			model: "trigger-err",
+			apiKey: "sk-test-secret-9999",
+		});
+		await expect(errProvider.chat([msg("hello")], {})).rejects.toThrow(/\[REDACTED\]/);
+		await expect(errProvider.chat([msg("hello")], {})).rejects.not.toThrow(/sk-test-secret-9999/);
+	});
+
+	test("gemini uses the official OpenAI-compatible endpoint and streams SSE tokens", async () => {
+		const seen: { url: string; auth: string | null } = { url: "", auth: null };
+		globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+			seen.url = typeof input === "string" ? input : input.toString();
+			seen.auth = new Headers(init?.headers).get("authorization");
+			const sse = [
+				'data: {"choices":[{"delta":{"content":"Lift "}}]}',
+				'data: {"choices":[{"delta":{"content":"works"}}]}',
+				"data: [DONE]",
+			].join("\n");
+			return new Response(sse);
+		}) as typeof fetch;
+
+		const provider = new OpenAICompatibleProvider({
+			type: "gemini",
+			model: "gemini-2.5-flash",
+			apiKey: "AIza-test-key",
+		});
+		expect(provider.name).toBe("Google Gemini");
+		expect(await provider.isAvailable()).toBe(true);
+
+		let full = "";
+		await provider.streamChat([msg("explain CL")], {}, {
+			onComplete: (text) => {
+				full = text;
+			},
+		});
+		expect(full).toBe("Lift works");
+		expect(seen.url).toBe("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
+		expect(seen.auth).toBe("Bearer AIza-test-key");
+	});
+
+	test("getProviderStatuses surfaces OpenAI and Google Gemini env availability without remote network calls", async () => {
+		const prevOpenai = process.env.OPENAI_API_KEY;
+		const prevGemini = process.env.GEMINI_API_KEY;
+		const prevGoogle = process.env.GOOGLE_API_KEY;
+		try {
+			process.env.OPENAI_API_KEY = "sk-test";
+			process.env.GEMINI_API_KEY = "gemini-test";
+			delete process.env.GOOGLE_API_KEY;
+			routeFetch(() => null); // all localhost probes down
+			const statuses = await getProviderStatuses();
+			const openai = statuses.find((s) => s.type === "openai");
+			const gemini = statuses.find((s) => s.type === "gemini");
+			expect(openai?.available).toBe(true);
+			expect(openai?.models?.length).toBeGreaterThan(0);
+			expect(gemini?.available).toBe(true);
+			expect(gemini?.models?.length).toBeGreaterThan(0);
+		} finally {
+			if (prevOpenai === undefined) delete process.env.OPENAI_API_KEY;
+			else process.env.OPENAI_API_KEY = prevOpenai;
+			if (prevGemini === undefined) delete process.env.GEMINI_API_KEY;
+			else process.env.GEMINI_API_KEY = prevGemini;
+			if (prevGoogle === undefined) delete process.env.GOOGLE_API_KEY;
+			else process.env.GOOGLE_API_KEY = prevGoogle;
+		}
 	});
 });

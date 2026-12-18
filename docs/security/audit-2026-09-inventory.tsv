@@ -179,6 +179,7 @@ src/__tests__/ai/cli-cancellation.test.ts	5	pending
 src/__tests__/ai/client.test.ts	7	pending
 src/__tests__/ai/command-help.test.ts	4	pending
 src/__tests__/ai/execute-drain.test.ts	7	pending
+src/__tests__/ai/llm-commands.test.ts	7	reviewed-clean
 src/__tests__/ai/model-palette-refresh.test.ts	4	pending
 src/__tests__/ai/opencode-stream.test.ts	7	pending
 src/__tests__/ai/providers.test.ts	7	pending
@@ -536,6 +537,7 @@ src/analysis/xfoil/pool.ts	3	pending
 src/analysis/xfoil/wrapper.ts	3	pending
 src/chat/artifact-render.ts	7	pending
 src/chat/artifacts.ts	7	pending
+src/chat/llm-commands.ts	7	reviewed-clean
 src/chat/scrollback.ts	7	pending
 src/chat/search.ts	7	pending
 src/cli/abort.ts	4	pending

@@ -137,4 +137,52 @@ describe("formatContext", () => {
 		expect(out).toContain("## Latest Analysis Result");
 		expect(out).toContain("## Analysis Settings");
 	});
+
+	test("renders CFD, FEA structural load-transfer, and OpenVSP context sections cleanly", () => {
+		const out = formatContext({
+			cfdResult: {
+				airfoilName: "NACA 2412",
+				backend: "openfoam",
+				preset: "low-speed-steady",
+				support: "diagnostic-only",
+				converged: true,
+				alpha: 5,
+				Re: 1e6,
+				Mach: 0.1,
+				CL: 0.7234,
+				CD: 0.01125,
+				CM: -0.0512,
+				maxYPlus: 0.84,
+				cells: 64200,
+			},
+			feaResult: {
+				material: "Aluminum 6061-T6",
+				nodes: 1204,
+				elements: 512,
+				maxVonMisesMPa: 112.4,
+				maxDispMm: 34.2,
+				safetyFactor: 2.46,
+				spanTopology: "full-span",
+				rootY: 0,
+				appliedFreeLoadN: 2452.5,
+				rootBendingMomentNm: 2081.4,
+			},
+			vspModel: {
+				name: "Trainer Wing",
+				componentCount: 2,
+				componentNames: ["MainWing", "Fuselage"],
+			},
+		});
+		expect(out).toContain("## Latest CFD Result (openfoam · low-speed-steady)");
+		expect(out).toContain("diagnostic-only · converged");
+		expect(out).toContain("Max wall y+: 0.84");
+		expect(out).toContain("Mesh cells: 64200");
+		expect(out).toContain("## Latest FEA Structural Solve");
+		expect(out).toContain("Peak von Mises stress: 112.40 MPa");
+		expect(out).toContain("Yield safety factor: 2.46");
+		expect(out).toContain("full-span, root @ y=0.00 m, 2453 N free, M_root=2081.4 N·m");
+		expect(out).toContain("## Active OpenVSP Model: Trainer Wing");
+		expect(out).toContain("MainWing, Fuselage");
+		expect(out).not.toMatch(/Infinity|NaN/);
+	});
 });

@@ -24,6 +24,8 @@ export function createProvider(config: ProviderConfig): AIProvider {
 	switch (config.type) {
 		case "anthropic":
 			return new AnthropicProvider(config);
+		case "openai":
+		case "gemini":
 		case "ollama":
 		case "llamacpp":
 		case "lmstudio":
@@ -34,6 +36,34 @@ export function createProvider(config: ProviderConfig): AIProvider {
 		default:
 			throw new Error(`Unknown provider type: ${config.type}`);
 	}
+}
+
+/** Curated default model lists for cloud providers (overridable via env vars). */
+function cloudModelsFor(type: "anthropic" | "openai" | "gemini"): string[] {
+	const defaults: Record<"anthropic" | "openai" | "gemini", { env?: string; list: string[] }> = {
+		anthropic: {
+			env: process.env.ANTHROPIC_MODEL,
+			list: ["claude-sonnet-4-20250514", "claude-opus-4-1-20250805", "claude-3-5-haiku-20241022"],
+		},
+		openai: {
+			env: process.env.OPENAI_MODEL,
+			list: ["gpt-4.1-mini", "gpt-4.1", "o4-mini", "gpt-4o"],
+		},
+		gemini: {
+			env: process.env.GEMINI_MODEL,
+			list: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.5-flash-lite"],
+		},
+	};
+	const { env, list } = defaults[type];
+	return env ? [env, ...list.filter((m) => m !== env)] : list;
+}
+
+/** Pick the right initial model for a provider type without sending invalid "default" strings. */
+export function defaultModelForProvider(type: ProviderType, discoveredModels?: readonly string[]): string {
+	if (type === "anthropic" || type === "openai" || type === "gemini") {
+		return discoveredModels?.[0] ?? cloudModelsFor(type)[0];
+	}
+	return discoveredModels?.[0] ?? "default";
 }
 
 // =============================================================================
@@ -52,11 +82,28 @@ export function getDefaultProvider(): AIProvider | null {
 		return _defaultProvider;
 	}
 
-	// Try Anthropic first if API key is set
+	// Try cloud APIs in order if configured
 	if (process.env.ANTHROPIC_API_KEY) {
 		_defaultConfig = {
 			type: "anthropic",
-			model: "claude-sonnet-4-20250514",
+			model: defaultModelForProvider("anthropic"),
+		};
+		_defaultProvider = createProvider(_defaultConfig);
+		return _defaultProvider;
+	}
+	if (process.env.OPENAI_API_KEY) {
+		_defaultConfig = {
+			type: "openai",
+			model: defaultModelForProvider("openai"),
+			baseUrl: process.env.OPENAI_BASE_URL || undefined,
+		};
+		_defaultProvider = createProvider(_defaultConfig);
+		return _defaultProvider;
+	}
+	if (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY) {
+		_defaultConfig = {
+			type: "gemini",
+			model: defaultModelForProvider("gemini"),
 		};
 		_defaultProvider = createProvider(_defaultConfig);
 		return _defaultProvider;
@@ -98,6 +145,8 @@ export async function isAIAvailable(): Promise<boolean> {
 /** Provider display names */
 export const PROVIDER_DISPLAY_NAMES: Record<ProviderType, string> = {
 	anthropic: "Anthropic Claude",
+	openai: "OpenAI",
+	gemini: "Google Gemini",
 	ollama: "Ollama",
 	llamacpp: "llama.cpp",
 	lmstudio: "LM Studio",
@@ -107,6 +156,8 @@ export const PROVIDER_DISPLAY_NAMES: Record<ProviderType, string> = {
 
 /** Default URLs for providers */
 const PROVIDER_URLS: Partial<Record<ProviderType, string>> = {
+	openai: "https://api.openai.com/v1",
+	gemini: "https://generativelanguage.googleapis.com/v1beta/openai",
 	ollama: "http://localhost:11434",
 	llamacpp: "http://localhost:8080",
 	lmstudio: "http://localhost:1234",
@@ -119,9 +170,15 @@ const PROVIDER_URLS: Partial<Record<ProviderType, string>> = {
 export async function detectAvailableProviders(): Promise<ProviderType[]> {
 	const available: ProviderType[] = [];
 
-	// Check Anthropic
+	// Check cloud APIs
 	if (process.env.ANTHROPIC_API_KEY) {
 		available.push("anthropic");
+	}
+	if (process.env.OPENAI_API_KEY) {
+		available.push("openai");
+	}
+	if (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY) {
+		available.push("gemini");
 	}
 
 	// Check local providers (including vLLM)
@@ -148,7 +205,30 @@ export async function getProviderStatuses(): Promise<ProviderStatus[]> {
 		type: "anthropic",
 		available: anthropicAvailable,
 		displayName: PROVIDER_DISPLAY_NAMES.anthropic,
+		models: cloudModelsFor("anthropic"),
 		error: anthropicAvailable ? undefined : "Set ANTHROPIC_API_KEY environment variable",
+	});
+
+	// Check OpenAI (supports custom OPENAI_BASE_URL gateways)
+	const openaiAvailable = !!process.env.OPENAI_API_KEY;
+	statuses.push({
+		type: "openai",
+		available: openaiAvailable,
+		displayName: PROVIDER_DISPLAY_NAMES.openai,
+		baseUrl: process.env.OPENAI_BASE_URL || PROVIDER_URLS.openai,
+		models: cloudModelsFor("openai"),
+		error: openaiAvailable ? undefined : "Set OPENAI_API_KEY environment variable",
+	});
+
+	// Check Google Gemini (OpenAI-compatible endpoint)
+	const geminiAvailable = !!(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY);
+	statuses.push({
+		type: "gemini",
+		available: geminiAvailable,
+		displayName: PROVIDER_DISPLAY_NAMES.gemini,
+		baseUrl: PROVIDER_URLS.gemini,
+		models: cloudModelsFor("gemini"),
+		error: geminiAvailable ? undefined : "Set GEMINI_API_KEY (or GOOGLE_API_KEY) environment variable",
 	});
 
 	// Check local providers

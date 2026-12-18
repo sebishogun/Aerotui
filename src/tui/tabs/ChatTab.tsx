@@ -23,9 +23,18 @@ import {
 	onCleanup,
 	onMount,
 } from "solid-js";
-import type { ChatContext } from "../../ai/client";
+import { formatContext, type ChatContext } from "../../ai/client";
 import type { ChatMessage } from "../../core/types";
 import { interruptChatRequest } from "../chat-session-actions";
+import {
+	LLM_SLASH_COMMANDS,
+	exportChatTranscript,
+	formatLlmHelpMarkdown,
+	parseLlmSlashCommand,
+} from "../../chat/llm-commands";
+import { cfdControls } from "../stores/cfdControlsStore";
+import { feaSolve } from "../stores/vspStore";
+import { safetyFactor as feaSafetyFactor } from "../../integrations/openvsp/fea-solve";
 import {
 	type ChatArtifact,
 	type ChatArtifactDiff,
@@ -68,6 +77,8 @@ import {
 	type ProviderType,
 	type ProviderStatus,
 	PROVIDER_DISPLAY_NAMES,
+	defaultModelForProvider,
+	getProviderConfig,
 	getProviderStatuses,
 	createProvider,
 	setDefaultProvider,
@@ -895,9 +906,18 @@ export function MainChatPanel(props: {
 								</box>
 							)}</For>
 							<box height={1} flexShrink={0} />
-							<text flexShrink={0} fg="#00aaff">Cloud provider</text>
-							<text flexShrink={0} fg="#aaaaaa">{PROVIDER_DISPLAY_NAMES.anthropic}</text>
-							<text flexShrink={0} fg="#888888">Set ANTHROPIC_API_KEY in the environment before starting AeroTUI. Restart if you add it outside this session.</text>
+							<text flexShrink={0} fg="#00aaff">Cloud providers</text>
+							<For each={[
+								{ type: "anthropic", instruction: "Set ANTHROPIC_API_KEY in the environment before starting AeroTUI." },
+								{ type: "openai", instruction: "Set OPENAI_API_KEY (optional: OPENAI_BASE_URL, OPENAI_MODEL)." },
+								{ type: "gemini", instruction: "Set GEMINI_API_KEY or GOOGLE_API_KEY (optional: GEMINI_MODEL)." },
+							] satisfies { type: ProviderType; instruction: string }[]}>{(provider) => (
+								<box flexDirection="column" flexShrink={0} paddingBottom={1}>
+									<text flexShrink={0} fg="#aaaaaa">{PROVIDER_DISPLAY_NAMES[provider.type]}</text>
+									<text flexShrink={0} fg="#888888">{provider.instruction}</text>
+								</box>
+							)}</For>
+							<text flexShrink={0} fg="#888888">Restart if you add it outside this session.</text>
 						</scrollbox>
 						<text flexShrink={0} fg="#888888">PgUp/PgDn: Setup</text>
 					</box>
@@ -1052,13 +1072,10 @@ export function MainChatPanel(props: {
 					<text fg="#555555">l → focus · Enter → type · Alt+V or click [VIM] to toggle vim · / → search</text>
 				</Show>
 
-				{/* Slash-command menu: input starts with `/` in agent mode → the
-				    agent's commands dropdown. Rendered INSIDE the same parent as the
-				    input wrapper, so the anchor math (anchor.y − parent.y) is correct —
-				    it sits directly above the input and never paints through the prompt. */}
+				{/* Slash-command menu: input starts with `/` → agent commands or built-in LLM commands.
+				    Rendered INSIDE the same parent as the input wrapper, so anchor math stays exact. */}
 				<Show
 					when={
-						props.chatMode !== "llm" &&
 						props.input.startsWith("/") &&
 						!props.input.match(/\s/) &&
 						!state.chatSlashMenuDismissed
@@ -1066,7 +1083,11 @@ export function MainChatPanel(props: {
 				>
 					<SlashMenu
 						input={props.input}
-						commands={AGENTS[props.chatMode as AICliTool]?.slashCommands ?? []}
+						commands={
+							props.chatMode === "llm"
+								? LLM_SLASH_COMMANDS
+								: (AGENTS[props.chatMode as AICliTool]?.slashCommands ?? [])
+						}
 						anchor={() => inputAnchor}
 					/>
 				</Show>
@@ -2000,19 +2021,17 @@ export function ChatTab() {
 		setActiveProvider(type); // explicit choice (store) — auto-select won't override it
 		setChatMode("llm"); // Switch to LLM mode when selecting a provider
 
-		// Configure the provider with discovered baseUrl for local providers
+		// Configure the provider with discovered baseUrl for local/custom-gateway providers
 		try {
+			const model = defaultModelForProvider(type, provider.models);
 			setDefaultProvider({
 				type,
-				// Local providers (Ollama/vLLM/LM Studio) REJECT the literal "default" —
-				// use the first model they actually reported.
-				model:
-					type === "anthropic"
-						? "claude-sonnet-4-20250514"
-						: (provider.models?.[0] ?? "default"),
-				baseUrl: provider.baseUrl, // Pass the discovered URL (e.g., port 9999 for llama.cpp)
+				model,
+				baseUrl: provider.baseUrl,
 			});
-			setStatusMessage(`Switched to ${provider.displayName}${provider.baseUrl ? ` (${provider.baseUrl})` : ""}`);
+			setStatusMessage(
+				`Switched to ${provider.displayName} (${model})${provider.baseUrl && !["openai", "gemini"].includes(type) ? ` · ${provider.baseUrl}` : ""}`,
+			);
 			setApiConfigured(true);
 		} catch (err) {
 			setStatusMessage(`Failed to configure ${provider.displayName}: ${err}`);
@@ -2079,6 +2098,65 @@ export function ChatTab() {
 		}
 	};
 
+	const buildLiveChatContext = (): ChatContext => {
+		const cfd = cfdControls.result();
+		const fea = feaSolve();
+		const vsp = state.vspModel;
+		return {
+			selectedAirfoil: state.selectedAirfoil ?? undefined,
+			currentResult: state.currentResult ?? undefined,
+			currentPolar: state.currentPolar ?? undefined,
+			analysisSettings: state.analysisSettings,
+			cfdResult: cfd
+				? {
+						airfoilName: cfd.airfoil.name,
+						backend: cfd.result.backend,
+						preset: cfd.request.preset,
+						support: cfd.result.support,
+						converged: cfd.result.convergence.state === "converged",
+						alpha: cfd.request.alpha,
+						Re: cfd.request.reynolds,
+						Mach: cfd.request.mach,
+						CL: cfd.result.CL,
+						CD: cfd.result.CD,
+						CM: cfd.result.CM,
+						maxYPlus: cfd.result.yPlus?.maximum,
+						cells: cfd.result.mesh?.cellCount,
+					}
+				: undefined,
+			feaResult:
+				fea && fea.success
+					? {
+							material: fea.material?.name,
+							nodes: fea.nodes,
+							elements: fea.elements,
+							maxVonMisesMPa: fea.maxVonMises != null ? fea.maxVonMises / 1e6 : undefined,
+							maxDispMm: fea.maxDisp != null ? fea.maxDisp * 1000 : undefined,
+							safetyFactor: feaSafetyFactor(fea),
+							spanTopology: fea.loadTransfer?.spanTopology,
+							rootY: fea.loadTransfer?.rootY,
+							appliedFreeLoadN: fea.loadTransfer?.appliedFreeLoadN,
+							rootBendingMomentNm: fea.loadTransfer?.rootBendingMomentNm,
+						}
+					: undefined,
+			vspModel: vsp
+				? {
+						name: vsp.name,
+						componentCount: vsp.components.length,
+						componentNames: vsp.components.map((c) => c.name),
+					}
+				: undefined,
+		};
+	};
+
+	const pushLocalNotice = (content: string, status?: string): void => {
+		setMessages((prev) => [
+			...prev,
+			{ role: "assistant", content, timestamp: new Date(), author: "AeroTUI" },
+		]);
+		if (status) setStatusMessage(status);
+	};
+
 	const handleSend = async () => {
 		const text = input().trim();
 		if (!text || isStreaming()) return;
@@ -2087,6 +2165,93 @@ export function ChatTab() {
 		setUserJumpedTo(null);
 
 		const mode = chatMode();
+
+		// Direct LLM built-in slash commands (/context, /model, /export, /clear, /help).
+		if (mode === "llm") {
+			const parsedCmd = parseLlmSlashCommand(text);
+			if (state.chatSlashMenuOpen && !parsedCmd) {
+				const cmds = filterSlashCommands(LLM_SLASH_COMMANDS, text);
+				const cmd = cmds[state.chatSlashMenuIndex];
+				if (cmd) {
+					setInput(cmd.name === "/model" ? `${cmd.name} ` : cmd.name);
+					setChatSlashMenuDismissed(true);
+					setChatSlashMenuOpen(false);
+					return;
+				}
+			}
+			if (parsedCmd) {
+				setInput("");
+				setChatSlashMenuDismissed(true);
+				setChatSlashMenuOpen(false);
+				if (parsedCmd.name === "/clear") {
+					clearChat();
+					return;
+				}
+				if (parsedCmd.name === "/help") {
+					pushLocalNotice(formatLlmHelpMarkdown(), "Built-in LLM commands");
+					return;
+				}
+				if (parsedCmd.name === "/context") {
+					const formatted = formatContext(buildLiveChatContext()).trim();
+					pushLocalNotice(
+						formatted || "No active workspace context yet (select an airfoil or run an analysis first).",
+						"Showing live workspace context",
+					);
+					return;
+				}
+				if (parsedCmd.name === "/export") {
+					try {
+						const active = activeProvider();
+						const cfg = getProviderConfig();
+						const sid = currentSessionId();
+						const sessionLabel =
+							storedSessions().find((s) => s.id === sid)?.name ?? (sid != null ? `session-${sid}` : undefined);
+						const filePath = await exportChatTranscript(messages(), {
+							sessionName: sessionLabel,
+							provider: active ? PROVIDER_DISPLAY_NAMES[active] : undefined,
+							model: cfg?.model,
+						});
+						pushLocalNotice(`Exported transcript to \`${filePath}\``, `Exported chat to ${filePath}`);
+					} catch (err) {
+						setStatusMessage(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
+					}
+					return;
+				}
+				if (parsedCmd.name === "/model") {
+					const active = activeProvider();
+					const cfg = getProviderConfig();
+					const statusEntry = active ? providers().find((p) => p.type === active) : undefined;
+					if (!parsedCmd.arg) {
+						const modelList = statusEntry?.models?.length
+							? `\nAvailable models: ${statusEntry.models.map((m) => `\`${m}\``).join(", ")}`
+							: "";
+						pushLocalNotice(
+							`Active provider: **${active ? PROVIDER_DISPLAY_NAMES[active] : "none"}**\nActive model: \`${cfg?.model ?? "unset"}\`${modelList}\n\nSwitch with \`/model <model-id>\`.`,
+							cfg?.model ? `Model: ${cfg.model}` : "No model configured",
+						);
+						return;
+					}
+					if (!active) {
+						setStatusMessage("Select an available LLM provider before switching models");
+						return;
+					}
+					try {
+						setDefaultProvider({
+							type: active,
+							model: parsedCmd.arg,
+							baseUrl: cfg?.baseUrl ?? statusEntry?.baseUrl,
+						});
+						pushLocalNotice(
+							`Switched **${PROVIDER_DISPLAY_NAMES[active]}** model to \`${parsedCmd.arg}\`.`,
+							`Model switched to ${parsedCmd.arg}`,
+						);
+					} catch (err) {
+						setStatusMessage(`Failed to switch model: ${err instanceof Error ? err.message : String(err)}`);
+					}
+					return;
+				}
+			}
+		}
 
 		// Slash-command menu open (input starts with `/` in agent mode): Enter
 		// APPLIES the highlighted command to the input instead of sending the
@@ -2249,12 +2414,7 @@ export function ChatTab() {
 			return;
 		}
 
-		const context: ChatContext = {
-			selectedAirfoil: state.selectedAirfoil ?? undefined,
-			currentResult: state.currentResult ?? undefined,
-			currentPolar: state.currentPolar ?? undefined,
-			analysisSettings: state.analysisSettings,
-		};
+		const context: ChatContext = buildLiveChatContext();
 
 		// Stream response using the active provider. messages() ALREADY includes
 		// userMessage (setMessages above is synchronous) — don't append it again or
