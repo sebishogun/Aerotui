@@ -1,8 +1,9 @@
 path	batch	status
 .gitattributes	2	reviewed-clean
-.github/workflows/cfd-qualification.yml	1	pending
+.github/workflows/cfd-qualification.yml	1	fixed
 .github/workflows/ci.yml	1	fixed
 .github/workflows/nightly-integration.yml	1	fixed
+.github/workflows/pages.yml	1	reviewed-clean
 .github/workflows/release-full.yml	1	fixed
 .github/workflows/release.yml	1	fixed
 .github/workflows/update-release-badge.yml	1	fixed

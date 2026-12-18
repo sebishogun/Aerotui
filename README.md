@@ -1,12 +1,31 @@
 # AeroTUI
 
-> Terminal User Interface for aerodynamic analysis -- XFOIL, NeuralFoil, and OpenVSP with AI-powered tooling.
+> Terminal UI, headless CLI, and MCP server for aerodynamic analysis — NeuralFoil, XFOIL, OpenVSP, and experimental OpenFOAM / SU2 CFD.
 
+[![Website](https://img.shields.io/badge/website-sebishogun.github.io%2FAerotui-3551f3?style=flat-square)](https://sebishogun.github.io/Aerotui/)
 [![Latest Release](docs/assets/badges/release.svg)](https://github.com/sebishogun/Aerotui/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square)](./LICENSE)
 [![Built with OpenTUI](https://img.shields.io/badge/built%20with-OpenTUI-7c3aed?style=flat-square)](https://github.com/sst/opentui)
 [![Bun](https://img.shields.io/badge/runtime-Bun-fbf0df?style=flat-square&logo=bun&logoColor=black)](https://bun.sh)
 
+> [!NOTE]
+> **Active work in progress.** AeroTUI is under active development. Core 2D analysis (analytical fallback, NeuralFoil, XFOIL), geometry design & git history, OpenVSP 3D, the offline 21-module Learn course, headless CLI, and 59 MCP tools are usable today. OpenFOAM / SU2 CFD (`diagnostic-only`) and the AI Chat tab are experimental and marked `·dev` in the TUI. See [Status](#status) and the [Release Roadmap](docs/roadmap/RELEASE_ROADMAP.md) for the exact breakdown.
+
+**[Website](https://sebishogun.github.io/Aerotui/)** · **[Philosophy](#philosophy)** · **[Visual Walkthrough](#visual-walkthrough--how-to-use-aerotui)** · **[Install](#install)** · **[First 60 Seconds](#first-60-seconds-onboarding)** · **[Built-in Learn Course](#learn--a-free-aerodynamics-course-built-into-the-app)** · **[Status](#status)**
+
 ![AeroTUI Airfoils tab with Kitty graphics preview](docs/assets/screenshots/airfoils-browser-kitty.png)
+
+## Philosophy
+
+AeroTUI started from a simple frustration at university: **XFOIL** and classic aerospace solvers are genuinely extraordinary pieces of engineering, yet day-to-day they sit behind clunky 1990s interfaces that break focus and fight modern workflows.
+
+AeroTUI is built around five deliberate ideas:
+
+1. **Terminal-native craftsmanship (like Neovim, lazygit & Ghostty).** You should never have to bounce between five heavy GUIs just to browse an airfoil, run a viscous polar, tweak camber, compare versions, and export a figure. Everything stays fast, keyboard-driven, and composable in one terminal.
+2. **Honest physics over marketing.** Aerodynamic tools should never bluff. The status bar always tells you *which engine actually answered* (flagging amber whenever the zero-dependency analytical estimator stepped in). Experimental CFD (`OpenFOAM` / `SU2`) is explicitly labeled `diagnostic-only` until formally verified against benchmark qualification evidence.
+3. **Learn first, automate second.** AeroTUI ships a **free, offline 21-module aerodynamics course** (`Shift+L`) and guided exercises (`:start`) directly inside the binary — because understanding *why* a boundary layer separates or a mesh fails matters far more than clicking a button.
+4. **Human-first & agent-ready from one binary.** The exact same standalone executable powers the interactive TUI (`aerotui`), reproducible headless CLI scripts (`aerotui polar ... --json` / `.xlsx` / `.py` / `.plr`), and **59 MCP tools** (`aerotui --mcp`) for AI coding agents — with zero Bun or Zig required on a student's machine.
+5. **Open, inspectable, and built in public.** AeroTUI is an **active work in progress** released under the MIT license. Contributions from students, aerodynamicists, and educators — whether code, bug reports, or curriculum improvements — are always welcome (see [CONTRIBUTING.md](./CONTRIBUTING.md)).
 
 ## What It Does
 
@@ -95,6 +114,12 @@ Prefer to read on GitHub? The whole course is also generated to Markdown under
 **[`docs/learn/`](docs/learn/)** (one page per module, diagrams embedded) — run
 `bun run docs:learn` to regenerate it from the in-app content.
 
+| Lift Curve & Stall | Boundary Layer & Transition | CFD Near-Wall Mesh |
+|---|---|---|
+| ![Lift curve diagram from built-in Learn course](docs/learn/diagrams/liftCurve.png) | ![Boundary layer transition diagram from built-in Learn course](docs/learn/diagrams/boundaryLayer.png) | ![CFD mesh resolution diagram from built-in Learn course](docs/learn/diagrams/mesh.png) |
+
+*Sample pixel-rendered diagrams shipped offline inside `Shift+L` (`docs/learn/diagrams/`) — rendered natively via Kitty/Sixel with automatic ASCII fallback.*
+
 ### Contributing to the curriculum
 
 **Are you a professor, aerodynamicist, or educator?** The course is for students and
@@ -130,89 +155,123 @@ yet, it's a great excuse to learn the motions.
 See [CONTRIBUTING.md](./CONTRIBUTING.md) for more curated vim/Neovim and stack
 learning resources.
 
-## Screenshots
+## Visual Walkthrough — How to Use AeroTUI
 
-### CFD — OpenFOAM Flow Field in the Terminal
+Every workflow below runs inside your terminal (Kitty / Sixel native graphics with automatic Unicode braille & ASCII fallback). See the [Panels Guide](docs/guides/PANELS_GUIDE.md) and [Keybindings Reference](docs/reference/keybindings.md) for the complete map.
 
-The in-terminal equivalent of ParaView's coloured-field view: the OpenFOAM
-pressure field, velocity glyphs, and streamlines composited into one image and
-painted via the terminal's own graphics protocol (kitty **or** sixel). The
-solver conditions — α, freestream Mach, turbulence model, intensity, iterations —
-are editable right in the conditions panel.
+### 1 · Browse & Preview 1,500+ Airfoils (`[1]` Airfoils)
 
-![CFD flow-plane pressure field with velocity glyphs and streamlines](docs/assets/screenshots/cfd-field-streamlines-glyphs.png)
-
-### VSP — 3D Model in the Terminal
-
-OpenVSP geometry rendered in the centre panel — wireframe and solid-shaded,
-rotatable in place. Renders on kitty and sixel terminals, with a braille fallback
-everywhere else.
-
-![VSP 3D solid-shaded model rendered in the terminal](docs/assets/screenshots/vsp-3d-solid.png)
-
-### Airfoils Browser + Kitty Preview
+Press **`/`** to fuzzy-filter the built-in UIUC database, **`j`/`k`** to step through sections with live thickness/camber readouts, **`a`** for an immediate single-point solve, **`p`** for a polar sweep, and **`g`** to toggle graphics display modes.
 
 ![Airfoils browser and real-time Kitty-rendered airfoil preview](docs/assets/screenshots/airfoils-browser-kitty.png)
 
-### Command Mode with Live Preview
+### 2 · Analyze Polars, Cp Distributions & Boundary Layers (`[2]` Analysis)
 
-![Command mode with searchable commands and inline airfoil preview](docs/assets/screenshots/command-mode-palette.png)
-
-### Contextual Help Overlay
-
-![Help overlay with navigation and keybindings](docs/assets/screenshots/help-overlay-navigation.png)
-
-### Design Tab (GDES-style Editing)
-
-![Design tab with modified airfoil preview and GDES controls](docs/assets/screenshots/design-gdes-preview.png)
-
-### XFOIL Polar Panels
+Press **`2`** to inspect full alpha sweeps ($C_L$, $C_D$, $C_M$, $L/D$, transition $x_{tr}/c$), cycle plots with **`.`** / **`,`**, open **Figure Studio** with **`Shift+F`**, or export everything in one command (`:export xlsx`, `:export py`, `:export all`, or XFOIL `.plr`).
 
 ![XFOIL polar panel view integrated in AeroTUI](docs/assets/screenshots/analysis-polar-panels.png)
 
-### XFOIL VPLO Overlay
+Overlay viscous $C_p$ sweeps and boundary-layer curves directly from XFOIL:
 
 ![XFOIL VPLO-style visualization overlay from Analysis tab](docs/assets/screenshots/analysis-vplo-overlay.png)
 
+### 3 · Modify Geometry & Track Design Lineage (`[3]` Design)
+
+Press **`3`** for GDES-style interactive controls (`TFAC` thickness/camber, `FLAP` deflection & hinge, `TGAP`, `LERA`, airfoil blending) plus MDES/QDES inverse design and a genetic optimizer. Press **`a`** to compare baseline vs. modified in place, **`V`** to open the git-backed genealogy tree, and **`Shift+C`** for overlaid side-by-side **Design Compare**.
+
+![Design tab with modified airfoil preview and GDES controls](docs/assets/screenshots/design-gdes-preview.png)
+
+### 4 · Loft 3D Aircraft, Run VSPAERO & Size Structures (`[4]` VSP)
+
+Press **`4`** to create parametric wings or full demo aircraft (`c`), rotate the solid-shaded or wireframe 3D model directly inside the terminal (`w`, mouse drag or arrow keys), run VSPAERO sweeps (`a`), or launch CalculiX aero-structural FEA (`f`). See the [OpenVSP Integration Guide](docs/guides/openvsp-integration-guide.md).
+
+![VSP 3D solid-shaded model rendered in the terminal](docs/assets/screenshots/vsp-3d-solid.png)
+
+### 5 · Inspect CFD Flow Fields in the Terminal (`[5]` CFD · experimental)
+
+Press **`5`** to edit steady-RANS flow conditions ($\alpha$, Mach, turbulence model, relaxation, iterations), launch an OpenFOAM or SU2 diagnostic run (`r` single point, `p` polar), and inspect pressure/velocity/Mach fields (`Shift+F`), velocity glyphs (`g`), and streamlines (`s`) right in the terminal. See the [OpenFOAM Setup Guide](docs/guides/openfoam-setup.md) and [SU2 Setup Guide](docs/guides/su2-setup.md).
+
+![CFD flow-plane pressure field with velocity glyphs and streamlines](docs/assets/screenshots/cfd-field-streamlines-glyphs.png)
+
+### 6 · Drive Everything from Command Mode (`:`) & Contextual Help (`?`)
+
+Press **`:`** anywhere to search commands with live inline airfoil preview (`:export`, `:start`, `:learn`, `:engine`, `:setup`), and press **`?`** (or **`i`** for the active panel guide) whenever you want keybindings for the current tab.
+
+![Command mode with searchable commands and inline airfoil preview](docs/assets/screenshots/command-mode-palette.png)
+
+![Help overlay with navigation and keybindings](docs/assets/screenshots/help-overlay-navigation.png)
+
 ## Install
 
-AeroTUI targets Linux, macOS and Windows. Source development uses
-[Bun](https://bun.sh) **1.3.14 or newer**, Git and tar (with xz support).
-The full release platform acceptance matrix is still open; see the
-[release roadmap](docs/roadmap/RELEASE_ROADMAP.md).
+AeroTUI ships standalone prebuilt executables for **Linux**, **macOS**, and **Windows** — no Bun, Node, or Zig required for end users. It works out of the box with a pure-TypeScript analytical estimator; optional high-fidelity engines can be added at any time.
 
-### 1 · Install Bun
+### Option 1 · Prebuilt Binary (Recommended)
 
-| Platform | Command |
-|----------|---------|
-| Linux / macOS | Follow the official [Bun installation guide](https://bun.sh/docs/installation) |
-| Windows | Follow the official [Bun installation guide](https://bun.sh/docs/installation) |
+Download the latest binary and `SHA256SUMS` from **[GitHub Releases](https://github.com/sebishogun/Aerotui/releases/latest)**:
 
-### 2 · Get AeroTUI
+**Linux (x64; ARM64 also published as `aerotui-linux-arm64`):**
 
 ```bash
-git clone https://github.com/sebishogun/aerotui.git
-cd aerotui
-bun install
-bun run dev            # TUI; `bun run build` makes the standalone TUI/CLI/MCP executable
+curl -fsSLO https://github.com/sebishogun/Aerotui/releases/latest/download/aerotui-linux-x64
+curl -fsSLO https://github.com/sebishogun/Aerotui/releases/latest/download/SHA256SUMS
+sha256sum --ignore-missing --check SHA256SUMS
+chmod +x aerotui-linux-x64
+./aerotui-linux-x64 doctor
 ```
 
-The first `bun install` prepares the corrected OpenTUI native library using a
-checksum-pinned Zig compiler and source archive. Subsequent installs/builds reuse
-verified cached libraries; normal launches do not download or compile them.
-macOS source builds also require Xcode Command Line Tools. If lifecycle scripts
-were disabled, run `bun run native:prepare` before development. Compiled releases
-include their native libraries and do not require Bun or Zig on a student's machine.
-See [native build details](patches/opentui/README.md) for cache and cross-build requirements.
+**macOS (Apple Silicon; Intel Macs use `aerotui-darwin-x64`):**
 
-For reviewed native Linux candidates, `scripts/install.sh` installs the exact
-archive selected by its release manifest without Bun or a checkout. It supports
-upgrade, repair, rollback and uninstall while preserving student work. See the
-[native installation guide](docs/guides/native-linux-installation.md) for local
-candidate commands and the remaining platform/publication requirements.
-The source commands above remain the development route on Linux/macOS/Windows.
+```bash
+curl -fsSLO https://github.com/sebishogun/Aerotui/releases/latest/download/aerotui-darwin-arm64
+curl -fsSLO https://github.com/sebishogun/Aerotui/releases/latest/download/SHA256SUMS
+shasum -a 256 --ignore-missing -c SHA256SUMS
+chmod +x aerotui-darwin-arm64
+./aerotui-darwin-arm64 doctor
+```
 
-### 2.5 · Git viewer (hunk)
+**Windows (PowerShell, x64):**
+
+```powershell
+Invoke-WebRequest https://github.com/sebishogun/Aerotui/releases/latest/download/aerotui-windows-x64.exe -OutFile aerotui.exe
+Get-FileHash .\aerotui.exe -Algorithm SHA256
+.\aerotui.exe doctor
+```
+
+For managed Linux install / upgrade / rollback without a checkout, see `install-native-linux.sh` on each release and the [native installation guide](docs/guides/native-linux-installation.md).
+
+### Option 2 · Build from Source (Development)
+
+Source development uses [Bun](https://bun.sh) **1.3.14 or newer**, Git, and `tar` (with `xz` support). macOS source builds also require Xcode Command Line Tools.
+
+```bash
+git clone https://github.com/sebishogun/Aerotui.git
+cd Aerotui
+bun install --frozen-lockfile
+bun run dev            # launch TUI; `bun run build` compiles standalone ./aerotui
+```
+
+The first `bun install` prepares the corrected OpenTUI native library using a checksum-pinned Zig compiler and source archive. Subsequent installs/builds reuse verified cached libraries; normal launches do not download or compile them. If lifecycle scripts were disabled, run `bun run native:prepare` before development. See [native build details](patches/opentui/README.md) for cache and cross-build requirements.
+
+## First 60 Seconds (Onboarding)
+
+1. **Check your environment:**
+   ```bash
+   aerotui doctor          # grouped summary + install tips for optional engines
+   aerotui doctor --all    # show every optional backend/tool probe
+   ```
+2. **Launch the TUI:**
+   ```bash
+   aerotui
+   ```
+   - **NACA 2412** is preselected on first run so you can start immediately with zero setup.
+   - Press **`a`** for a single-point analysis, **`p`** for a polar sweep, and **`e`** (or `:export xlsx` / `:export py`) to export.
+   - Press **`:start`** for the guided exercise chooser, **`t`** for interactive in-app tutorials, **`Shift+L`** for the free 21-module aerodynamics course, **`i`** for the active panel guide, and **`?`** for contextual keybindings.
+3. **Optional — install shell completions:**
+   ```bash
+   aerotui completion install
+   ```
+
+### Optional · Git viewer (hunk)
 
 The **Git tab** uses [hunk](https://www.npmjs.com/package/hunkdiff) — a
 review-first terminal diff viewer — and embeds it as the project's git viewer
@@ -225,7 +284,7 @@ npm i -g hunkdiff        # or: bun add -g hunkdiff
 
 Without hunk the Git tab falls back to its built-in native in-terminal diff.
 
-### 3 · Optional engines (per platform)
+### Optional · Engines (per platform)
 
 AeroTUI works out of the box with a pure-TS estimator. For the high-fidelity
 engines:
@@ -280,17 +339,17 @@ bun run cli -- analyze "NACA 2412" -a 5 -r 1e6
 ### MCP Server (for AI agents)
 
 ```bash
-bun run mcp          # Start MCP server (stdio transport)
+aerotui --mcp        # Standalone binary (stdio transport)
+bun run mcp          # Or from a source checkout
 ```
 
-Configure in your AI tool:
+Configure in Claude Code, OpenCode, or any MCP client (standalone binary):
 ```json
 {
   "mcpServers": {
     "aerotui": {
-      "command": "bun",
-      "args": ["run", "mcp"],
-      "cwd": "/path/to/aerotui"
+      "command": "/path/to/aerotui",
+      "args": ["--mcp"]
     }
   }
 }
@@ -360,16 +419,17 @@ aerotui/
 └── src/__tests__/         # 330+ test files (4,350+ tests)
 ```
 
-## Documentation
+## Documentation & Useful Links
 
 | Section | Contents |
 |---------|----------|
-| **Learn** (start here) | [**Panels guide**](docs/guides/PANELS_GUIDE.md) — a student's tour of every tab · [**The tools**](docs/guides/TOOLS.md) — XFOIL, NeuralFoil, OpenVSP, OpenFOAM, ParaView explained · [**Languages & performance**](docs/guides/LANGUAGES_AND_PERFORMANCE.md) — what's actually fast and what each language is for |
-| [Architecture](docs/architecture/) | [System design](docs/architecture/ARCHITECTURE.md), [TUI design](docs/architecture/tui-design.md), [Rendering](docs/architecture/rendering.md) |
-| [API](docs/api/) | [NeuralFoil](docs/api/neuralfoil-api.md), [XFOIL](docs/api/xfoil-api.md), [OpenVSP](docs/api/openvsp-api.md), [MCP](docs/api/mcp-server.md) |
-| [Reference](docs/reference/) | [Commands](docs/reference/commands.md), [Keybindings](docs/reference/keybindings.md) |
-| [Guides](docs/guides/) | [Panels](docs/guides/PANELS_GUIDE.md), [Tools](docs/guides/TOOLS.md), [Languages & performance](docs/guides/LANGUAGES_AND_PERFORMANCE.md), [Quick reference](docs/guides/QUICK_REFERENCE.md), [Git & version control](docs/guides/GIT.md), [AI agent setup](docs/guides/AI_AGENT_INTEGRATION.md), [OpenVSP install](docs/guides/openvsp-integration-guide.md) |
-| [Roadmap](docs/roadmap/) | [Full release roadmap](docs/roadmap/RELEASE_ROADMAP.md), [Historical development plan](docs/roadmap/ROADMAP.md), [Quality plan](docs/roadmap/QUALITY_PLAN.md) |
+| **Project Home** | [**Live Website**](https://sebishogun.github.io/Aerotui/) · [**Latest Releases**](https://github.com/sebishogun/Aerotui/releases/latest) · [**Issues & Feedback**](https://github.com/sebishogun/Aerotui/issues) · [**Contributing**](./CONTRIBUTING.md) · [**Security Policy**](./SECURITY.md) |
+| **Learn (Start Here)** | [**21-Module Course (Markdown)**](docs/learn/) · [**Panels Guide**](docs/guides/PANELS_GUIDE.md) — tour of every tab · [**The Tools**](docs/guides/TOOLS.md) — XFOIL, NeuralFoil, OpenVSP, OpenFOAM, ParaView explained · [**Languages & Performance**](docs/guides/LANGUAGES_AND_PERFORMANCE.md) |
+| **Guides & Setup** | [**Quick Reference**](docs/guides/QUICK_REFERENCE.md) · [**Native Linux Install**](docs/guides/native-linux-installation.md) · [**Windows Install**](docs/guides/native-windows-installation.md) · [**OpenVSP Setup**](docs/guides/openvsp-integration-guide.md) · [**OpenFOAM Setup**](docs/guides/openfoam-setup.md) · [**SU2 Setup**](docs/guides/su2-setup.md) · [**AI Agent / MCP Setup**](docs/guides/AI_AGENT_INTEGRATION.md) · [**Git Workflow**](docs/guides/GIT.md) |
+| **Reference** | [**Commands**](docs/reference/commands.md) · [**Keybindings**](docs/reference/keybindings.md) · [**CFD CLI**](docs/guides/cfd-cli.md) |
+| **Architecture & API** | [**System Design**](docs/architecture/ARCHITECTURE.md) · [**TUI Design**](docs/architecture/tui-design.md) · [**Rendering**](docs/architecture/rendering.md) · [**NeuralFoil API**](docs/api/neuralfoil-api.md) · [**XFOIL API**](docs/api/xfoil-api.md) · [**OpenVSP API**](docs/api/openvsp-api.md) · [**MCP Server (59 Tools)**](docs/api/mcp-server.md) |
+| **Roadmap & Security** | [**Release Roadmap**](docs/roadmap/RELEASE_ROADMAP.md) · [**Quality Plan**](docs/roadmap/QUALITY_PLAN.md) · [**Historical Roadmap**](docs/roadmap/ROADMAP.md) · [**Security Threat Model**](docs/security/threat-model.md) · [**Audit Ledger**](docs/security/audit-2026-09.md) |
+| **Upstream Ecosystem** | [XFOIL (MIT)](https://web.mit.edu/drela/Public/web/xfoil/) · [NeuralFoil](https://github.com/peterdsharpe/NeuralFoil) · [OpenVSP](https://openvsp.org/) · [OpenFOAM](https://openfoam.org/) · [SU2](https://su2code.github.io/) · [CalculiX](https://www.calculix.de/) · [OpenTUI](https://github.com/sst/opentui) · [Ghostty](https://ghostty.org/) |
 
 ## Development
 
@@ -405,8 +465,10 @@ bun run mcp          # Start MCP server
 | npm package | 🚧 Not published — run from source or grab a binary from [Releases](https://github.com/sebishogun/Aerotui/releases/latest) |
 
 Run `aerotui doctor` to see exactly what's available on your machine. CI and
-releases run on a self-hosted runner (no GitHub-hosted minutes). See
-[QUALITY_PLAN.md](docs/roadmap/QUALITY_PLAN.md) for the detailed tracker.
+cross-platform releases run on GitHub-hosted Linux, macOS, and Windows runners.
+See the [website](https://sebishogun.github.io/Aerotui/),
+[RELEASE_ROADMAP.md](docs/roadmap/RELEASE_ROADMAP.md), and
+[QUALITY_PLAN.md](docs/roadmap/QUALITY_PLAN.md) for current scope and progress.
 
 ## License
 

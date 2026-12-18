@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AeroTUI — Aerodynamic Analysis in Your Terminal</title>
+  <meta name="description" content="Keyboard-first terminal UI, headless CLI, and 59-tool MCP server for aerodynamic analysis — XFOIL, NeuralFoil, OpenVSP, and experimental OpenFOAM/SU2 CFD. Active work in progress.">
+  <meta name="theme-color" content="#060913">
+  <meta property="og:title" content="AeroTUI — Aerodynamic Analysis in Your Terminal">
+  <meta property="og:description" content="Fast, keyboard-driven aerodynamic analysis in the terminal. XFOIL, NeuralFoil, OpenVSP 3D, CalculiX FEA, built-in Learn course, CLI, and 59 MCP tools.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://sebishogun.github.io/Aerotui/">
+  <meta property="og:image" content="https://sebishogun.github.io/Aerotui/screenshots/vsp-3d-solid.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="grid-backdrop" aria-hidden="true"></div>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="AeroTUI home">
+        <span class="brand-glyph" aria-hidden="true">&gt;_</span>
+        <span class="brand-name">AeroTUI</span>
+        <span class="badge badge-wip" title="Active work in progress">WIP</span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="#install">Install</a>
+        <a href="#features">Features</a>
+        <a href="#screenshots">Screenshots</a>
+        <a href="#onboarding">Onboarding</a>
+        <a href="#status">Status</a>
+        <a href="https://github.com/sebishogun/Aerotui/tree/main/docs/learn" target="_blank" rel="noopener">Learn</a>
+        <a class="nav-cta" href="https://github.com/sebishogun/Aerotui" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container">
+        <div class="wip-banner" role="note">
+          <span class="status-dot status-amber" aria-hidden="true"></span>
+          <span>
+            <strong>Active work in progress.</strong>
+            2D airfoil analysis (NeuralFoil &amp; XFOIL), geometry design, OpenVSP 3D, CLI, Learn course, and 59 MCP tools are usable today; OpenFOAM/SU2 CFD and AI Chat remain experimental.
+          </span>
+        </div>
+
+        <div class="hero-copy">
+          <h1>Aerodynamic analysis,<br>built for the terminal.</h1>
+          <p class="hero-lead">
+            AeroTUI is a fast, keyboard-first terminal workspace, headless CLI, and MCP server uniting
+            <strong>NeuralFoil</strong>, <strong>XFOIL</strong>, <strong>OpenVSP</strong>, and experimental
+            <strong>OpenFOAM / SU2 CFD</strong> — with native Kitty &amp; Sixel graphics and zero GUI context-switching.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://github.com/sebishogun/Aerotui/releases/latest" target="_blank" rel="noopener">
+              Download Latest Release
+            </a>
+            <a class="btn btn-secondary" href="#install">
+              Quickstart &amp; Install
+            </a>
+            <a class="btn btn-ghost" href="https://github.com/sebishogun/Aerotui#readme" target="_blank" rel="noopener">
+              Documentation &rarr;
+            </a>
+          </div>
+          <div class="hero-meta">
+            <span>Linux &middot; macOS &middot; Windows</span>
+            <span class="sep" aria-hidden="true">/</span>
+            <span>MIT License</span>
+            <span class="sep" aria-hidden="true">/</span>
+            <span>Standalone binary &mdash; no Bun or Zig required</span>
+          </div>
+        </div>
+
+        <!-- Ghostty-style interactive terminal showcase -->
+        <div class="terminal-window hero-terminal" aria-label="Interactive AeroTUI terminal preview">
+          <div class="terminal-titlebar">
+            <div class="window-dots" aria-hidden="true">
+              <span class="dot dot-close"></span>
+              <span class="dot dot-min"></span>
+              <span class="dot dot-max"></span>
+            </div>
+            <div class="terminal-tabs" role="tablist" aria-label="Hero airfoil preset">
+              <button type="button" class="term-tab active" data-airfoil="2412" role="tab" aria-selected="true">NACA 2412</button>
+              <button type="button" class="term-tab" data-airfoil="0012" role="tab" aria-selected="false">NACA 0012</button>
+              <button type="button" class="term-tab" data-airfoil="4415" role="tab" aria-selected="false">NACA 4415</button>
+              <button type="button" class="term-tab" data-airfoil="6409" role="tab" aria-selected="false">NACA 6409</button>
+            </div>
+            <div class="terminal-version">AeroTUI &middot; interactive preview</div>
+          </div>
+
+          <div class="tui-tabbar" aria-hidden="true">
+            <span class="tui-tab tui-tab-active">&gt; [1] Airfoils</span>
+            <span class="tui-tab">[2] Analysis</span>
+            <span class="tui-tab">[3] Design</span>
+            <span class="tui-tab">[4] VSP</span>
+            <span class="tui-tab">[5] CFD <em class="dev-tag">&middot;dev</em></span>
+            <span class="tui-tab">[6] Vault</span>
+            <span class="tui-tab">[7] Chat <em class="dev-tag">&middot;dev</em></span>
+            <span class="tui-tab">[8] Git</span>
+          </div>
+
+          <div class="tui-body">
+            <aside class="tui-pane tui-pane-left">
+              <div class="pane-label">Browser</div>
+              <div class="tui-search">/ filter 1,500+ UIUC airfoils&hellip;</div>
+              <ul class="airfoil-list" id="hero-airfoil-list">
+                <li><button type="button" class="af-item active" data-airfoil="2412"><span class="af-name">&diams; NACA 2412</span><span class="af-meta">t/c=12.0% camber=2.0%</span></button></li>
+                <li><button type="button" class="af-item" data-airfoil="0012"><span class="af-name">&nbsp; NACA 0012</span><span class="af-meta">t/c=12.0% symmetric</span></button></li>
+                <li><button type="button" class="af-item" data-airfoil="4415"><span class="af-name">&nbsp; NACA 4415</span><span class="af-meta">t/c=15.0% camber=4.0%</span></button></li>
+                <li><button type="button" class="af-item" data-airfoil="6409"><span class="af-name">&nbsp; NACA 6409</span><span class="af-meta">t/c=9.0% camber=6.0%</span></button></li>
+              </ul>
+              <div class="alpha-control">
+                <div class="alpha-header">
+                  <span>Angle of attack (&alpha;)</span>
+                  <strong id="alpha-readout">+5.0&deg;</strong>
+                </div>
+                <div class="alpha-bar-row">
+                  <button type="button" class="mini-btn" id="alpha-dec" aria-label="Decrease angle of attack">j / -</button>
+                  <input type="range" id="alpha-slider" min="-4" max="15" step="0.5" value="5" aria-label="Angle of attack in degrees">
+                  <button type="button" class="mini-btn" id="alpha-inc" aria-label="Increase angle of attack">k / +</button>
+                </div>
+              </div>
+            </aside>
+
+            <div class="tui-pane tui-pane-main">
+              <div class="pane-label pane-label-active">Main &mdash; Kitty/Sixel Flow Preview</div>
+              <div class="canvas-wrap">
+                <canvas id="airfoil-canvas" width="640" height="320" aria-label="Animated airfoil and flow streamlines"></canvas>
+              </div>
+              <div class="canvas-footer">
+                <span id="canvas-caption">NACA 2412 &middot; Re = 1.0&times;10&#8310; &middot; M = 0.00</span>
+                <span class="canvas-hint">Drag slider or press <kbd>[</kbd>/<kbd>]</kbd> to pitch</span>
+              </div>
+            </div>
+
+            <aside class="tui-pane tui-pane-right">
+              <div class="pane-label">Results</div>
+              <div class="metric-block">
+                <div class="metric-row"><span>C<sub>L</sub></span><strong id="metric-cl" class="val-green">0.768</strong></div>
+                <div class="metric-row"><span>C<sub>D</sub></span><strong id="metric-cd">0.0068</strong></div>
+                <div class="metric-row"><span>C<sub>M</sub></span><strong id="metric-cm">-0.052</strong></div>
+                <div class="metric-row"><span>L / D</span><strong id="metric-ld" class="val-blue">112.9</strong></div>
+                <div class="metric-row"><span>Regime</span><strong id="metric-regime">Attached</strong></div>
+              </div>
+              <div class="results-divider"></div>
+              <div class="results-keys">
+                <div><kbd>a</kbd> quick point</div>
+                <div><kbd>p</kbd> polar sweep</div>
+                <div><kbd>e</kbd> export xlsx/py</div>
+                <div><kbd>Shift+L</kbd> learn course</div>
+                <div><kbd>:start</kbd> exercises</div>
+              </div>
+            </aside>
+          </div>
+
+          <div class="tui-statusbar">
+            <div class="status-left">
+              <span class="mode-pill">NORMAL</span>
+              <span id="status-airfoil">[airfoils] &middot; NACA 2412</span>
+              <span class="engine-pill">&#9881; auto&rarr;neuralfoil (~0.9ms)</span>
+            </div>
+            <div class="status-right">
+              <span>j/k:nav</span>
+              <span>h/l:panels</span>
+              <span>1-8:tabs</span>
+              <span>::cmd</span>
+              <span>?:help</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="install" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="eyebrow">01 / Install</div>
+          <h2>Up and running in 30 seconds</h2>
+          <p>Grab a prebuilt standalone binary (no Bun or Zig needed) or build from source. Works immediately with the built-in analytical estimator; add XFOIL, NeuralFoil, OpenVSP, or OpenFOAM whenever you want higher fidelity.</p>
+        </div>
+
+        <div class="install-panel">
+          <div class="install-tabs" role="tablist" aria-label="Install method">
+            <button type="button" class="install-tab active" data-install="linux" role="tab" aria-selected="true">Linux (prebuilt)</button>
+            <button type="button" class="install-tab" data-install="macos" role="tab" aria-selected="false">macOS (prebuilt)</button>
+            <button type="button" class="install-tab" data-install="windows" role="tab" aria-selected="false">Windows (prebuilt)</button>
+            <button type="button" class="install-tab" data-install="source" role="tab" aria-selected="false">From Source (Bun)</button>
+          </div>
+
+          <div class="install-body">
+            <div class="install-pane active" data-install-pane="linux">
+              <div class="code-box">
+                <pre><code id="code-linux"># Download Linux x64 binary + SHA256SUMS from GitHub Releases
+curl -fsSLO https://github.com/sebishogun/Aerotui/releases/latest/download/aerotui-linux-x64
+curl -fsSLO https://github.com/sebishogun/Aerotui/releases/latest/download/SHA256SUMS
+sha256sum --ignore-missing --check SHA256SUMS
+chmod +x aerotui-linux-x64 &amp;&amp; ./aerotui-linux-x64 doctor</code></pre>
+                <button type="button" class="copy-btn" data-copy="code-linux">Copy</button>
+              </div>
+              <p class="install-note">Linux ARM64 (<code>aerotui-linux-arm64</code>) and <code>install-native-linux.sh</code> are published alongside every release.</p>
+            </div>
+
+            <div class="install-pane" data-install-pane="macos">
+              <div class="code-box">
+                <pre><code id="code-macos"># Apple Silicon (use aerotui-darwin-x64 on Intel Macs)
+curl -fsSLO https://github.com/sebishogun/Aerotui/releases/latest/download/aerotui-darwin-arm64
+curl -fsSLO https://github.com/sebishogun/Aerotui/releases/latest/download/SHA256SUMS
+shasum -a 256 --ignore-missing -c SHA256SUMS
+chmod +x aerotui-darwin-arm64 &amp;&amp; ./aerotui-darwin-arm64 doctor</code></pre>
+                <button type="button" class="copy-btn" data-copy="code-macos">Copy</button>
+              </div>
+              <p class="install-note">Native <code>arm64</code> and <code>x64</code> builds are verified on macOS runners before publication.</p>
+            </div>
+
+            <div class="install-pane" data-install-pane="windows">
+              <div class="code-box">
+                <pre><code id="code-windows"># PowerShell — download standalone Windows x64 binary
+Invoke-WebRequest https://github.com/sebishogun/Aerotui/releases/latest/download/aerotui-windows-x64.exe -OutFile aerotui.exe
+.\aerotui.exe doctor
+.\aerotui.exe analyze "NACA 2412" -a 5 -r 1e6</code></pre>
+                <button type="button" class="copy-btn" data-copy="code-windows">Copy</button>
+              </div>
+              <p class="install-note">Verify against <code>SHA256SUMS</code> with <code>Get-FileHash .\aerotui.exe -Algorithm SHA256</code>. Windows Terminal recommended for Unicode/graphics.</p>
+            </div>
+
+            <div class="install-pane" data-install-pane="source">
+              <div class="code-box">
+                <pre><code id="code-source"># Requires Bun 1.3.14+, Git, and tar (with xz)
+git clone https://github.com/sebishogun/Aerotui.git
+cd Aerotui
+bun install --frozen-lockfile
+bun run dev          # launch TUI (or `bun run build` for standalone ./aerotui)</code></pre>
+                <button type="button" class="copy-btn" data-copy="code-source">Copy</button>
+              </div>
+              <p class="install-note">First <code>bun install</code> prepares a checksum-verified OpenTUI native library and caches it for future builds.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="eyebrow">02 / Architecture</div>
+          <h2>One terminal. Full aerodynamic loop.</h2>
+          <p>Designed around Neovim and lazygit ergonomics — keep your hands on the keyboard from first airfoil sketch to polar export, 3D lofting, and AI-assisted scripts.</p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card">
+            <div class="card-tag">TUI &middot; OpenTUI + SolidJS</div>
+            <h3>Keyboard-first, zero clutter</h3>
+            <p>8 tabs, vim motions (<code>j/k/h/l</code>, <code>/</code>, <code>:</code>, <code>?</code>), three-state panel focus, persistent session state, and Kitty/Sixel graphics with automatic ASCII/braille fallback.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="card-tag">2D Solvers &middot; Multi-Fidelity</div>
+            <h3>NeuralFoil, XFOIL &amp; fallback</h3>
+            <p>Start immediately with the zero-dependency analytical estimator, add the managed NeuralFoil ML bridge (~0.9ms/point), or validate viscous drag, C<sub>p</sub>, and boundary layers with real XFOIL.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="card-tag">Geometry &middot; Git-Versioned</div>
+            <h3>Design, optimize &amp; compare</h3>
+            <p>GDES-style thickness, camber, flap, TE gap, and blending controls; MDES/QDES inverse design; genetic optimization; and git-backed design history with overlaid side-by-side diffs.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="card-tag">3D &middot; OpenVSP + CalculiX</div>
+            <h3>Wings, VSPAERO &amp; FEA</h3>
+            <p>Loft multi-section wings and full aircraft via OpenVSP, run VSPAERO sweeps, inspect rotatable solid/wireframe models in-terminal, and size wing structures with CalculiX FEA.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="card-tag">Automation &middot; CLI + MCP</div>
+            <h3>Headless CLI &amp; 59 MCP tools</h3>
+            <p>Script single points, sweeps, exports (<code>.xlsx</code>, <code>.csv</code>, <code>.py</code> matplotlib, XFOIL <code>.plr</code>), or expose all 59 aerodynamic tools over stdio MCP to Claude Code and OpenCode.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="card-tag">Education &middot; Offline &amp; Free</div>
+            <h3>Built-in 21-module Learn course</h3>
+            <p>Press <code>Shift+L</code> for a free offline aerospace curriculum — from math foundations and boundary layers to solver manuals — complete with diagrams, worked problems, and exportable notes.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="screenshots" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="eyebrow">03 / Screenshots</div>
+          <h2>Real terminal output, not mockups</h2>
+          <p>Every view renders directly inside your terminal using Kitty or Sixel graphics protocols, degrading gracefully to Unicode braille and ASCII everywhere else.</p>
+        </div>
+
+        <div class="gallery-controls" role="tablist" aria-label="Screenshot selector">
+          <button type="button" class="gallery-tab active" data-shot="vsp" role="tab" aria-selected="true">[1] OpenVSP 3D</button>
+          <button type="button" class="gallery-tab" data-shot="cfd" role="tab" aria-selected="false">[2] OpenFOAM CFD (dev)</button>
+          <button type="button" class="gallery-tab" data-shot="airfoils" role="tab" aria-selected="false">[3] Airfoils Browser</button>
+          <button type="button" class="gallery-tab" data-shot="design" role="tab" aria-selected="false">[4] Design (GDES)</button>
+          <button type="button" class="gallery-tab" data-shot="command" role="tab" aria-selected="false">[5] Command Mode</button>
+          <button type="button" class="gallery-tab" data-shot="help" role="tab" aria-selected="false">[6] Help Overlay</button>
+        </div>
+
+        <figure class="terminal-window gallery-frame">
+          <div class="terminal-titlebar">
+            <div class="window-dots" aria-hidden="true">
+              <span class="dot dot-close"></span>
+              <span class="dot dot-min"></span>
+              <span class="dot dot-max"></span>
+            </div>
+            <div class="gallery-title" id="gallery-title">OpenVSP 3D — solid-shaded sailplane geometry rendered in-terminal</div>
+            <div class="terminal-version">Kitty / Sixel</div>
+          </div>
+          <div class="gallery-stage">
+            <img id="gallery-img" src="./screenshots/vsp-3d-solid.png" alt="OpenVSP 3D solid-shaded sailplane geometry rendered inside AeroTUI" loading="eager">
+          </div>
+          <figcaption class="gallery-caption" id="gallery-caption">
+            Rotate 3D OpenVSP models in place, toggle wireframe/solid shading, and launch VSPAERO sweeps or CalculiX FEA without leaving the terminal.
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="onboarding" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="eyebrow">04 / First 60 Seconds</div>
+          <h2>From zero to your first polar</h2>
+          <p>AeroTUI preselects NACA 2412 on first launch and ships an offline exercise chooser (<code>:start</code>) so you can learn the workflow before installing a single external solver.</p>
+        </div>
+
+        <div class="onboarding-grid">
+          <div class="step-card">
+            <div class="step-num">01</div>
+            <h3>Inspect your environment</h3>
+            <p>Check which optional engines are installed and get exact per-OS setup hints.</p>
+            <pre><code>aerotui doctor
+aerotui doctor --all</code></pre>
+          </div>
+
+          <div class="step-card">
+            <div class="step-num">02</div>
+            <h3>Launch &amp; run your first sweep</h3>
+            <p>Open the TUI — press <code>a</code> for a point, <code>p</code> for a polar, <code>e</code> to export, or <code>:start</code> for guided exercises.</p>
+            <pre><code>aerotui
+# inside TUI:  a · p · :export xlsx · Shift+L · ?</code></pre>
+          </div>
+
+          <div class="step-card">
+            <div class="step-num">03</div>
+            <h3>Run headless CLI scripts</h3>
+            <p>Use the exact same standalone binary for automation, JSON output, and batch sweeps.</p>
+            <pre><code>aerotui analyze "NACA 2412" -a 5 -r 1e6 --json
+aerotui polar "NACA 2412" -e xfoil -o polar.xlsx</code></pre>
+          </div>
+
+          <div class="step-card">
+            <div class="step-num">04</div>
+            <h3>Connect to an AI agent (MCP)</h3>
+            <p>Expose all 59 aerodynamic tools over stdio to Claude Code, OpenCode, or any MCP client.</p>
+            <pre><code>{
+  "mcpServers": {
+    "aerotui": { "command": "aerotui", "args": ["--mcp"] }
+  }
+}</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="status" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="eyebrow">05 / Transparency</div>
+          <h2>Honest project status (Work in Progress)</h2>
+          <p>Aerodynamic tooling should never over-promise solver qualification. Here is exactly what is solid today versus what is actively under construction.</p>
+        </div>
+
+        <div class="status-table-wrap">
+          <table class="status-table">
+            <thead>
+              <tr>
+                <th>Area</th>
+                <th>Status</th>
+                <th>Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Core TUI, 1,500+ UIUC airfoils, fuzzy search, Vault</td>
+                <td><span class="pill pill-stable">Stable</span></td>
+                <td>Works out of the box with zero external dependencies</td>
+              </tr>
+              <tr>
+                <td>NeuralFoil &amp; XFOIL analysis, polars, Cp / BL, exports</td>
+                <td><span class="pill pill-stable">Stable</span></td>
+                <td>Analytical fallback built-in; install <code>xfoil</code> or run <code>aerotui neuralfoil install</code></td>
+              </tr>
+              <tr>
+                <td>Design tools (GDES), inverse design, GA optimizer, Compare</td>
+                <td><span class="pill pill-stable">Stable</span></td>
+                <td>Git-versioned design genealogy + Figure Studio exports</td>
+              </tr>
+              <tr>
+                <td>Headless CLI, <code>doctor</code>, 59 MCP tools, Learn course</td>
+                <td><span class="pill pill-stable">Stable</span></td>
+                <td>Single standalone binary for Linux, macOS, and Windows</td>
+              </tr>
+              <tr>
+                <td>OpenVSP 3D geometry, VSPAERO &amp; CalculiX FEA</td>
+                <td><span class="pill pill-beta">Usable</span></td>
+                <td>Requires local OpenVSP / CalculiX install; Wayland uses X11 fallback</td>
+              </tr>
+              <tr>
+                <td>CFD (OpenFOAM / SU2 steady RANS + C-grid mesh)</td>
+                <td><span class="pill pill-wip">Experimental</span></td>
+                <td>Diagnostic-only today; scientific verification qualification is in progress</td>
+              </tr>
+              <tr>
+                <td>AI Chat tab &amp; WebGPU 3D preview</td>
+                <td><span class="pill pill-wip">In Development</span></td>
+                <td>Flagged <code>&middot;dev</code> in the TUI; bring your own API key or local provider</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="status-links">
+          <a href="https://github.com/sebishogun/Aerotui/blob/main/docs/roadmap/RELEASE_ROADMAP.md" target="_blank" rel="noopener">Release Roadmap &rarr;</a>
+          <a href="https://github.com/sebishogun/Aerotui/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">Contributing Guide &rarr;</a>
+          <a href="https://github.com/sebishogun/Aerotui/issues" target="_blank" rel="noopener">Open Issues &amp; Feedback &rarr;</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <div class="footer-brand">AeroTUI</div>
+        <p class="footer-sub">MIT License &middot; Built with OpenTUI, SolidJS, and Bun &middot; Active work in progress.</p>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/sebishogun/Aerotui" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/sebishogun/Aerotui/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/sebishogun/Aerotui/tree/main/docs/learn" target="_blank" rel="noopener">Learn Course</a>
+        <a href="https://github.com/sebishogun/Aerotui/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">Contributing</a>
+        <a href="https://github.com/sebishogun/Aerotui/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

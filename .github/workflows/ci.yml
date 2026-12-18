@@ -1,9 +1,9 @@
-name: CI (self-hosted · docker)
+name: CI
 
-# Runs the full gate on the SELF-HOSTED runner inside a clean `oven/bun`
-# container with `--init` process reaping — isolated, reproducible, and free.
-# Bun packages, verified OpenTUI native artifacts, and the pinned PowerShell
-# archive persist in named Docker volumes so warm runs avoid cold rebuilds.
+# Runs the full gate on GitHub-hosted ubuntu-latest inside a clean `oven/bun`
+# container with `--init` process reaping — isolated, reproducible, and safe for
+# public pull requests. Bun packages, verified OpenTUI native artifacts, and the
+# pinned PowerShell archive are restored per-branch via actions/cache.
 
 on:
   push:
@@ -16,23 +16,15 @@ permissions:
 
 jobs:
   gate:
-    name: full gate (docker · self-hosted)
-    runs-on: [self-hosted, linux]
+    name: full gate (docker · ubuntu-latest)
+    runs-on: ubuntu-latest
     container:
       image: oven/bun:1.3.14
       options: --init
-      volumes:
-        - aerotui-ci-bun-cache:/ci-bun-cache
-        - aerotui-ci-native-cache:/ci-native-cache
-        - aerotui-ci-powershell-cache:/ci-powershell-cache
     # The slim bun image defaults `run:` to sh; force bash for consistency.
     defaults:
       run:
         shell: bash
-    env:
-      # Persist Bun packages and checksum-verified OpenTUI native builds across runs.
-      BUN_INSTALL_CACHE_DIR: /ci-bun-cache
-      AEROTUI_NATIVE_CACHE: /ci-native-cache
     steps:
       # git must exist BEFORE checkout (the slim image ships without it),
       # python3 is required for Python execution/bridge tests, and
@@ -43,10 +35,27 @@ jobs:
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends git ca-certificates python3 tar xz-utils
           git config --global --add safe.directory '*'
+          mkdir -p "$HOME/.bun/install/cache" "$HOME/.cache/aerotui-native" "$HOME/.cache/aerotui-powershell"
+          {
+            echo "BUN_INSTALL_CACHE_DIR=$HOME/.bun/install/cache"
+            echo "AEROTUI_NATIVE_CACHE=$HOME/.cache/aerotui-native"
+            echo "AEROTUI_POWERSHELL_CACHE=$HOME/.cache/aerotui-powershell"
+          } >> "$GITHUB_ENV"
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+
+      - name: Cache Bun packages, native OpenTUI, and PowerShell archive
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.bun/install/cache
+            ~/.cache/aerotui-native
+            ~/.cache/aerotui-powershell
+          key: linux-ci-v1-${{ hashFiles('bun.lock', 'scripts/native-opentui-manifest.ts', 'scripts/native-opentui.ts', 'patches/opentui/**', 'scripts/ci/check-windows-installer.py') }}
+          restore-keys: |
+            linux-ci-v1-
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -75,8 +84,9 @@ jobs:
           set -euo pipefail
           cpus="$(nproc)"
           avail_gib="$(awk '/MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo)"
-          max_by_cpu=$(( cpus / 4 ))
-          max_by_mem=$(( (avail_gib - 12) / 4 ))
+          max_by_cpu=$(( cpus / 2 ))
+          if [ "$cpus" -gt 8 ]; then max_by_cpu=$(( cpus / 4 )); fi
+          max_by_mem=$(( avail_gib / 4 ))
           shard_jobs="$max_by_cpu"
           if [ "$max_by_mem" -lt "$shard_jobs" ]; then shard_jobs="$max_by_mem"; fi
           if [ "$shard_jobs" -lt 2 ]; then shard_jobs=2; fi
@@ -152,7 +162,7 @@ jobs:
           pids+=("$!")
           ( timeout 30s python3 scripts/e2e/test-focused-window.py ) >"$log_dir/focused-window.log" 2>&1 &
           pids+=("$!")
-          ( python3 scripts/ci/check-windows-installer.py --archive-cache /ci-powershell-cache --output "$win_out" ) >"$log_dir/windows-installer.log" 2>&1 &
+          ( python3 scripts/ci/check-windows-installer.py --archive-cache "$AEROTUI_POWERSHELL_CACHE" --output "$win_out" ) >"$log_dir/windows-installer.log" 2>&1 &
           pids+=("$!")
 
           verify_status=0

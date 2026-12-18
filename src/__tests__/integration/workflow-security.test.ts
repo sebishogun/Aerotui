@@ -10,6 +10,7 @@ const WORKFLOW_FILES = [
 	"ci.yml",
 	"cfd-qualification.yml",
 	"nightly-integration.yml",
+	"pages.yml",
 	"release.yml",
 	"release-full.yml",
 	"update-release-badge.yml",
@@ -26,6 +27,14 @@ const APPROVED_ACTION_PINS: Record<string, { sha: string; comment: string }> = {
 		sha: "fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09",
 		comment: "v5",
 	},
+	"actions/configure-pages": {
+		sha: "45bfe0192ca1faeb007ade9deae92b16b8254a0d",
+		comment: "v6.0.0",
+	},
+	"actions/deploy-pages": {
+		sha: "368f82528645a54fb793d4d04e342629a3f51346",
+		comment: "v5.0.1",
+	},
 	"actions/github-script": {
 		sha: "f28e40c7f34bde8b3046d885e986cb6290c5673b",
 		comment: "v7",
@@ -33,6 +42,10 @@ const APPROVED_ACTION_PINS: Record<string, { sha: string; comment: string }> = {
 	"actions/upload-artifact": {
 		sha: "ea165f8d65b6e75b540449e92b4886f43607fa02",
 		comment: "v4.6.2",
+	},
+	"actions/upload-pages-artifact": {
+		sha: "184611a949513b20f61dfa428290541c8711cfdf",
+		comment: "v5.0.1",
 	},
 	"actions/download-artifact": {
 		sha: "d3f86a106a0bac45b974a628896c90dbdf5c8093",
@@ -168,9 +181,12 @@ function parseJob(id: string, jobLines: string[]): JobInfo {
 	const optMatch = rawContent.match(/options:\s*([^\n]+)/);
 	if (optMatch) containerOptions = optMatch[1].trim();
 
-	const volMatches = rawContent.matchAll(/-\s+([^\n]+:[^\n]+)/g);
-	for (const m of volMatches) {
-		containerVolumes.push(m[1].trim());
+	const volumesBlock = rawContent.match(/ {6}volumes:\n((?: {8}-\s+[^\n]+\n?)+)/);
+	if (volumesBlock) {
+		for (const line of volumesBlock[1].split("\n")) {
+			const m = line.match(/^ {8}-\s+([^\n]+)/);
+			if (m) containerVolumes.push(m[1].trim());
+		}
 	}
 
 	const permsMatch = rawContent.match(/permissions:\n((?: {6}[a-z_-]+:\s*[a-z_-]+\n?)+)/i);
@@ -311,35 +327,34 @@ describe("workflow security and trust boundaries", () => {
 		}
 	});
 
-	test("ci.yml and nightly-integration.yml preserve private self-hosted runner contracts", () => {
+	test("all workflows run on GitHub-hosted runners with ephemeral isolation (zero self-hosted)", () => {
+		const ALLOWED_HOSTED_RUNNERS = new Set(["ubuntu-latest", "macos-latest", "windows-latest"]);
+		for (const wf of workflows) {
+			for (const [jobId, job] of wf.jobs) {
+				expect(
+					job.runsOn && ALLOWED_HOSTED_RUNNERS.has(job.runsOn),
+					`${wf.filename} job '${jobId}' must use a GitHub-hosted runner (got '${job.runsOn}')`,
+				).toBe(true);
+				expect(
+					job.containerVolumes,
+					`${wf.filename} job '${jobId}' must not mount persistent host Docker volumes`,
+				).toEqual([]);
+			}
+		}
+
 		const ci = workflowMap.get("ci.yml")!;
 		const nightly = workflowMap.get("nightly-integration.yml")!;
 
-		// ci.yml preserves pull_request trigger
+		// ci.yml preserves pull_request trigger and isolated --init container
 		expect(ci.raw, "ci.yml must retain pull_request trigger").toMatch(/pull_request:\s*$/m);
-
-		// runs-on: [self-hosted, linux]
 		const ciGate = ci.jobs.get("gate");
 		expect(ciGate, "ci.yml must have gate job").toBeDefined();
-		expect(ciGate?.runsOn, "ci.yml gate job must run on [self-hosted, linux]").toBe(
-			"[self-hosted, linux]",
-		);
+		expect(ciGate?.runsOn, "ci.yml gate job must run on ubuntu-latest").toBe("ubuntu-latest");
 		expect(ciGate?.containerOptions, "ci.yml gate job must retain --init").toBe("--init");
-		expect(
-			ciGate?.containerVolumes,
-			"ci.yml gate job must retain aerotui-ci-bun-cache:/ci-bun-cache",
-		).toContain("aerotui-ci-bun-cache:/ci-bun-cache");
-		expect(
-			ciGate?.containerVolumes,
-			"ci.yml gate job must mount aerotui-ci-native-cache:/ci-native-cache",
-		).toContain("aerotui-ci-native-cache:/ci-native-cache");
 
 		for (const [jobId, job] of nightly.jobs) {
 			expect(job.containerOptions, `nightly job '${jobId}' must reap native compiler descendants`).toBe("--init");
-			expect(
-				job.runsOn,
-				`nightly-integration.yml job '${jobId}' must run on [self-hosted, linux]`,
-			).toBe("[self-hosted, linux]");
+			expect(job.runsOn, `nightly-integration.yml job '${jobId}' must run on ubuntu-latest`).toBe("ubuntu-latest");
 		}
 	});
 
@@ -399,6 +414,14 @@ describe("workflow security and trust boundaries", () => {
 						"update-release-badge.yml update-badge job must have contents: write",
 					).toEqual({
 						contents: "write",
+					});
+				} else if (wf.filename === "pages.yml" && jobId === "deploy") {
+					expect(
+						perms,
+						"pages.yml deploy job must have pages: write and id-token: write",
+					).toEqual({
+						pages: "write",
+						"id-token": "write",
 					});
 				} else {
 					// All other jobs must have NO job-level write permissions
