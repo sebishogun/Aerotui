@@ -68,18 +68,18 @@ jobs:
       - name: Test
         timeout-minutes: 30
         # Run 8 isolated Bun shards with bounded parallelism (scaled to host CPU
-        # and available RAM, clamped to [2, 8]). Each shard exits cleanly and
+        # and available RAM, clamped to [2, 4]). Each shard exits cleanly and
         # releases its heap; all 8 shards run even if an earlier shard fails.
         run: |
           set -euo pipefail
           cpus="$(nproc)"
           avail_gib="$(awk '/MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo)"
-          max_by_cpu=$(( cpus / 2 ))
+          max_by_cpu=$(( cpus / 4 ))
           max_by_mem=$(( avail_gib / 4 ))
           shard_jobs="$max_by_cpu"
           if [ "$max_by_mem" -lt "$shard_jobs" ]; then shard_jobs="$max_by_mem"; fi
           if [ "$shard_jobs" -lt 2 ]; then shard_jobs=2; fi
-          if [ "$shard_jobs" -gt 8 ]; then shard_jobs=8; fi
+          if [ "$shard_jobs" -gt 4 ]; then shard_jobs=4; fi
           echo "Running 8 isolated shards with concurrency=$shard_jobs (cpus=$cpus, avail=${avail_gib}GiB)"
 
           log_dir="$(mktemp -d)"
