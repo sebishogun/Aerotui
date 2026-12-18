@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { readFile, writeFile } from "node:fs/promises";
 import { nativeBuildPlugin, prepareNative, recordEmbeddedLibraries, releaseTarget } from "./native-opentui";
 import { collectBuildInputs } from "./release/build-inputs";
+import { prepareWindowsVspaeroSupervisor } from "./windows/build-vspaero-supervisor";
 
 const targets = ["bun-linux-x64", "bun-linux-arm64", "bun-windows-x64", "bun-darwin-x64", "bun-darwin-arm64"] as const;
 const { values } = parseArgs({
@@ -24,7 +25,13 @@ const stopPreparation = () => preparation.abort(new Error("Build cancelled"));
 process.once("SIGINT", stopPreparation);
 process.once("SIGTERM", stopPreparation);
 process.once("SIGHUP", stopPreparation);
-const nativeArtifacts = await prepareNative(releaseTarget(values.target), preparation.signal).finally(() => {
+const resolvedTarget = releaseTarget(values.target);
+const [nativeArtifacts, winVspaeroSupervisor] = await Promise.all([
+	prepareNative(resolvedTarget, preparation.signal),
+	resolvedTarget === "bun-windows-x64"
+		? prepareWindowsVspaeroSupervisor(preparation.signal)
+		: Promise.resolve(null),
+]).finally(() => {
 	process.removeListener("SIGINT", stopPreparation);
 	process.removeListener("SIGTERM", stopPreparation);
 	process.removeListener("SIGHUP", stopPreparation);
@@ -41,7 +48,15 @@ const result = await Bun.build({
 	naming: { entry: "[name].[ext]" },
 	target: "bun",
 	plugins: [native.plugin, solidPlugin],
-	define: { __AEROTUI_COMPILED__: "true" },
+	define: {
+		__AEROTUI_COMPILED__: "true",
+		__AEROTUI_WIN32_VSPAERO_SUPERVISOR_B64__: winVspaeroSupervisor
+			? JSON.stringify(winVspaeroSupervisor.bytes.toString("base64"))
+			: "null",
+		__AEROTUI_WIN32_VSPAERO_SUPERVISOR_SHA256__: winVspaeroSupervisor
+			? JSON.stringify(winVspaeroSupervisor.sha256)
+			: "null",
+	},
 	minify: true,
 	metafile: !!values["build-inputs"],
 	compile: {

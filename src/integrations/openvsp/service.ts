@@ -14,7 +14,11 @@ import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { runCommandTreeArgv } from "../process-runner";
 import { parseVspaeroResults, VSPAERO_RESULT_CAPTURE } from "./vspaero-results";
 import { normalizeVspaeroConfig, type VSPAeroRequest, VSPAERO_CONFIG_PREPARE, VSPAERO_CONFIG_GEOMETRY_VERIFY, VSPAERO_CONFIG_SWEEP, VSPAERO_CONFIG_VERIFY } from "./vspaero-config";
-import { VSPAERO_SUPERVISION_SETUP, VSPAERO_SUPERVISION_VERIFY } from "./vspaero-supervision";
+import {
+	ensureWindowsVspaeroSupervisor,
+	VSPAERO_SUPERVISION_SETUP,
+	VSPAERO_SUPERVISION_VERIFY,
+} from "./vspaero-supervision";
 import { createSessionFileLock } from "./session-lock";
 import { inspectOpenVspRuntime, openVspEnvironment } from "./runtime-probe";
 import { invalidateOpenVSPProbe } from "../deps/probe-cache";
@@ -411,7 +415,7 @@ import json
 import openvsp as vsp
 
 # Load arguments
-with open('${safeArgsPath}', 'r') as f:
+with open('${safeArgsPath}', 'r', encoding='utf-8') as f:
     args = json.load(f)
 
 result = {"success": False, "data": None, "error": None}
@@ -425,7 +429,7 @@ except Exception as e:
     result["error"] = str(e)
 
 # Write result
-with open('${safeResultPath}', 'w') as f:
+with open('${safeResultPath}', 'w', encoding='utf-8') as f:
     json.dump(result, f)
 `;
 
@@ -907,7 +911,11 @@ ${VSPAERO_RESULT_CAPTURE}
 `;
 
 	try {
-		const result = await runVSPPythonScript<unknown>(script, { vspaero: config }, 300000, signal);
+		const winSupervisor =
+			process.platform === "win32" ? await ensureWindowsVspaeroSupervisor() : null;
+		const scriptArgs: Record<string, unknown> = { vspaero: config };
+		if (winSupervisor) scriptArgs.vspaero_supervisor = winSupervisor;
+		const result = await runVSPPythonScript<unknown>(script, scriptArgs, 300000, signal);
 		signal.throwIfAborted();
 		if (!result.success) return { ...result, data: undefined };
 		try { return { ...result, data: parseVspaeroResults(result.data, config) }; }

@@ -491,7 +491,7 @@ jobs:
           path: |
             ~/.bun/install/cache
             node_modules/.cache/aerotui-native
-          key: windows-x64-native-${{ hashFiles('bun.lock', 'scripts/native-opentui-manifest.ts', 'scripts/native-opentui.ts', 'patches/opentui/**') }}
+          key: windows-x64-native-${{ hashFiles('bun.lock', 'scripts/native-opentui-manifest.ts', 'scripts/native-opentui.ts', 'patches/opentui/**', 'scripts/windows/vspaero-supervisor.c', 'scripts/windows/build-vspaero-supervisor.ts') }}
           restore-keys: |
             windows-x64-native-
 
@@ -564,6 +564,17 @@ jobs:
             -Archive "$WIN_CANDIDATE\\aerotui-${RELEASE_VERSION}-windows-x64.zip" \
             -Version "$RELEASE_VERSION" \
             -ExpectedSha256 "$EXEC_SHA"
+          # Verify native Windows VSPAERO Job-Object supervisor (#388) outside the source tree.
+          SUP_OUT="$RUNNER_TEMP/vspaero-supervisor-verify.exe"
+          FAKE_OUT="$RUNNER_TEMP/fake-vspaero-solver-verify.exe"
+          bun run scripts/windows/build-vspaero-supervisor.ts --outfile "$SUP_OUT"
+          bun run scripts/windows/build-vspaero-supervisor.ts \
+            --source scripts/windows/test-fake-solver.c \
+            --outfile "$FAKE_OUT"
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$GITHUB_WORKSPACE/scripts/ci/test-windows-vspaero-supervisor.ps1")" \
+            -SupervisorExe "$(cygpath -w "$SUP_OUT")" \
+            -FakeSolverExe "$(cygpath -w "$FAKE_OUT")" \
+            -RepoRoot "$(cygpath -w "$GITHUB_WORKSPACE")"
           cp dist/aerotui-windows-x64.exe dist/release-stage/aerotui-windows-x64.exe
 
       - name: Upload Windows x64 release artifacts
