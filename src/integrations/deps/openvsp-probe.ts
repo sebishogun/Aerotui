@@ -7,7 +7,11 @@ import { createDependencyObservation, type DependencyCheck, type DependencyState
 import { executeOpenVspProbe, inspectOpenVspRuntime, openVspRuntimeCurrent } from "../openvsp/runtime-probe";
 import { normalizeVspaeroConfig, VSPAERO_CONFIG_PREPARE, VSPAERO_CONFIG_GEOMETRY_VERIFY, VSPAERO_CONFIG_SWEEP, VSPAERO_CONFIG_VERIFY } from "../openvsp/vspaero-config";
 import { VSPAERO_RESULT_CAPTURE, parseVspaeroResults } from "../openvsp/vspaero-results";
-import { VSPAERO_SUPERVISION_SETUP, VSPAERO_SUPERVISION_VERIFY } from "../openvsp/vspaero-supervision";
+import {
+	ensureWindowsVspaeroSupervisor,
+	VSPAERO_SUPERVISION_SETUP,
+	VSPAERO_SUPERVISION_VERIFY,
+} from "../openvsp/vspaero-supervision";
 import { VSPScriptBridge } from "../openvsp/script-bridge";
 import { scientificExecutableIdentity } from "../scientific-executable";
 
@@ -81,9 +85,27 @@ export function createOpenVspDependencyProbe(): DependencyProbe {
 		if (!await openVspRuntimeCurrent(facts, context.signal)) return observed("not-checked", "OpenVSP setup changed or inspection was cancelled");
 		if (context.mode === "detect") return observed("detected", "Present in the selected bridge environment; functional verification has not run");
 		if (context.mode !== "verify") throw new TypeError("Unknown dependency probe mode");
-		if (id === "vspaero" && process.platform === "win32") return observed("incompatible", "Windows VSPAERO exit verification is not implemented; this analysis route cannot yet be accepted");
+		const probeArgs: Record<string, unknown> = { vspaero: SOLVER_CONFIG };
+		if (id === "vspaero" && process.platform === "win32") {
+			let supervisorPath: string | null = null;
+			try {
+				supervisorPath = await ensureWindowsVspaeroSupervisor();
+			} catch (error) {
+				return observed(
+					"broken",
+					error instanceof Error ? error.message : "Windows VSPAERO native supervisor validation failed",
+				);
+			}
+			if (!supervisorPath) {
+				return observed(
+					"incompatible",
+					"Windows VSPAERO native supervisor executable is not available in this build; use a packaged Windows release or set AEROTUI_VSPAERO_SUPERVISOR",
+				);
+			}
+			probeArgs.vspaero_supervisor = supervisorPath;
+		}
 		const response = await executeOpenVspProbe(facts.pythonPath!, id === "vspaero" ? SOLVER_CHECK : GEOMETRY_CHECK,
-			{ vspaero: SOLVER_CONFIG }, context.signal, id === "vspaero" ? 30_000 : 15_000, 2 * 1024 * 1024);
+			probeArgs, context.signal, id === "vspaero" ? 30_000 : 15_000, 2 * 1024 * 1024);
 		const execution = response.execution;
 		if (context.signal.aborted || execution.cancelled || execution.timedOut || execution.spawnFailed || execution.outputLimitExceeded
 			|| !await openVspRuntimeCurrent(facts, context.signal)) return observed("not-checked", "OpenVSP verification was interrupted or the selected setup changed");

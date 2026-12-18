@@ -72,6 +72,7 @@ scripts/ci/test-macos-installer.py	8	pending
 scripts/ci/test-native-installer.py	8	pending
 scripts/ci/test-smoke-cleanup.py	8	pending
 scripts/ci/test-windows-installer.py	8	pending
+scripts/ci/test-windows-vspaero-supervisor.ps1	8	reviewed-clean
 scripts/dev/adapter-plot-preview.ts	8	pending
 scripts/dev/airfoil-fill-check.ts	8	pending
 scripts/dev/band-check.ts	8	pending
@@ -172,6 +173,9 @@ scripts/release/windows-installer/PrivateDirectory.cs	8	pending
 scripts/release/windows-installer/Transport.cs	8	pending
 scripts/release/windows-installer/install.ps1.tmpl	8	pending
 scripts/test_neuralfoil_socket_utils.py	3	pending
+scripts/windows/build-vspaero-supervisor.ts	8	reviewed-clean
+scripts/windows/test-fake-solver.c	8	reviewed-clean
+scripts/windows/vspaero-supervisor.c	8	reviewed-clean
 src/__tests__/ai/ai-cli-async-lookup.test.ts	7	pending
 src/__tests__/ai/chat-timeout.test.ts	7	pending
 src/__tests__/ai/claude-code-stream.test.ts	7	pending
@@ -381,6 +385,7 @@ src/__tests__/integrations/openvsp/session-lock.test.ts	3	pending
 src/__tests__/integrations/openvsp/temp-security.test.ts	3	reviewed-clean
 src/__tests__/integrations/openvsp/vsp-async-pipeline.test.ts	3	fixed
 src/__tests__/integrations/openvsp/vsp-install-download.test.ts	2	fixed
+src/__tests__/integrations/openvsp/vspaero-supervision.test.ts	3	reviewed-clean
 src/__tests__/integrations/package-manager.test.ts	5	pending
 src/__tests__/integrations/process-runner.test.ts	5	fixed
 src/__tests__/integrations/shared-inspection.test.ts	5	pending

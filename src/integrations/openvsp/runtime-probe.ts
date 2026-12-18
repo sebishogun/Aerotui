@@ -78,7 +78,7 @@ export async function executeOpenVspProbe(python: string, body: string, args: Re
 	const directory = await mkdtemp(join(tmpdir(), "aerotui-openvsp-check-"));
 	try {
 		await writeFile(join(directory, "args.json"), JSON.stringify(args), { mode: 0o600 });
-		await writeFile(join(directory, "check.py"), `import json, os, sys, time\nsys.dont_write_bytecode = True\nrun_dir = os.path.dirname(os.path.abspath(__file__))\nwith open(os.path.join(run_dir, 'args.json')) as source: args = json.load(source)\nresult = {}\ntry:\n${body.split("\n").map(line => `    ${line}`).join("\n")}\nexcept Exception:\n    result = {'problem': 'operation-failed'}\nwith open(os.path.join(run_dir, 'result.json'), 'w') as output: json.dump(result, output, allow_nan=False)\n`, { mode: 0o600 });
+		await writeFile(join(directory, "check.py"), `import json, os, sys, time\nsys.dont_write_bytecode = True\nrun_dir = os.path.dirname(os.path.abspath(__file__))\nwith open(os.path.join(run_dir, 'args.json'), encoding='utf-8') as source: args = json.load(source)\nresult = {}\ntry:\n${body.split("\n").map(line => `    ${line}`).join("\n")}\nexcept Exception:\n    result = {'problem': 'operation-failed'}\nwith open(os.path.join(run_dir, 'result.json'), 'w', encoding='utf-8') as output: json.dump(result, output, allow_nan=False)\n`, { mode: 0o600 });
 		const execution = await runCommandTreeArgv({ args: [python, join(directory, "check.py")], cwd: process.cwd(), signal,
 			timeout, killGraceMs: 150, maxOutputBytes: maximumOutputBytes, stdin: "ignore",
 			env: { ...openVspEnvironment(), DISPLAY: "", WAYLAND_DISPLAY: "" } });
