@@ -12,6 +12,9 @@
 
 | File | Purpose |
 |------|---------|
+| `src/ai/tools.ts` | Shared native tool-calling types (`ToolSafetyTier`, `ToolApprovalPolicy`, `ChatToolRuntime`) |
+| `src/chat/tool-runtime.ts` | Built-in bounded in-process AeroTUI tools (`list_airfoils`, `analyze_airfoil`, `generate_polar`, `compare_airfoils`, `vault_list_polars`, `vault_save_polar`) and approval policy helpers |
+| `src/chat/llm-commands.ts` | Direct LLM slash commands (`/context`, `/model`, `/tools`, `/export`, `/clear`, `/help`) and Markdown transcript export |
 | `src/chat/artifacts.ts` | Artifact types, capture pipeline, compression, restore helpers |
 | `src/chat/artifact-render.ts` | Pure helpers: pair labels, diff-block headers, stage grouping |
 | `src/chat/search.ts` | Full-history search index (per-session, cached, debounced) |
@@ -129,6 +132,22 @@ not claim full Vim emulation. Counts saturate at `2_147_483_647`. Explicit
 counted puts above 4 MiB of UTF-16 text are rejected atomically, while an
 uncounted register put retains its existing unrestricted behavior. See
 `docs/reference/keybindings.md` for the command matrix.
+
+## Native LLM Tool Calling & Interactive Approval
+
+Direct LLM providers (Anthropic Claude, OpenAI, Google Gemini, and OpenAI-compatible local servers) receive six bounded in-process AeroTUI tools tagged by safety tier:
+
+- `read-only`: `list_airfoils`, `vault_list_polars`
+- `compute`: `analyze_airfoil`, `generate_polar`, `compare_airfoils`
+- `mutating`: `vault_save_polar`
+
+Approval policy is controlled via `/tools [ask|auto|off]` (default: `ask`):
+
+- `ask`: prompts interactively before every tool call (`[y/Enter] Allow`, `[a] Auto read/analysis`, `[n/Esc] Deny`).
+- `auto-read`: auto-approves `read-only` and `compute` calls while **always** prompting for `mutating` vault writes.
+- `off`: disables tool definitions on LLM requests.
+
+Tool outputs and denials are recorded as provenance lines (`⚙` / `⊘` / `✗`) on the persisted assistant message, and local OpenAI-compatible servers that reject the `tools` parameter with HTTP 400/422 fall back automatically to plain streaming chat.
 
 ## Storage and Lifecycle
 

@@ -88,7 +88,8 @@ When the user provides context about their current airfoil or analysis:
 - Suggest improvements or alternatives when relevant
 
 Keep responses concise but informative. Use markdown formatting for clarity.
-When discussing numerical values, be precise and reference the actual data provided.`;
+When discussing numerical values, be precise and reference the actual data provided.
+When AeroTUI tools are available, invoke them to compute exact aerodynamic coefficients, polars, comparisons, or vault queries instead of guessing numbers; if a user denies a tool call, explain what you would have run and continue helpfully.`;
 
 // =============================================================================
 // Context Formatting

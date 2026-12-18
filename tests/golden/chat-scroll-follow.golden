@@ -3,9 +3,9 @@
 # T|row|text (spaces preserved) · F|row|col:fghex:bghex:attr:width runs
 
 T|0|                                                                                                                        
-T|1| AI Assistant · WIP                                                                                               [INS] 
+T|1| AI Assistant                                                                                                     [INS] 
 T|2| Ollama                                                                                                                 
-T|3| Experimental AI integration.                                                                                           
+T|3| AI aerodynamics assistant.                                                                                             
 T|4|                                                                                                                        
 T|5| You                                                                                                                    
 T|6| msg 13 — reply number 13 with enough text to wrap                                                                      
@@ -43,9 +43,9 @@ T|37| [I] ┌──────────────────────�
 T|38| l → focuss· Enter →otypee· Alt+V or click [VIM] to toggle vim · / → search                                    │        
 T|39|     └─────────────────────────────────────────────────────────────────────────────────────────────────────────┘        
 F|0|0:ffffff:000000:0:120
-F|1|0:ffffff:000000:0:1 1:00aaff:000000:1:13 14:ffaa00:000000:1:5 19:ffffff:000000:0:95 114:777777:000000:1:5 119:ffffff:000000:0:1
+F|1|0:ffffff:000000:0:1 1:00aaff:000000:1:12 13:ffffff:000000:0:101 114:777777:000000:1:5 119:ffffff:000000:0:1
 F|2|0:ffffff:000000:0:1 1:00ff88:000000:0:6 7:ffffff:000000:0:113
-F|3|0:ffffff:000000:0:1 1:888888:000000:0:28 29:ffffff:000000:0:91
+F|3|0:ffffff:000000:0:1 1:888888:000000:0:26 27:ffffff:000000:0:93
 F|4|0:ffffff:000000:0:120
 F|5|0:ffffff:000000:0:1 1:00aaff:000000:1:3 4:ffffff:000000:0:116
 F|6|0:ffffff:000000:0:120

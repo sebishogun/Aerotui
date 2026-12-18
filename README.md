@@ -9,7 +9,7 @@
 [![Bun](https://img.shields.io/badge/runtime-Bun-fbf0df?style=flat-square&logo=bun&logoColor=black)](https://bun.sh)
 
 > [!NOTE]
-> **Active work in progress.** AeroTUI is under active development. Core 2D analysis (analytical fallback, NeuralFoil, XFOIL), geometry design & git history, OpenVSP 3D, the offline 21-module Learn course, headless CLI, and 59 MCP tools are usable today. OpenFOAM / SU2 CFD (`diagnostic-only`) and the AI Chat tab are experimental and marked `·dev` in the TUI. See [Status](#status) and the [Release Roadmap](docs/roadmap/RELEASE_ROADMAP.md) for the exact breakdown.
+> **Active work in progress.** AeroTUI is under active development. Core 2D analysis (analytical fallback, NeuralFoil, XFOIL), geometry design & git history, OpenVSP 3D, multi-provider AI Chat with interactive tool-call approval, the offline 21-module Learn course, headless CLI, and 59 MCP tools are usable today. OpenFOAM / SU2 CFD (`diagnostic-only`) is experimental and marked `·dev` in the TUI. See [Status](#status) and the [Release Roadmap](docs/roadmap/RELEASE_ROADMAP.md) for the exact breakdown.
 
 **[Website](https://sebishogun.github.io/Aerotui/)** · **[Philosophy](#philosophy)** · **[Visual Walkthrough](#visual-walkthrough--how-to-use-aerotui)** · **[Install](#install)** · **[First 60 Seconds](#first-60-seconds-onboarding)** · **[Built-in Learn Course](#learn--a-free-aerodynamics-course-built-into-the-app)** · **[Status](#status)**
 
@@ -76,7 +76,10 @@ AeroTUI is a lazygit-style terminal application for airfoil analysis and design,
 - **Polar vault**: save, compare, and export analysis results (JSON, CSV,
   XFOIL `.plr` interop with XFLR5/pyXFOIL).
 - **59 MCP tools**: full AI agent integration via Model Context Protocol
-- **AI chat tab**: direct LLM conversation with Claude/OpenCode integration
+- **AI chat tab**: multi-provider LLM chat (Anthropic, OpenAI, Gemini, Ollama,
+  llama.cpp, LM Studio, vLLM) and AI CLI agents (OpenCode, Crush, pi, Claude
+  Code) with live workspace context, `/context`/`/model`/`/tools`/`/export`
+  commands, and interactive tool-call approval
 - **Vim-style UX**: `j/k` navigation, `/` search, `:` command mode with live
   preview, `?` help, three-state panel focus (Enter locks a panel, Esc frees)
 - **CLI mode**: headless analysis without the TUI
@@ -456,7 +459,7 @@ bun run mcp          # Start MCP server
 | Vault — save / compare / export polars | ✅ Stable |
 | Graphics — Kitty/Sixel previews, polar plots, boundary-layer panel | ✅ Stable |
 | MCP server (59 tools) | ✅ Stable — bring your own API key |
-| AI chat tab | 🧪 Beta / in development — bring your own API key |
+| AI chat tab | ✅ Stable — bring your own API key or local LLM / AI CLI |
 | CLI — analyze, polar, cp, bl, vault, design, batch, `doctor` | ✅ Stable |
 | OpenVSP — 3D geometry + VSPAERO | 🟡 Works; needs OpenVSP installed (Wayland needs the X11 fallback) |
 | CFD (OpenFOAM / SU2 RANS) — C-grid mesh + CFD tab + engine | 🧪 Experimental / diagnostic-only — needs OpenFOAM or SU2 installed |

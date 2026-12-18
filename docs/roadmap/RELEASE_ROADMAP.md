@@ -22,7 +22,7 @@ AeroTUI ships as **one standalone executable** (`aerotui`) that runs the full Te
 ### Tier 2 — Beta / Experimental (usable, honestly badged)
 - **CFD (OpenFOAM & SU2 — low-speed steady RANS):** In-process structured C-grid mesh generator (`cgrid.ts`), pre-solve mesh viewer, `potentialFoam` initialization, and in-terminal flow-field visualization. Runs clearly labelled **Experimental / Unqualified** (`diagnostic-only`) when a compatible local solver is detected, always reporting measured mesh quality, wall `y⁺`, residuals, and convergence verdicts.
 - **OpenVSP + CalculiX FEA:** 3D geometry, VSPAERO, and wing structures on Linux/macOS where OpenVSP/CalculiX are installed.
-- **Chat:** Multi-provider and AI CLI chat tab (`·dev`).
+- **Chat:** Multi-provider LLM (Anthropic, OpenAI, Gemini, Ollama, llama.cpp, LM Studio, vLLM) and AI CLI chat tab with full workspace context, slash commands, and interactive tool-call approval.
 
 ---
 
@@ -79,7 +79,7 @@ AeroTUI ships as **one standalone executable** (`aerotui`) that runs the full Te
 - [ ] Run clean-machine student acceptance with 5 fresh users (`install → aerotui doctor → first polar → export → Learn`) and fix friction points (#426).
 - [ ] Verify Windows OpenVSP / VSPAERO supervised nested solver exit handling (#388).
 - [ ] Unify complete dependency inventory and async feature reports across installers and `doctor` (#356).
-- [ ] Graduate the **Chat** tab from `·dev` to Stable (built-in OpenAI & Google Gemini providers, full-workspace CFD/FEA/VSP context injection, and `/context`, `/model`, `/export`, `/clear` slash commands shipped; remaining: interactive tool-call approval UX).
+- [x] Graduate the **Chat** tab from `·dev` to Stable (built-in OpenAI & Google Gemini providers, full-workspace CFD/FEA/VSP context injection, `/context`, `/model`, `/tools`, `/export`, `/clear` slash commands, and native in-process tool calling with interactive tool-call approval UX).
 
 ### `v1.2` — Scientific CFD Qualification & Structural Validation
 - [ ] Inspect generated C-grid mesh over the selected airfoil before solving (#433).

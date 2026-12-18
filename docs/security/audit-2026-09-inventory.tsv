@@ -184,6 +184,7 @@ src/__tests__/ai/model-palette-refresh.test.ts	4	pending
 src/__tests__/ai/opencode-stream.test.ts	7	pending
 src/__tests__/ai/providers.test.ts	7	pending
 src/__tests__/ai/tool-call-extractor.test.ts	7	pending
+src/__tests__/ai/tool-calling.test.ts	7	reviewed-clean
 src/__tests__/analysis/analytical-vs-xfoil.test.ts	3	pending
 src/__tests__/analysis/cache.test.ts	3	pending
 src/__tests__/analysis/cfd-engine-routing.test.ts	3	pending
@@ -441,6 +442,7 @@ src/__tests__/tui/cfd-viewer-store.test.ts	3	pending
 src/__tests__/tui/chat-engagement-interaction.test.tsx	5	pending
 src/__tests__/tui/chat-session-actions.test.ts	5	pending
 src/__tests__/tui/chat-setup-layout.test.tsx	5	pending
+src/__tests__/tui/chat-tool-approval.test.tsx	5	reviewed-clean
 src/__tests__/tui/cl-sweep-cancellation.test.ts	8	pending
 src/__tests__/tui/command-actions.test.ts	4	pending
 src/__tests__/tui/command-match.test.ts	4	pending
@@ -521,6 +523,7 @@ src/ai/providers/detect.ts	7	pending
 src/ai/providers/index.ts	7	pending
 src/ai/providers/openai-compat.ts	7	pending
 src/ai/providers/types.ts	7	pending
+src/ai/tools.ts	7	reviewed-clean
 src/analysis/cache.ts	3	pending
 src/analysis/cfd-engine.ts	3	pending
 src/analysis/index.ts	3	pending
@@ -540,6 +543,7 @@ src/chat/artifacts.ts	7	pending
 src/chat/llm-commands.ts	7	reviewed-clean
 src/chat/scrollback.ts	7	pending
 src/chat/search.ts	7	pending
+src/chat/tool-runtime.ts	7	reviewed-clean
 src/cli/abort.ts	4	pending
 src/cli/commands/cfd.ts	4	pending
 src/cli/commands/design.ts	4	pending

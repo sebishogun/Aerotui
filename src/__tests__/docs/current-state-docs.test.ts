@@ -299,10 +299,12 @@ describe("documentation and in-app guidance synchronization", () => {
 		expect(agents).toMatch(/Python subprocess bridge/);
 	});
 
-	test("README marks CFD and Chat with their in-development status", () => {
+	test("README marks CFD as experimental and Chat as stable matching TabBar wip flags", () => {
 		const readme = readRepoFile("README.md");
-		expect(readme).not.toMatch(/AI chat[^\n]*✅ Stable/);
+		expect(readme).toMatch(/\| AI chat tab[^\n]*✅ Stable/);
 		expect(readme).toMatch(/\| CFD[^\n]*?(🧪|🟡)/);
+		expect(TABS.find((t) => t.id === "cfd")?.wip).toBe(true);
+		expect(TABS.find((t) => t.id === "chat")?.wip).toBeUndefined();
 	});
 
 	test("AGENTS documents OpenVSP as a Python bridge with real error handling", () => {

@@ -12,6 +12,7 @@ import type {
 } from "./types";
 import type { ChatMessage, ChatContext, StreamCallbacks } from "../client";
 import { formatContext, SYSTEM_PROMPT } from "../client";
+import type { ChatToolCall, ChatToolExecutionResult } from "../tools";
 
 // Chat request timeouts: a stalled server must not hang the chat forever.
 // Detection probes are 2s-bounded but the generation POST had none — a server
@@ -111,6 +112,44 @@ async function readBodyWithWatchdog(
 	}
 	text += decoder.decode();
 	return text;
+}
+
+type OpenAIMessage =
+	| { role: "system" | "user"; content: string }
+	| {
+			role: "assistant";
+			content: string | null;
+			tool_calls?: Array<{
+				id: string;
+				type: "function";
+				function: { name: string; arguments: string };
+			}>;
+	  }
+	| { role: "tool"; tool_call_id: string; content: string };
+
+interface AccumulatedOpenAIToolCall {
+	id: string;
+	name: string;
+	argumentsText: string;
+}
+
+function parseToolArguments(
+	raw: string,
+): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {
+	const trimmed = raw.trim();
+	if (!trimmed) return { ok: true, value: {} };
+	try {
+		const parsed: unknown = JSON.parse(trimmed);
+		if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+			return { ok: true, value: parsed as Record<string, unknown> };
+		}
+		return { ok: false, error: "Tool arguments must decode to a JSON object" };
+	} catch (err) {
+		return {
+			ok: false,
+			error: `Invalid JSON arguments: ${err instanceof Error ? err.message : String(err)}`,
+		};
+	}
 }
 
 export class OpenAICompatibleProvider implements AIProvider {
@@ -250,120 +289,286 @@ export class OpenAICompatibleProvider implements AIProvider {
 			? `${SYSTEM_PROMPT}\n\n---\n\n${contextStr}`
 			: SYSTEM_PROMPT;
 
-		const apiMessages = [
+		const apiMessages: OpenAIMessage[] = [
 			{ role: "system", content: systemPrompt },
-			...messages.map((m) => ({
-				role: m.role,
-				content: m.content,
-			})),
+			...messages.map((m): OpenAIMessage => {
+				if (m.role === "assistant") {
+					return { role: "assistant", content: m.content };
+				}
+				return { role: m.role === "system" ? "system" : "user", content: m.content };
+			}),
 		];
 
-		// Timeout handles live across try/catch (consts inside try aren't visible
-		// in the catch block).
-		let hardTimeout: ReturnType<typeof setTimeout> | undefined;
-		let idleTimer: ReturnType<typeof setTimeout> | undefined;
-		const abort = new AbortController();
-		const forwardExternalAbort = (): void => abort.abort(options.signal?.reason);
-		if (options.signal?.aborted) forwardExternalAbort();
-		else options.signal?.addEventListener("abort", forwardExternalAbort, { once: true });
+		const toolRuntime = options.tools;
+		const openAiTools = toolRuntime?.tools.map((def) => ({
+			type: "function" as const,
+			function: {
+				name: def.name,
+				description: def.description,
+				parameters: def.inputSchema,
+			},
+		}));
+		let toolsEnabled = Boolean(openAiTools && openAiTools.length > 0);
+		const maxRounds = toolsEnabled ? Math.max(0, Math.min(toolRuntime?.maxRounds ?? 5, 10)) : 0;
+
+		const hardTimeoutMs = options.hardTimeoutMs ?? CHAT_HARD_TIMEOUT_MS;
+		const idleMs = options.idleTimeoutMs ?? CHAT_IDLE_MS;
+
+		let fullResponse = "";
 
 		try {
-			// A stalled server must not hang the chat forever: the detection probes
-			// are 2s-bounded, but the generation POST had NO timeout, so a server
-			// that answered /v1/models and then hung left "Waiting…" permanently
-			// (Enter silently swallowed, no error). Cover both phases: a hard
-			// request timeout and an idle-read watchdog (abort after CHAT_IDLE_MS
-			// of silence mid-stream — a healthy stream emits tokens continuously).
-			const hardTimeoutMs = options.hardTimeoutMs ?? CHAT_HARD_TIMEOUT_MS;
-			const idleMs = options.idleTimeoutMs ?? CHAT_IDLE_MS;
-			hardTimeout = setTimeout(() => abort.abort(), hardTimeoutMs);
-			const armIdle = (): void => {
-				if (idleTimer) clearTimeout(idleTimer);
-				idleTimer = setTimeout(() => abort.abort(), idleMs);
-			};
-			armIdle();
+			for (let round = 0; round <= maxRounds; round++) {
+				options.signal?.throwIfAborted();
+				const advertiseTools = toolsEnabled && round < maxRounds;
 
-			const response = await fetch(this.endpointUrl("chat/completions"), {
-				method: "POST",
-				headers: this.buildHeaders(),
-				signal: abort.signal,
-				body: JSON.stringify({
-					model: this.model,
-					messages: apiMessages,
-					max_tokens: this.maxTokens,
-					temperature: this.temperature,
-					stream: true,
-				}),
-			});
+				// Each HTTP round owns its own hard/idle watchdog timers so awaiting
+				// interactive tool approval between rounds never triggers a false timeout.
+				const runStreamRound = async (
+					includeTools: boolean,
+				): Promise<
+					| { status: "retry-without-tools" }
+					| {
+							status: "ok";
+							roundText: string;
+							toolCalls: AccumulatedOpenAIToolCall[];
+					  }
+				> => {
+					let hardTimeout: ReturnType<typeof setTimeout> | undefined;
+					let idleTimer: ReturnType<typeof setTimeout> | undefined;
+					const abort = new AbortController();
+					const forwardExternalAbort = (): void => abort.abort(options.signal?.reason);
+					if (options.signal?.aborted) forwardExternalAbort();
+					else options.signal?.addEventListener("abort", forwardExternalAbort, { once: true });
 
-			if (!response.ok) {
-				// The error body is consumed under the SAME watchdog — the
-				// timers stay armed (the catch clears them), so a stalled error
-				// body aborts exactly like a stalled success body, and the API
-				// error is derived from the bounded body.
-				const body = await readBodyWithWatchdog(response.body, armIdle, abort.signal);
-				throw new Error(apiErrorFromBody(response.status, response.statusText, body, this.apiKey));
-			}
+					try {
+						hardTimeout = setTimeout(() => abort.abort(), hardTimeoutMs);
+						const armIdle = (): void => {
+							if (idleTimer) clearTimeout(idleTimer);
+							idleTimer = setTimeout(() => abort.abort(), idleMs);
+						};
+						armIdle();
 
-			if (!response.body) {
-				clearTimeout(hardTimeout);
-				if (idleTimer) clearTimeout(idleTimer);
-				throw new Error("No response body");
-			}
+						const requestBody: Record<string, unknown> = {
+							model: this.model,
+							messages: apiMessages,
+							max_tokens: this.maxTokens,
+							temperature: this.temperature,
+							stream: true,
+						};
+						if (includeTools && openAiTools && openAiTools.length > 0) {
+							requestBody.tools = openAiTools;
+							requestBody.tool_choice = "auto";
+						}
 
-			let fullResponse = "";
-			const reader = response.body.getReader();
-			const decoder = new TextDecoder();
+						const response = await fetch(this.endpointUrl("chat/completions"), {
+							method: "POST",
+							headers: this.buildHeaders(),
+							signal: abort.signal,
+							body: JSON.stringify(requestBody),
+						});
 
-			// Extract the token from one complete SSE line.
-			const handleLine = (raw: string): void => {
-				const line = raw.trim();
-				if (!line.startsWith("data: ")) return;
-				const data = line.slice(6);
-				if (data === "[DONE]") return;
-				try {
-					const parsed = JSON.parse(data);
-					const content = parsed.choices?.[0]?.delta?.content;
-					if (content) {
-						fullResponse += content;
-						callbacks.onToken?.(content);
+						if (!response.ok) {
+							const body = await readBodyWithWatchdog(response.body, armIdle, abort.signal);
+							// Some local servers (older llama.cpp / Ollama models) reject `tools`
+							// with 400/422. Fall back cleanly to plain chat on the first round.
+							if (
+								includeTools &&
+								round === 0 &&
+								(response.status === 400 || response.status === 422) &&
+								!/model[^\n]*not found/i.test(body)
+							) {
+								return { status: "retry-without-tools" };
+							}
+							throw new Error(
+								apiErrorFromBody(response.status, response.statusText, body, this.apiKey),
+							);
+						}
+
+						if (!response.body) {
+							throw new Error("No response body");
+						}
+
+						let roundText = "";
+						let needsSeparator =
+							round > 0 && fullResponse.length > 0 && !fullResponse.endsWith("\n");
+						const toolCallsByIndex = new Map<number, AccumulatedOpenAIToolCall>();
+						const reader = response.body.getReader();
+						const decoder = new TextDecoder();
+
+						const handleLine = (raw: string): void => {
+							const line = raw.trim();
+							if (!line.startsWith("data: ")) return;
+							const data = line.slice(6);
+							if (data === "[DONE]") return;
+							try {
+								const parsed = JSON.parse(data) as {
+									choices?: Array<{
+										delta?: {
+											content?: string | null;
+											tool_calls?: Array<{
+												index?: number;
+												id?: string;
+												function?: { name?: string; arguments?: string };
+											}>;
+										};
+									}>;
+								};
+								const delta = parsed.choices?.[0]?.delta;
+								if (!delta) return;
+
+								if (delta.content) {
+									if (needsSeparator) {
+										needsSeparator = false;
+										fullResponse += "\n\n";
+										callbacks.onToken?.("\n\n");
+									}
+									roundText += delta.content;
+									fullResponse += delta.content;
+									callbacks.onToken?.(delta.content);
+								}
+
+								if (Array.isArray(delta.tool_calls)) {
+									for (const tc of delta.tool_calls) {
+										const idx = typeof tc.index === "number" ? tc.index : toolCallsByIndex.size;
+										let slot = toolCallsByIndex.get(idx);
+										if (!slot) {
+											slot = {
+												id: tc.id || `call_${round}_${idx}`,
+												name: "",
+												argumentsText: "",
+											};
+											toolCallsByIndex.set(idx, slot);
+										}
+										if (tc.id) slot.id = tc.id;
+										if (tc.function?.name) slot.name += tc.function.name;
+										if (tc.function?.arguments) slot.argumentsText += tc.function.arguments;
+									}
+								}
+							} catch {
+								/* incomplete/non-JSON SSE line — skip */
+							}
+						};
+
+						let buffer = "";
+						while (true) {
+							abort.signal.throwIfAborted();
+							const { done, value } = await reader.read();
+							if (done) break;
+							armIdle();
+							buffer += decoder.decode(value, { stream: true });
+							let nl: number;
+							while ((nl = buffer.indexOf("\n")) !== -1) {
+								handleLine(buffer.slice(0, nl));
+								buffer = buffer.slice(nl + 1);
+							}
+						}
+						buffer += decoder.decode();
+						if (buffer.trim()) handleLine(buffer);
+						abort.signal.throwIfAborted();
+
+						const toolCalls = [...toolCallsByIndex.entries()]
+							.sort(([a], [b]) => a - b)
+							.map(([, tc]) => tc)
+							.filter((tc) => tc.name.trim().length > 0);
+
+						return { status: "ok", roundText, toolCalls };
+					} finally {
+						clearTimeout(hardTimeout);
+						if (idleTimer) clearTimeout(idleTimer);
+						options.signal?.removeEventListener("abort", forwardExternalAbort);
 					}
-				} catch {
-					/* incomplete/non-JSON SSE line — skip */
-				}
-			};
+				};
 
-			// Persist a line buffer ACROSS reads: an SSE `data:` line can split over two
-			// reader.read() results, and the old per-chunk split dropped both halves
-			// (the partial JSON failed to parse; the continuation wasn't `data:`-prefixed).
-			let buffer = "";
-			while (true) {
-				abort.signal.throwIfAborted();
-				const { done, value } = await reader.read();
-				if (done) break;
-				// Any chunk is progress — re-arm the idle watchdog.
-				armIdle();
-				buffer += decoder.decode(value, { stream: true });
-				let nl: number;
-				while ((nl = buffer.indexOf("\n")) !== -1) {
-					handleLine(buffer.slice(0, nl));
-					buffer = buffer.slice(nl + 1);
+				let outcome = await runStreamRound(advertiseTools);
+				if (outcome.status === "retry-without-tools") {
+					toolsEnabled = false;
+					outcome = await runStreamRound(false);
+					if (outcome.status === "retry-without-tools") {
+						throw new Error("API error: server rejected chat request");
+					}
+				}
+
+				if (outcome.toolCalls.length === 0 || !toolRuntime || round >= maxRounds) {
+					callbacks.onComplete?.(fullResponse);
+					return;
+				}
+
+				apiMessages.push({
+					role: "assistant",
+					content: outcome.roundText || null,
+					tool_calls: outcome.toolCalls.map((tc) => ({
+						id: tc.id,
+						type: "function" as const,
+						function: {
+							name: tc.name,
+							arguments: tc.argumentsText || "{}",
+						},
+					})),
+				});
+
+				for (const rawCall of outcome.toolCalls) {
+					options.signal?.throwIfAborted();
+					const definition = toolRuntime.tools.find((t) => t.name === rawCall.name);
+					if (!definition) {
+						const missing: ChatToolExecutionResult = {
+							callId: rawCall.id,
+							name: rawCall.name,
+							ok: false,
+							summary: `Unknown tool: ${rawCall.name}`,
+							output: JSON.stringify({ error: `Unknown tool: ${rawCall.name}` }),
+						};
+						toolRuntime.onToolResult?.(missing);
+						apiMessages.push({ role: "tool", tool_call_id: rawCall.id, content: missing.output });
+						continue;
+					}
+
+					const parsedArgs = parseToolArguments(rawCall.argumentsText);
+					if (!parsedArgs.ok) {
+						const badArgs: ChatToolExecutionResult = {
+							callId: rawCall.id,
+							name: rawCall.name,
+							ok: false,
+							summary: parsedArgs.error,
+							output: JSON.stringify({ error: parsedArgs.error }),
+						};
+						toolRuntime.onToolResult?.(badArgs);
+						apiMessages.push({ role: "tool", tool_call_id: rawCall.id, content: badArgs.output });
+						continue;
+					}
+
+					const call: ChatToolCall = {
+						id: rawCall.id,
+						name: rawCall.name,
+						arguments: parsedArgs.value,
+					};
+					const decision = await toolRuntime.requestApproval(call, definition, options.signal);
+					options.signal?.throwIfAborted();
+
+					if (decision === "deny") {
+						const denied: ChatToolExecutionResult = {
+							callId: call.id,
+							name: call.name,
+							ok: false,
+							denied: true,
+							summary: "Denied by user",
+							output: JSON.stringify({ denied: true, message: "Tool call denied by user." }),
+						};
+						toolRuntime.onToolResult?.(denied);
+						apiMessages.push({ role: "tool", tool_call_id: call.id, content: denied.output });
+						continue;
+					}
+
+					toolRuntime.onToolStart?.(call, definition);
+					const execResult = await toolRuntime.execute(call, options.signal);
+					options.signal?.throwIfAborted();
+					toolRuntime.onToolResult?.(execResult);
+					apiMessages.push({ role: "tool", tool_call_id: call.id, content: execResult.output });
 				}
 			}
-			// Flush the decoder's multi-byte tail + any final line with no trailing newline.
-			buffer += decoder.decode();
-			if (buffer.trim()) handleLine(buffer);
-			abort.signal.throwIfAborted();
 
-			clearTimeout(hardTimeout);
-			if (idleTimer) clearTimeout(idleTimer);
 			callbacks.onComplete?.(fullResponse);
 		} catch (error) {
-			clearTimeout(hardTimeout);
-			if (idleTimer) clearTimeout(idleTimer);
 			callbacks.onError?.(error instanceof Error ? error : new Error(String(error)));
-		} finally {
-			options.signal?.removeEventListener("abort", forwardExternalAbort);
 		}
 	}
 
