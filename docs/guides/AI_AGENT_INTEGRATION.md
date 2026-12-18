@@ -186,7 +186,7 @@ AeroTUI registers **59 tools** across 6 canonical categories. See the full param
 
 | Category | Tools Count | Description |
 |----------|-------------|-------------|
-| **Analysis** | 13 | 2D single-point and polar analysis (NeuralFoil, XFOIL), mission-constrained airfoil screening (`screen_airfoils`), 3D finite-wing Prandtl Lifting-Line + ISA loads (`analyze_wing_llt`), stall detection, Cp/BL data, hinge moments, and OpenFOAM steady-RANS CFD (`cfd_run`, `cfd_list_presets`, `cfd_verify`). |
+| **Analysis** | 14 | 2D single-point and polar analysis (NeuralFoil, XFOIL), mission-constrained airfoil screening (`screen_airfoils`), 3D finite-wing Prandtl Lifting-Line + ISA loads (`analyze_wing_llt`), Breguet mission performance (`analyze_mission_performance`), stall detection, Cp/BL data, hinge moments, and OpenFOAM steady-RANS CFD (`cfd_run`, `cfd_list_presets`, `cfd_verify`). |
 | **Geometry** | 6 | NACA generation, coordinates export, UIUC catalog search, inviscid panel analysis, MDES/QDES inverse design, and geometry modification (thickness/camber scaling, flap deflection, smoothing, blending). |
 | **Advanced** | 11 | GA airfoil optimization, Figure Studio 4-plot figure export, git-backed design snapshot management (`design_save_snapshot`, `design_restore_snapshot`, `design_compare_snapshots`), backend diagnostics (`env_doctor`, `neuralfoil_status`), resolved config, and Learn course modules. |
 | **Batch** | 3 | Multi-Re sweeps (`batch_analyze`), geometry perturbation sensitivity studies (`sensitivity_analysis`), and Mach sweeps (`mach_sweep`). |

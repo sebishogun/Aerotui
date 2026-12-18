@@ -52,6 +52,7 @@ import { PparOverlay } from "./components/PparOverlay";
 import { PointEditorOverlay } from "./components/PointEditorOverlay";
 import { ScreenerOverlay } from "./components/ScreenerOverlay";
 import { WingLltOverlay } from "./components/WingLltOverlay";
+import { MissionOverlay } from "./components/MissionOverlay";
 import { HelpOverlay } from "./components/HelpOverlay";
 import { GuideOverlay } from "./components/GuideOverlay";
 import { LearnOverlay } from "./components/LearnOverlay";
@@ -1835,6 +1836,9 @@ export function App() {
 		}
 		if (state.wingLltOpen) {
 			return <WingLltOverlay />;
+		}
+		if (state.missionOpen) {
+			return <MissionOverlay />;
 		}
 		return null;
 	});

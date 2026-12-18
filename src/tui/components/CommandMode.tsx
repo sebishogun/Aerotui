@@ -34,6 +34,7 @@ import {
 	openPointEditor,
 	openScreener,
 	openWingLlt,
+	openMission,
 	refineCurrentAirfoil,
 	smoothCurrentAirfoil,
 	runBatchPolarAnalysis,
@@ -792,6 +793,14 @@ const COMMANDS: CommandDef[] = [
 		usage: ":wing",
 		category: "analysis",
 		action: (_, close) => { close(); openWingLlt(); },
+	},
+	{
+		name: "mission",
+		aliases: ["breguet"],
+		description: "Open interactive Mission Performance & Breguet Range/Endurance studio",
+		usage: ":mission",
+		category: "analysis",
+		action: (_, close) => { close(); openMission(); },
 	},
 	{
 		name: "refine",

@@ -15,6 +15,11 @@ import type {
 } from "../ai/tools";
 import { analyze, generatePolar } from "../analysis/router";
 import { analyzeWingLLT, type WingPlanformType } from "../analysis/lifting-line";
+import {
+	analyzeMissionPerformance,
+	PROPULSION_TYPES,
+	type PropulsionType,
+} from "../analysis/mission-performance";
 import { screenAirfoils, type ScreeningObjective } from "../analysis/screener";
 import { createAirfoil } from "../core/airfoil";
 import { getDefaultVaultDir } from "../core/paths";
@@ -284,6 +289,35 @@ export const CHAT_TOOL_DEFINITIONS: readonly ChatToolDefinition[] = Object.freez
 				},
 			},
 			required: ["span"],
+		},
+	},
+	{
+		name: "analyze_mission_performance",
+		description:
+			"Compute aircraft Breguet range, endurance, stall/glide/range/endurance speeds, climb rate (Vx/Vy/RCmax), and ISA service ceiling for electric, propeller, or jet propulsion coupled to a 3D wing polar or explicit drag polar.",
+		tier: "compute",
+		inputSchema: {
+			type: "object",
+			properties: {
+				takeoff_mass_kg: { type: "number", description: "Takeoff mass in kg (required)." },
+				propulsion_type: {
+					type: "string",
+					enum: ["electric", "propeller", "jet"],
+					description: "Propulsion type: electric, propeller, or jet.",
+				},
+				airfoil: { type: "string", description: "Optional 2D airfoil name (when span provided)." },
+				span: { type: "number", description: "Optional wingspan in meters (triggers 3D LLT coupling)." },
+				aspect_ratio: { type: "number", description: "Wing aspect ratio AR." },
+				wing_area_m2: { type: "number", description: "Explicit wing area m^2 (when span omitted)." },
+				cd0: { type: "number", description: "Explicit total aircraft CD0." },
+				battery_mass_kg: { type: "number", description: "Electric battery pack mass (kg)." },
+				fuel_mass_kg: { type: "number", description: "Propeller/jet usable fuel mass (kg)." },
+				max_power_w: { type: "number", description: "Max sea-level power (W) for electric/prop climb." },
+				max_thrust_n: { type: "number", description: "Max sea-level thrust (N) for jet climb." },
+				altitude_m: { type: "number", description: "Cruise ISA altitude in meters (default 0)." },
+				cruise_airspeed_ms: { type: "number", description: "Optional cruise true airspeed (m/s)." },
+			},
+			required: ["takeoff_mass_kg", "propulsion_type"],
 		},
 	},
 	{
@@ -811,6 +845,54 @@ export async function executeChatTool(
 					ok: true,
 					summary,
 					output: clampOutput(compactReport),
+				};
+			}
+
+			case "analyze_mission_performance": {
+				const mass = readFiniteNumber(args, "takeoff_mass_kg");
+				if (mass === undefined || mass <= 0) {
+					return failResult(call, "takeoff_mass_kg must be a finite positive number");
+				}
+				const rawProp = readString(args, "propulsion_type")?.toLowerCase() ?? "electric";
+				if (!(PROPULSION_TYPES as readonly string[]).includes(rawProp)) {
+					return failResult(call, "propulsion_type must be electric, propeller, or jet");
+				}
+				const span = readFiniteNumber(args, "span");
+				const aspectRatio = readFiniteNumber(args, "aspect_ratio");
+				const report = await analyzeMissionPerformance({
+					aircraft: {
+						takeoffMassKg: mass,
+						wing:
+							span !== undefined
+								? {
+										span,
+										aspectRatio,
+										airfoil: readString(args, "airfoil"),
+									}
+								: undefined,
+						wingAreaM2: readFiniteNumber(args, "wing_area_m2"),
+						aspectRatio,
+						cd0: readFiniteNumber(args, "cd0"),
+					},
+					propulsion: {
+						type: rawProp as PropulsionType,
+						batteryMassKg: readFiniteNumber(args, "battery_mass_kg"),
+						fuelMassKg: readFiniteNumber(args, "fuel_mass_kg"),
+						maxPowerW: readFiniteNumber(args, "max_power_w"),
+						maxThrustN: readFiniteNumber(args, "max_thrust_n"),
+					},
+					altitudeM: readFiniteNumber(args, "altitude_m"),
+					cruiseAirspeedMs: readFiniteNumber(args, "cruise_airspeed_ms"),
+					envelopePoints: 11,
+					signal,
+				});
+				const summary = `Mission (${report.propulsionType}, m=${report.aircraft.takeoffMassKg}kg): Range=${report.mission.bestRangeKm}km, Endurance=${report.mission.bestEnduranceHr}h, (L/D)max=${report.polar.ldMax}, Vs=${report.speeds.stallSpeedMs}m/s`;
+				return {
+					callId: call.id,
+					name: call.name,
+					ok: true,
+					summary,
+					output: clampOutput(report),
 				};
 			}
 

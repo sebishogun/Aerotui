@@ -196,6 +196,7 @@ src/__tests__/analysis/engine-selection.test.ts	3	pending
 src/__tests__/analysis/hinge-moment.test.ts	3	pending
 src/__tests__/analysis/kulfan-convention.test.ts	3	pending
 src/__tests__/analysis/lifting-line.test.ts	3	reviewed-clean
+src/__tests__/analysis/mission-performance.test.ts	3	reviewed-clean
 src/__tests__/analysis/neuralfoil-bridge.test.ts	3	pending
 src/__tests__/analysis/neuralfoil-import-side-effects.test.ts	3	pending
 src/__tests__/analysis/neuralfoil-server.test.ts	3	pending
@@ -470,6 +471,7 @@ src/__tests__/tui/inverse-helpers.test.ts	8	pending
 src/__tests__/tui/learn-note-editor-interaction.test.tsx	5	pending
 src/__tests__/tui/learn-viewer-interaction.test.tsx	8	pending
 src/__tests__/tui/logger.test.ts	7	pending
+src/__tests__/tui/mission-overlay.test.tsx	5	reviewed-clean
 src/__tests__/tui/panel-focus.test.ts	8	pending
 src/__tests__/tui/preview-placement.test.ts	8	pending
 src/__tests__/tui/progress.test.ts	8	pending
@@ -537,6 +539,7 @@ src/analysis/cache.ts	3	pending
 src/analysis/cfd-engine.ts	3	pending
 src/analysis/index.ts	3	pending
 src/analysis/lifting-line.ts	3	reviewed-clean
+src/analysis/mission-performance.ts	3	reviewed-clean
 src/analysis/neuralfoil/engine.ts	3	pending
 src/analysis/neuralfoil/python-bridge.ts	3	pending
 src/analysis/router.ts	3	pending
@@ -799,6 +802,7 @@ src/tui/components/KittySceneImage.tsx	8	pending
 src/tui/components/KittyWireframeImage.tsx	8	pending
 src/tui/components/Layout.tsx	8	pending
 src/tui/components/LearnOverlay.tsx	8	pending
+src/tui/components/MissionOverlay.tsx	5	reviewed-clean
 src/tui/components/ModelPalette.tsx	8	pending
 src/tui/components/OperationTimer.tsx	5	pending
 src/tui/components/OptimizationPanel.tsx	5	pending

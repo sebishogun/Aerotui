@@ -123,7 +123,7 @@ describe("tool approval policy and formatting", () => {
 	});
 
 	test("built-in tool definitions tag mutating vault writes explicitly", () => {
-		expect(CHAT_TOOL_DEFINITIONS.length).toBe(8);
+		expect(CHAT_TOOL_DEFINITIONS.length).toBe(9);
 		expect(getChatToolDefinition("list_airfoils")?.tier).toBe("read-only");
 		expect(getChatToolDefinition("vault_list_polars")?.tier).toBe("read-only");
 		expect(getChatToolDefinition("analyze_airfoil")?.tier).toBe("compute");
@@ -131,6 +131,7 @@ describe("tool approval policy and formatting", () => {
 		expect(getChatToolDefinition("compare_airfoils")?.tier).toBe("compute");
 		expect(getChatToolDefinition("screen_airfoils")?.tier).toBe("compute");
 		expect(getChatToolDefinition("analyze_wing_llt")?.tier).toBe("compute");
+		expect(getChatToolDefinition("analyze_mission_performance")?.tier).toBe("compute");
 		expect(getChatToolDefinition("vault_save_polar")?.tier).toBe("mutating");
 	});
 });
@@ -266,6 +267,32 @@ describe("in-process executeChatTool", () => {
 		expect(parsed.point.CL).toBeGreaterThan(0.2);
 		expect(parsed.point.spanEfficiency).toBeGreaterThan(0.9);
 		expect(parsed.point.dimensional.liftN).toBeGreaterThan(1000);
+	});
+
+	test("analyze_mission_performance computes Breguet range, endurance, and climb in-process", async () => {
+		const res = await executeChatTool({
+			id: "call_mission",
+			name: "analyze_mission_performance",
+			arguments: {
+				takeoff_mass_kg: 12,
+				propulsion_type: "electric",
+				battery_mass_kg: 3.5,
+				wing_area_m2: 1.05,
+				aspect_ratio: 11,
+				cd0: 0.022,
+				max_power_w: 1200,
+				altitude_m: 500,
+			},
+		});
+		expect(res.ok).toBe(true);
+		expect(res.summary).toContain("Mission (electric");
+		const parsed = JSON.parse(res.output) as {
+			mission: { bestRangeKm: number; bestEnduranceHr: number };
+			climb: { maxRateOfClimbMs: number };
+		};
+		expect(parsed.mission.bestRangeKm).toBeGreaterThan(50);
+		expect(parsed.mission.bestEnduranceHr).toBeGreaterThan(0.5);
+		expect(parsed.climb.maxRateOfClimbMs).toBeGreaterThan(2);
 	});
 
 	test("vault_save_polar persists a real polar and vault_list_polars reads it back", async () => {

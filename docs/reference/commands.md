@@ -58,6 +58,7 @@ Arguments in `[brackets]` are optional; `<angle>` are required.
 | `:points` | `:dist`, `:distribution` | `:points` | Open alpha point-distribution editor (also `Shift+D`) |
 | `:screen` | `:screener` | `:screen` | Open interactive Mission-Constrained Airfoil Screener over the UIUC catalogue |
 | `:wing` | `:llt` | `:wing` | Open interactive 3D Prandtl Lifting-Line & ISA Flight Loads studio |
+| `:mission` | `:breguet` | `:mission` | Open interactive Mission Performance & Breguet Range/Endurance studio |
 | `:foam` | `:foamopen`, `:foamload` | `:foam <path>` | Load an OpenFOAM case directory or `.foam` file into the CFD viewer |
 
 ---

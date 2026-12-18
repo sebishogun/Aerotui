@@ -8,6 +8,7 @@ export * from "./stall-detection";
 export * from "./cache";
 export * from "./screener";
 export * from "./lifting-line";
+export * from "./mission-performance";
 export { analyze, generatePolar, generatePolarSweep, selectEngine } from "./router";
 
 // XFOIL exports

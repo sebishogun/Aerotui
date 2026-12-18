@@ -2,7 +2,7 @@
 
 > Model Context Protocol (MCP) server exposing aerodynamic analysis, geometry operations, OpenVSP modeling, FEA structural analysis, polar storage, and educational content to AI agents.
 
-Registered tools: 61
+Registered tools: 62
 
 ## Table of Contents
 
@@ -66,7 +66,7 @@ The server implements the Model Context Protocol specification over stdio using 
 
 ### Modes
 
-1. **Standard Mode (default)**: Exposes all 61 tools directly to the client. Ideal for capable frontier models (Claude 3.7/3.5 Sonnet, GPT-4o, Grok).
+1. **Standard Mode (default)**: Exposes all 62 tools directly to the client. Ideal for capable frontier models (Claude 3.7/3.5 Sonnet, GPT-4o, Grok).
 2. **Lazy Router Mode (`AEROTUI_MCP_LAZY=true`)**: Exposes 3 meta-tools (`browse_tools`, `get_tool_schema`, `execute_tool`) for progressive discovery, reducing context token overhead for smaller or local models.
 
 ---
@@ -83,7 +83,7 @@ remain owned through shutdown.
 ### Standalone (Source)
 
 ```bash
-# Standard mode (all 61 tools)
+# Standard mode (all 62 tools)
 bun run src/mcp/server.ts
 
 # Lazy router mode (3 meta-tools)
@@ -101,7 +101,7 @@ aerotui --mcp
 
 ## Tool Catalog
 
-Registered tools: 61
+Registered tools: 62
 
 ### Analysis Tools (12)
 
@@ -116,6 +116,7 @@ Registered tools: 61
 | `compare_airfoils` | Multi-airfoil comparison at identical operating conditions, ranked by L/D. | `airfoils`, `alpha?`, `Re`, `output_format?` |
 | `screen_airfoils` | Mission-constrained airfoil screening over the UIUC database with geometry pre-filtering, cruise target-CL interpolation, and ranking by `max-ld`, `min-cd`, `max-clmax`, `min-power` ($C_L^{3/2}/C_D$), or `balanced`. | `Re`, `objective?`, `target_cl?`, `min_thickness_pct?`, `max_thickness_pct?`, `min_clmax?`, `max_abs_cm?`, `category?`, `query?`, `max_candidates?`, `top?`, `output_format?` |
 | `analyze_wing_llt` | 3D finite-wing Prandtl Lifting-Line analysis coupled to any 2D AeroTUI airfoil polar (or analytical section), returning `CL`, `CDi`, `CDp`, `L/D`, Oswald efficiency `e`, root bending moment `CM_root`, root-vs-tip stall diagnosis, optional 3D polar sweep, and ISO 2533 dimensional loads. | `span`, `root_chord?`, `aspect_ratio?`, `taper_ratio?`, `twist_deg?`, `planform?`, `airfoil?`, `alpha?`, `Re?`, `Mach?`, `airspeed_ms?`, `altitude_m?`, `delta_temp_k?`, `engine?`, `sweep?`, `alpha_start?`, `alpha_end?`, `alpha_step?`, `modes?`, `output_format?` |
+| `analyze_mission_performance` | Aircraft mission performance & Breguet range/endurance estimator (electric, propeller, or jet propulsion) coupled to 3D `WingLlt` polars or explicit drag polars under ISO 2533 atmosphere, returning `V_s`/`V_bg`/`V_be`/`V_br`, Breguet range & endurance, climb rate (`V_x`/`V_y`/`RC_max`), ISA service ceiling, and power-required envelope. | `takeoff_mass_kg`, `propulsion_type`, `airfoil?`, `span?`, `root_chord?`, `aspect_ratio?`, `wing_area_m2?`, `cd0?`, `battery_mass_kg?`, `fuel_mass_kg?`, `max_power_w?`, `max_thrust_n?`, `altitude_m?`, `cruise_airspeed_ms?`, `output_format?` |
 | `analyze_stall` | Detailed stall analysis identifying stall type, severity, critical alpha, and stall CL. | `airfoil`, `Re`, `alpha_start?`, `alpha_end?` |
 | `get_cp_distribution` | Surface pressure coefficient (Cp) distribution at specified alpha/Re. | `airfoil`, `alpha`, `Re`, `Mach?`, `Ncrit?` |
 | `get_bl_data` | Boundary layer parameters (delta*, theta, Cf, H) and transition/separation locations. | `airfoil`, `alpha`, `Re`, `Mach?`, `Ncrit?` |
