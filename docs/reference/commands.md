@@ -56,6 +56,8 @@ Arguments in `[brackets]` are optional; `<angle>` are required.
 | `:hmom` | `:hinge` | `:hmom [hinge] [α]` | Compute flap hinge moment coefficient $C_h$ (viscous XFOIL FMOM) |
 | `:figures` | `:fig`, `:plots` | `:figures` | Open Figure Studio 2×2 polar board (also `Shift+F`) |
 | `:points` | `:dist`, `:distribution` | `:points` | Open alpha point-distribution editor (also `Shift+D`) |
+| `:screen` | `:screener` | `:screen` | Open interactive Mission-Constrained Airfoil Screener over the UIUC catalogue |
+| `:wing` | `:llt` | `:wing` | Open interactive 3D Prandtl Lifting-Line & ISA Flight Loads studio |
 | `:foam` | `:foamopen`, `:foamload` | `:foam <path>` | Load an OpenFOAM case directory or `.foam` file into the CFD viewer |
 
 ---

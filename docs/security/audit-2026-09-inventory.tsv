@@ -474,6 +474,7 @@ src/__tests__/tui/panel-focus.test.ts	8	pending
 src/__tests__/tui/preview-placement.test.ts	8	pending
 src/__tests__/tui/progress.test.ts	8	pending
 src/__tests__/tui/save-plot.test.ts	8	pending
+src/__tests__/tui/screener-and-wing-overlays.test.tsx	5	reviewed-clean
 src/__tests__/tui/session.test.ts	5	pending
 src/__tests__/tui/settings-options.test.ts	4	pending
 src/__tests__/tui/settings-overlay-interaction.test.tsx	4	pending
@@ -803,6 +804,7 @@ src/tui/components/OperationTimer.tsx	5	pending
 src/tui/components/OptimizationPanel.tsx	5	pending
 src/tui/components/PointEditorOverlay.tsx	8	pending
 src/tui/components/PparOverlay.tsx	8	pending
+src/tui/components/ScreenerOverlay.tsx	5	reviewed-clean
 src/tui/components/SettingsOverlay.tsx	8	pending
 src/tui/components/SetupOverlay.tsx	5	pending
 src/tui/components/SlashMenu.tsx	8	pending
@@ -811,6 +813,7 @@ src/tui/components/TabBar.tsx	8	pending
 src/tui/components/TutorialOverlay.tsx	8	pending
 src/tui/components/VimInput.tsx	8	pending
 src/tui/components/WingDesigner.tsx	8	pending
+src/tui/components/WingLltOverlay.tsx	5	reviewed-clean
 src/tui/components/cfd/CfdComparison.tsx	3	pending
 src/tui/components/cfd/CfdControls.tsx	3	pending
 src/tui/components/cfd/CfdFieldViewer.tsx	3	pending

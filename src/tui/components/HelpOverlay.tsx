@@ -168,6 +168,8 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "- / Backspace", description: "Remove selected comparison polar" },
 			{ key: "Shift+X", description: "Clear all comparisons" },
 			{ key: "t", description: "Show all polar points (toggle truncation)" },
+			{ key: ":screen", description: "Open Mission-Constrained Airfoil Screener overlay" },
+			{ key: ":wing", description: "Open 3D Prandtl Lifting-Line & ISA Loads overlay" },
 		],
 	},
 	{
