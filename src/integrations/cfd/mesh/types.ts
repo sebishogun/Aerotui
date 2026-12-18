@@ -58,8 +58,8 @@ function meshParameters(
 ): CfdMeshParameters {
 	return Object.freeze({
 		...values,
-		farfieldDistance: 10,
-		wakeLength: 19,
+		farfieldDistance: 500,
+		wakeLength: 500,
 		span: 0.1,
 		spanwiseCells: 1 as const,
 		qualityLimits: Object.freeze({
@@ -74,7 +74,7 @@ export const CFD_MESH_PARAMETERS: Readonly<Record<CfdMeshPresetId, CfdMeshParame
 	Object.freeze({
 		coarse: meshParameters({
 			surfaceCellsPerSide: 64,
-			normalCells: 64,
+			normalCells: 80,
 			firstCellHeight: 1e-6,
 			leadingEdgeSpacing: 2e-3,
 			trailingEdgeSpacing: 4e-3,
@@ -82,7 +82,7 @@ export const CFD_MESH_PARAMETERS: Readonly<Record<CfdMeshPresetId, CfdMeshParame
 		}),
 		medium: meshParameters({
 			surfaceCellsPerSide: 128,
-			normalCells: 128,
+			normalCells: 160,
 			firstCellHeight: 5e-7,
 			leadingEdgeSpacing: 1e-3,
 			trailingEdgeSpacing: 2e-3,
@@ -90,7 +90,7 @@ export const CFD_MESH_PARAMETERS: Readonly<Record<CfdMeshPresetId, CfdMeshParame
 		}),
 		fine: meshParameters({
 			surfaceCellsPerSide: 256,
-			normalCells: 256,
+			normalCells: 320,
 			firstCellHeight: 2.5e-7,
 			leadingEdgeSpacing: 5e-4,
 			trailingEdgeSpacing: 1e-3,

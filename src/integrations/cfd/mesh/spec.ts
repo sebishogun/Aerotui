@@ -12,7 +12,7 @@ import { CFD_MESH_PARAMETERS, getCfdMeshParameters, type MeshSpecRender } from "
 
 export const CGRID_GENERATOR = "aerotui-cgrid";
 /** Bump whenever generated coordinates or topology can change. */
-export const CGRID_GENERATOR_VERSION = "1";
+export const CGRID_GENERATOR_VERSION = "2";
 export const CGRID_GENERATOR_LABEL = `AeroTUI C-grid ${CGRID_GENERATOR_VERSION}`;
 
 export function renderAirfoilMeshSpec(

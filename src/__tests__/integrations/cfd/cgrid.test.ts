@@ -55,11 +55,48 @@ describe("structured C-grid generator", () => {
 		}
 	});
 
-	test("wake lines are vertical, so far-wake cells are exact rectangles", () => {
+	test("outflow, TE, and near-wake layers stay orthogonal while outer wake fans cleanly", () => {
 		const grid = generateCGrid(library("NACA 2412"), coarse);
-		const { ni, nj, x, bodyStart, bodyEnd } = grid;
-		for (const i of [0, 1, bodyStart - 1, bodyEnd + 1, ni - 1]) {
+		const { ni, nj, x, z, bodyStart, bodyEnd } = grid;
+		// Outflow boundaries stay strictly vertical across all layers.
+		for (const i of [0, ni - 1]) {
 			for (let j = 1; j < nj; j++) expect(Math.abs(x[j * ni + i] - x[i])).toBeLessThan(1e-12);
+		}
+		// All lower-wake columns share identical vertical layer heights z[j] (and same for upper-wake),
+		// and stay vertical inside the near-wake shear layer so ~1e6:1 cells remain exact rectangles.
+		for (let j = 1; j < nj; j++) {
+			const zLowRef = z[j * ni];
+			const zUpRef = z[j * ni + ni - 1];
+			for (let i = 0; i < bodyStart; i++) {
+				expect(Math.abs(z[j * ni + i] - zLowRef)).toBeLessThan(1e-12);
+				const dzLow = Math.abs(zLowRef - z[i]);
+				if (dzLow < 1e-3) {
+					// Near-wake lean stays < 0.3° (5e-3 rad) so ~1e6:1 shear-layer cells stay orthogonal.
+					expect(Math.abs(x[j * ni + i] - x[i]) / dzLow).toBeLessThan(5e-3);
+				}
+			}
+			for (let i = bodyEnd + 1; i < ni; i++) {
+				expect(Math.abs(z[j * ni + i] - zUpRef)).toBeLessThan(1e-12);
+				const dzUp = Math.abs(zUpRef - z[i]);
+				if (dzUp < 1e-3) {
+					expect(Math.abs(x[j * ni + i] - x[i]) / dzUp).toBeLessThan(5e-3);
+				}
+			}
+		}
+	});
+
+	test("scales cleanly across 50c, 100c, and 500c farfields without crossing lines", () => {
+		const naca0012 = tmrNaca0012();
+		for (const farfieldDistance of [50, 100, 500]) {
+			const grid = generateCGrid(naca0012, {
+				...coarse,
+				farfieldDistance,
+				wakeLength: farfieldDistance,
+			});
+			const quality = cgridQuality(cgridTopology(grid));
+			expect(quality.minimumArea).toBeGreaterThan(0);
+			expect(quality.maximumNonOrthogonality).toBeLessThan(35);
+			expect(quality.maximumAdjacentAreaRatio).toBeLessThan(2);
 		}
 	});
 
