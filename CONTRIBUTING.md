@@ -70,8 +70,8 @@ working like this for real:
 
 ```bash
 git clone https://github.com/sebishogun/Aerotui.git
-cd aerotui
-bun install
+cd Aerotui
+bun install --frozen-lockfile
 bun run dev            # launch the TUI
 ```
 

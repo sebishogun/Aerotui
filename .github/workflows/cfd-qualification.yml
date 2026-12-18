@@ -1,8 +1,6 @@
 name: CFD qualification
 
 on:
-  schedule:
-    - cron: "0 4 * * 0"
   workflow_dispatch:
 
 permissions:
@@ -15,7 +13,7 @@ concurrency:
 jobs:
   qualify-openfoam:
     name: Qualify OpenFOAM
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 370
     env:
       QUALIFICATION_IMAGE: UNREVIEWED
@@ -85,7 +83,7 @@ jobs:
     name: Qualify SU2
     needs: qualify-openfoam
     if: ${{ always() }}
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 370
     env:
       QUALIFICATION_IMAGE: UNREVIEWED

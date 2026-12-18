@@ -31,7 +31,7 @@ permissions:
 jobs:
   create-tag:
     name: Create next tag
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     # Same container as ci.yml — a host-based checkout fails with EACCES on the
@@ -149,7 +149,7 @@ jobs:
 
   dispatch-release:
     name: Dispatch release workflow
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-latest
     permissions:
       actions: write
       contents: read

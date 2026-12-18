@@ -1,10 +1,17 @@
 # AeroTUI
 
-> Terminal User Interface for aerodynamic analysis -- XFOIL, NeuralFoil, and OpenVSP with AI-powered tooling.
+> Terminal UI, headless CLI, and MCP server for aerodynamic analysis — NeuralFoil, XFOIL, OpenVSP, and experimental OpenFOAM / SU2 CFD.
 
+[![Website](https://img.shields.io/badge/website-sebishogun.github.io%2FAerotui-3551f3?style=flat-square)](https://sebishogun.github.io/Aerotui/)
 [![Latest Release](docs/assets/badges/release.svg)](https://github.com/sebishogun/Aerotui/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square)](./LICENSE)
 [![Built with OpenTUI](https://img.shields.io/badge/built%20with-OpenTUI-7c3aed?style=flat-square)](https://github.com/sst/opentui)
 [![Bun](https://img.shields.io/badge/runtime-Bun-fbf0df?style=flat-square&logo=bun&logoColor=black)](https://bun.sh)
+
+> [!NOTE]
+> **Active work in progress.** AeroTUI is under active development. Core 2D analysis (analytical fallback, NeuralFoil, XFOIL), geometry design & git history, OpenVSP 3D, the offline 21-module Learn course, headless CLI, and 59 MCP tools are usable today. OpenFOAM / SU2 CFD (`diagnostic-only`) and the AI Chat tab are experimental and marked `·dev` in the TUI. See [Status](#status) and the [Release Roadmap](docs/roadmap/RELEASE_ROADMAP.md) for the exact breakdown.
+
+**[Website](https://sebishogun.github.io/Aerotui/)** · **[Quickstart & Install](#install)** · **[First 60 Seconds](#first-60-seconds-onboarding)** · **[Screenshots](#screenshots)** · **[Built-in Learn Course](#learn--a-free-aerodynamics-course-built-into-the-app)** · **[Status](#status)**
 
 ![AeroTUI Airfoils tab with Kitty graphics preview](docs/assets/screenshots/airfoils-browser-kitty.png)
 
@@ -166,53 +173,77 @@ everywhere else.
 
 ![Design tab with modified airfoil preview and GDES controls](docs/assets/screenshots/design-gdes-preview.png)
 
-### XFOIL Polar Panels
-
-![XFOIL polar panel view integrated in AeroTUI](docs/assets/screenshots/analysis-polar-panels.png)
-
-### XFOIL VPLO Overlay
-
-![XFOIL VPLO-style visualization overlay from Analysis tab](docs/assets/screenshots/analysis-vplo-overlay.png)
-
 ## Install
 
-AeroTUI targets Linux, macOS and Windows. Source development uses
-[Bun](https://bun.sh) **1.3.14 or newer**, Git and tar (with xz support).
-The full release platform acceptance matrix is still open; see the
-[release roadmap](docs/roadmap/RELEASE_ROADMAP.md).
+AeroTUI ships standalone prebuilt executables for **Linux**, **macOS**, and **Windows** — no Bun, Node, or Zig required for end users. It works out of the box with a pure-TypeScript analytical estimator; optional high-fidelity engines can be added at any time.
 
-### 1 · Install Bun
+### Option 1 · Prebuilt Binary (Recommended)
 
-| Platform | Command |
-|----------|---------|
-| Linux / macOS | Follow the official [Bun installation guide](https://bun.sh/docs/installation) |
-| Windows | Follow the official [Bun installation guide](https://bun.sh/docs/installation) |
+Download the latest binary and `SHA256SUMS` from **[GitHub Releases](https://github.com/sebishogun/Aerotui/releases/latest)**:
 
-### 2 · Get AeroTUI
+**Linux (x64; ARM64 also published as `aerotui-linux-arm64`):**
 
 ```bash
-git clone https://github.com/sebishogun/aerotui.git
-cd aerotui
-bun install
-bun run dev            # TUI; `bun run build` makes the standalone TUI/CLI/MCP executable
+curl -fsSLO https://github.com/sebishogun/Aerotui/releases/latest/download/aerotui-linux-x64
+curl -fsSLO https://github.com/sebishogun/Aerotui/releases/latest/download/SHA256SUMS
+sha256sum --ignore-missing --check SHA256SUMS
+chmod +x aerotui-linux-x64
+./aerotui-linux-x64 doctor
 ```
 
-The first `bun install` prepares the corrected OpenTUI native library using a
-checksum-pinned Zig compiler and source archive. Subsequent installs/builds reuse
-verified cached libraries; normal launches do not download or compile them.
-macOS source builds also require Xcode Command Line Tools. If lifecycle scripts
-were disabled, run `bun run native:prepare` before development. Compiled releases
-include their native libraries and do not require Bun or Zig on a student's machine.
-See [native build details](patches/opentui/README.md) for cache and cross-build requirements.
+**macOS (Apple Silicon; Intel Macs use `aerotui-darwin-x64`):**
 
-For reviewed native Linux candidates, `scripts/install.sh` installs the exact
-archive selected by its release manifest without Bun or a checkout. It supports
-upgrade, repair, rollback and uninstall while preserving student work. See the
-[native installation guide](docs/guides/native-linux-installation.md) for local
-candidate commands and the remaining platform/publication requirements.
-The source commands above remain the development route on Linux/macOS/Windows.
+```bash
+curl -fsSLO https://github.com/sebishogun/Aerotui/releases/latest/download/aerotui-darwin-arm64
+curl -fsSLO https://github.com/sebishogun/Aerotui/releases/latest/download/SHA256SUMS
+shasum -a 256 --ignore-missing -c SHA256SUMS
+chmod +x aerotui-darwin-arm64
+./aerotui-darwin-arm64 doctor
+```
 
-### 2.5 · Git viewer (hunk)
+**Windows (PowerShell, x64):**
+
+```powershell
+Invoke-WebRequest https://github.com/sebishogun/Aerotui/releases/latest/download/aerotui-windows-x64.exe -OutFile aerotui.exe
+Get-FileHash .\aerotui.exe -Algorithm SHA256
+.\aerotui.exe doctor
+```
+
+For managed Linux install / upgrade / rollback without a checkout, see `install-native-linux.sh` on each release and the [native installation guide](docs/guides/native-linux-installation.md).
+
+### Option 2 · Build from Source (Development)
+
+Source development uses [Bun](https://bun.sh) **1.3.14 or newer**, Git, and `tar` (with `xz` support). macOS source builds also require Xcode Command Line Tools.
+
+```bash
+git clone https://github.com/sebishogun/Aerotui.git
+cd Aerotui
+bun install --frozen-lockfile
+bun run dev            # launch TUI; `bun run build` compiles standalone ./aerotui
+```
+
+The first `bun install` prepares the corrected OpenTUI native library using a checksum-pinned Zig compiler and source archive. Subsequent installs/builds reuse verified cached libraries; normal launches do not download or compile them. If lifecycle scripts were disabled, run `bun run native:prepare` before development. See [native build details](patches/opentui/README.md) for cache and cross-build requirements.
+
+## First 60 Seconds (Onboarding)
+
+1. **Check your environment:**
+   ```bash
+   aerotui doctor          # grouped summary + install tips for optional engines
+   aerotui doctor --all    # show every optional backend/tool probe
+   ```
+2. **Launch the TUI:**
+   ```bash
+   aerotui
+   ```
+   - **NACA 2412** is preselected on first run so you can start immediately with zero setup.
+   - Press **`a`** for a single-point analysis, **`p`** for a polar sweep, and **`e`** (or `:export xlsx` / `:export py`) to export.
+   - Press **`:start`** for the guided exercise chooser, **`t`** for interactive in-app tutorials, **`Shift+L`** for the free 21-module aerodynamics course, **`i`** for the active panel guide, and **`?`** for contextual keybindings.
+3. **Optional — install shell completions:**
+   ```bash
+   aerotui completion install
+   ```
+
+### Optional · Git viewer (hunk)
 
 The **Git tab** uses [hunk](https://www.npmjs.com/package/hunkdiff) — a
 review-first terminal diff viewer — and embeds it as the project's git viewer
@@ -225,7 +256,7 @@ npm i -g hunkdiff        # or: bun add -g hunkdiff
 
 Without hunk the Git tab falls back to its built-in native in-terminal diff.
 
-### 3 · Optional engines (per platform)
+### Optional · Engines (per platform)
 
 AeroTUI works out of the box with a pure-TS estimator. For the high-fidelity
 engines:
@@ -280,17 +311,17 @@ bun run cli -- analyze "NACA 2412" -a 5 -r 1e6
 ### MCP Server (for AI agents)
 
 ```bash
-bun run mcp          # Start MCP server (stdio transport)
+aerotui --mcp        # Standalone binary (stdio transport)
+bun run mcp          # Or from a source checkout
 ```
 
-Configure in your AI tool:
+Configure in Claude Code, OpenCode, or any MCP client (standalone binary):
 ```json
 {
   "mcpServers": {
     "aerotui": {
-      "command": "bun",
-      "args": ["run", "mcp"],
-      "cwd": "/path/to/aerotui"
+      "command": "/path/to/aerotui",
+      "args": ["--mcp"]
     }
   }
 }
@@ -405,8 +436,10 @@ bun run mcp          # Start MCP server
 | npm package | 🚧 Not published — run from source or grab a binary from [Releases](https://github.com/sebishogun/Aerotui/releases/latest) |
 
 Run `aerotui doctor` to see exactly what's available on your machine. CI and
-releases run on a self-hosted runner (no GitHub-hosted minutes). See
-[QUALITY_PLAN.md](docs/roadmap/QUALITY_PLAN.md) for the detailed tracker.
+cross-platform releases run on GitHub-hosted Linux, macOS, and Windows runners.
+See the [website](https://sebishogun.github.io/Aerotui/),
+[RELEASE_ROADMAP.md](docs/roadmap/RELEASE_ROADMAP.md), and
+[QUALITY_PLAN.md](docs/roadmap/QUALITY_PLAN.md) for current scope and progress.
 
 ## License
 

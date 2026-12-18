@@ -1,21 +1,21 @@
 # Open-Source Publication Checklist (Gate 2)
 
-> This checklist does not authorize publication. Keep the repository private
-> until the owner explicitly instructs otherwise.
+> Owner explicitly authorized public repository cutover, GitHub Pages site
+> deployment, and `v1.0.0` publication on 2026-12-18.
 
-Gate 2 is currently **INACTIVE**. All items below are deferred until the repository owner explicitly authorizes the open-source publication process.
+Gate 2 is **ACTIVE**.
 
 ---
 
 ## 1. CI and Runner Security Hardening
 
-- [ ] Migrate untrusted `pull_request` CI workflows to GitHub-hosted runners (`ubuntu-latest`).
-- [ ] Remove persistent shared cache volumes from workflows handling untrusted pull requests.
-- [ ] Restrict self-hosted runner workflows to manual execution on protected branches with authorized maintainers.
-- [ ] Explicitly configure workflow token permissions to least privilege (`permissions: contents: read`).
-- [ ] Disable checkout credential persistence (`with: persist-credentials: false`) in all public-facing workflows.
-- [ ] Pin all third-party GitHub Actions to immutable full-length commit SHAs.
-- [ ] Ensure untrusted contributor code is never executed via `pull_request_target` workflows.
+- [x] Migrate untrusted `pull_request` CI workflows to GitHub-hosted runners (`ubuntu-latest`).
+- [x] Remove persistent shared cache volumes from workflows handling untrusted pull requests (replaced by per-branch `actions/cache@v4.2.3`).
+- [x] Eliminate all `self-hosted` runner usage across every workflow (enforced by `workflow-security.test.ts`).
+- [x] Explicitly configure workflow token permissions to least privilege (`permissions: contents: read`; write scopes only on `release`, `create-tag`, `dispatch-release`, `update-badge`, and `pages.yml` `deploy`).
+- [x] Disable checkout credential persistence (`with: persist-credentials: false`) in all public-facing workflows.
+- [x] Pin all third-party GitHub Actions to immutable full-length 40-char commit SHAs (`actions/cache`, `actions/checkout`, `actions/configure-pages`, `actions/upload-pages-artifact`, `actions/deploy-pages`, `actions/upload-artifact`, `actions/download-artifact`, `actions/github-script`, `oven-sh/setup-bun`, `softprops/action-gh-release`).
+- [x] Ensure untrusted contributor code is never executed via `pull_request_target` workflows.
 
 ## 2. GitHub Repository Security Settings
 

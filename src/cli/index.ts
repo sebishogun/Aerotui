@@ -352,6 +352,7 @@ Environment Variables:
 
 Examples:
   aerotui                                          # Launch TUI
+  aerotui doctor                                   # Check detected engines & install tips
   aerotui --mcp                                    # Start MCP server
   aerotui analyze "NACA 2412" -a 5 -r 1e6          # Single-point
   aerotui polar "NACA 0012" -r 1e6 -e xfoil        # Polar with XFOIL
@@ -362,7 +363,8 @@ Examples:
   aerotui completion install                       # Install shell completions
 
 Documentation:
-  https://github.com/sebishogun/aerotui
+  https://sebishogun.github.io/Aerotui/
+  https://github.com/sebishogun/Aerotui
 
 Powered by: NeuralFoil (~0.9ms) | XFOIL | OpenVSP
 `);
