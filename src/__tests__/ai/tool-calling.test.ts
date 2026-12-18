@@ -123,7 +123,7 @@ describe("tool approval policy and formatting", () => {
 	});
 
 	test("built-in tool definitions tag mutating vault writes explicitly", () => {
-		expect(CHAT_TOOL_DEFINITIONS.length).toBe(9);
+		expect(CHAT_TOOL_DEFINITIONS.length).toBe(10);
 		expect(getChatToolDefinition("list_airfoils")?.tier).toBe("read-only");
 		expect(getChatToolDefinition("vault_list_polars")?.tier).toBe("read-only");
 		expect(getChatToolDefinition("analyze_airfoil")?.tier).toBe("compute");
@@ -132,6 +132,7 @@ describe("tool approval policy and formatting", () => {
 		expect(getChatToolDefinition("screen_airfoils")?.tier).toBe("compute");
 		expect(getChatToolDefinition("analyze_wing_llt")?.tier).toBe("compute");
 		expect(getChatToolDefinition("analyze_mission_performance")?.tier).toBe("compute");
+		expect(getChatToolDefinition("analyze_longitudinal_stability")?.tier).toBe("compute");
 		expect(getChatToolDefinition("vault_save_polar")?.tier).toBe("mutating");
 	});
 });
@@ -293,6 +294,31 @@ describe("in-process executeChatTool", () => {
 		expect(parsed.mission.bestRangeKm).toBeGreaterThan(50);
 		expect(parsed.mission.bestEnduranceHr).toBeGreaterThan(0.5);
 		expect(parsed.climb.maxRateOfClimbMs).toBeGreaterThan(2);
+	});
+
+	test("analyze_longitudinal_stability computes neutral point, static margin, and trim in-process", async () => {
+		const res = await executeChatTool({
+			id: "call_stab",
+			name: "analyze_longitudinal_stability",
+			arguments: {
+				wing_area_m2: 16,
+				mac_m: 1.5,
+				aspect_ratio: 7.5,
+				tail_area_m2: 3.0,
+				tail_arm_m: 4.4,
+				cg_position_mac: 0.3,
+				target_cl: 0.5,
+			},
+		});
+		expect(res.ok).toBe(true);
+		expect(res.summary).toContain("Stability (conventional-tail)");
+		const parsed = JSON.parse(res.output) as {
+			stability: { isStaticallyStable: boolean; staticMarginPct: number };
+			trim: { wingCl: number; tailLiftShare: number };
+		};
+		expect(parsed.stability.isStaticallyStable).toBe(true);
+		expect(parsed.stability.staticMarginPct).toBeGreaterThan(5);
+		expect(parsed.trim.wingCl + parsed.trim.tailLiftShare).toBeCloseTo(0.5, 2);
 	});
 
 	test("vault_save_polar persists a real polar and vault_list_polars reads it back", async () => {

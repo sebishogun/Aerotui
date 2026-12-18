@@ -149,6 +149,7 @@ const BLOCKING_OVERLAYS: ReadonlyArray<{ scope: string; isOpen: () => boolean }>
 	{ scope: "screener", isOpen: () => state.screenerOpen },
 	{ scope: "wing-llt", isOpen: () => state.wingLltOpen },
 	{ scope: "mission", isOpen: () => state.missionOpen },
+	{ scope: "stability", isOpen: () => state.stabilityOpen },
 	{ scope: "design-snapshots", isOpen: () => state.designSnapshotsOpen },
 	{ scope: "fea-history", isOpen: () => state.feaHistoryOpen },
 	{ scope: "fea-explain", isOpen: () => state.feaExplainOpen },
@@ -377,6 +378,7 @@ const initialState: AppState = {
 	screenerOpen: false,
 	wingLltOpen: false,
 	missionOpen: false,
+	stabilityOpen: false,
 	loading: false,
 	loadingStartedAt: 0,
 	error: null,
@@ -1162,6 +1164,14 @@ export function openMission(): void {
 
 export function closeMission(): void {
 	setState("missionOpen", false);
+}
+
+export function openStability(): void {
+	setState("stabilityOpen", true);
+}
+
+export function closeStability(): void {
+	setState("stabilityOpen", false);
 }
 
 // =============================================================================

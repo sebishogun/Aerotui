@@ -53,6 +53,7 @@ import { PointEditorOverlay } from "./components/PointEditorOverlay";
 import { ScreenerOverlay } from "./components/ScreenerOverlay";
 import { WingLltOverlay } from "./components/WingLltOverlay";
 import { MissionOverlay } from "./components/MissionOverlay";
+import { StabilityOverlay } from "./components/StabilityOverlay";
 import { HelpOverlay } from "./components/HelpOverlay";
 import { GuideOverlay } from "./components/GuideOverlay";
 import { LearnOverlay } from "./components/LearnOverlay";
@@ -1839,6 +1840,9 @@ export function App() {
 		}
 		if (state.missionOpen) {
 			return <MissionOverlay />;
+		}
+		if (state.stabilityOpen) {
+			return <StabilityOverlay />;
 		}
 		return null;
 	});

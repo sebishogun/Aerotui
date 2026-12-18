@@ -207,6 +207,7 @@ src/__tests__/analysis/retry-pool-sim.test.ts	3	pending
 src/__tests__/analysis/screener.test.ts	3	reviewed-clean
 src/__tests__/analysis/sensitivity.test.ts	3	pending
 src/__tests__/analysis/separation-detection.test.ts	3	pending
+src/__tests__/analysis/stability.test.ts	3	reviewed-clean
 src/__tests__/analysis/stall-detection.test.ts	3	pending
 src/__tests__/analysis/transition.test.ts	3	pending
 src/__tests__/analysis/validation.test.ts	3	pending
@@ -486,6 +487,7 @@ src/__tests__/tui/shutdown.test.ts	8	pending
 src/__tests__/tui/slash-menu-interaction.test.tsx	5	pending
 src/__tests__/tui/slash-menu.test.ts	8	pending
 src/__tests__/tui/snapshot-note-editor-interaction.test.tsx	5	pending
+src/__tests__/tui/stability-overlay.test.tsx	5	reviewed-clean
 src/__tests__/tui/status-bar-layout.test.tsx	5	pending
 src/__tests__/tui/tab-bar-layout.test.tsx	5	pending
 src/__tests__/tui/tab-order.test.ts	8	pending
@@ -545,6 +547,7 @@ src/analysis/neuralfoil/python-bridge.ts	3	pending
 src/analysis/router.ts	3	pending
 src/analysis/screener.ts	3	reviewed-clean
 src/analysis/sensitivity.ts	3	pending
+src/analysis/stability.ts	3	reviewed-clean
 src/analysis/stall-detection.ts	3	pending
 src/analysis/transition.ts	3	pending
 src/analysis/validation.ts	3	pending
@@ -812,6 +815,7 @@ src/tui/components/ScreenerOverlay.tsx	5	reviewed-clean
 src/tui/components/SettingsOverlay.tsx	8	pending
 src/tui/components/SetupOverlay.tsx	5	pending
 src/tui/components/SlashMenu.tsx	8	pending
+src/tui/components/StabilityOverlay.tsx	5	reviewed-clean
 src/tui/components/StatusBar.tsx	8	pending
 src/tui/components/TabBar.tsx	8	pending
 src/tui/components/TutorialOverlay.tsx	8	pending

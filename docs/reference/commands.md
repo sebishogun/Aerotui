@@ -59,6 +59,7 @@ Arguments in `[brackets]` are optional; `<angle>` are required.
 | `:screen` | `:screener` | `:screen` | Open interactive Mission-Constrained Airfoil Screener over the UIUC catalogue |
 | `:wing` | `:llt` | `:wing` | Open interactive 3D Prandtl Lifting-Line & ISA Flight Loads studio |
 | `:mission` | `:breguet` | `:mission` | Open interactive Mission Performance & Breguet Range/Endurance studio |
+| `:stability` | `:trim` | `:stability` | Open interactive Longitudinal Static Stability & Trim studio ($x_{\text{np}}$, static margin, $\delta_e$) |
 | `:foam` | `:foamopen`, `:foamload` | `:foam <path>` | Load an OpenFOAM case directory or `.foam` file into the CFD viewer |
 
 ---
