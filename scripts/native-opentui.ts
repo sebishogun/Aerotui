@@ -19,6 +19,10 @@ export function releaseTarget(value = `bun-${process.platform === "win32" ? "win
 	if (!Object.hasOwn(RELEASE_TARGETS, value)) throw new Error(`Unsupported release target: ${value}`);
 	return value as ReleaseTarget;
 }
+/** On Windows, Git Bash puts GNU tar first on PATH (breaks on `C:\` paths and `.zip`); use System32 BSD tar.exe. */
+export function tarExecutable(platform: NodeJS.Platform = process.platform, systemRoot = process.env.SystemRoot): string {
+	return platform === "win32" ? `${(systemRoot || "C:\\Windows").replace(/[\\/]+$/, "")}\\System32\\tar.exe` : "tar";
+}
 
 /** Atomic rename detaches Bun's hardlinks. Never truncate a library in node_modules. */
 export async function atomicCopy(source: string, destination: string): Promise<void> {
@@ -234,10 +238,11 @@ export async function prepareNative(target: ReleaseTarget, signal?: AbortSignal)
 			console.log(`[native] building ${nativeTarget} with verified Zig ${ZIG_VERSION} (-j${jobsPerTarget})`);
 			const source = join(staging, "source");
 			const compiler = join(staging, "compiler");
+			const tar = tarExecutable();
 			await mkdir(source); await mkdir(compiler);
 			await Promise.all([
-				run(["tar", "-xf", sourceArchive, "-C", source, "--strip-components=1"], staging, signal, 60_000),
-				run(["tar", "-xf", zigArchive, "-C", compiler, "--strip-components=1"], staging, signal, 60_000),
+				run([tar, "-xf", sourceArchive, "-C", source, "--strip-components=1"], staging, signal, 60_000),
+				run([tar, "-xf", zigArchive, "-C", compiler, "--strip-components=1"], staging, signal, 60_000),
 			]);
 			for (const patch of patches) {
 				const path = join(staging, patch.file);
@@ -247,7 +252,7 @@ export async function prepareNative(target: ReleaseTarget, signal?: AbortSignal)
 			}
 			const native = join(source, "packages/native");
 			await mkdir(join(native, "zig-deps"));
-			await run(["tar", "-xzf", join(native, "src/vendor/zig-deps.tar.gz"), "-C", join(native, "zig-deps")], staging, signal, 60_000);
+			await run([tar, "-xzf", join(native, "src/vendor/zig-deps.tar.gz"), "-C", join(native, "zig-deps")], staging, signal, 60_000);
 			const zig = join(compiler, process.platform === "win32" ? "zig.exe" : "zig");
 			await run(
 				[zig, "build", "-Doptimize=ReleaseFast", `-Dlibrary-target=${NATIVE_TARGETS[nativeTarget].zig}`, `-j${jobsPerTarget}`, "--summary", "all", ...(sdk ? [`-Dmacos-sdk=${sdk.path}`] : [])],
