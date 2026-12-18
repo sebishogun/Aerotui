@@ -204,10 +204,10 @@ describe("CFD orchestration", () => {
 		for (const retained of retainedMeshes) { expect(retained).toEqual(original); expect(Object.isFrozen(retained)).toBe(true); }
 	});
 
-	test("a preview neither bypasses qualification nor replaces the fixed tutorial mesh", async () => {
+	test("a preview neither bypasses unsupported backends nor replaces the fixed tutorial mesh", async () => {
 		const events: string[] = [];
-		registerCfdBackend(fakeBackend("openfoam", { support: "diagnostic-only", events }));
-		registerCfdBackend(fakeBackend("su2", { support: "diagnostic-only", events }));
+		registerCfdBackend(fakeBackend("openfoam", { support: "unsupported", events }));
+		registerCfdBackend(fakeBackend("su2", { support: "unsupported", events }));
 		const retainedMesh: RetainedGmshMesh = { meshPath: "/owned/preview.msh", meshDigest: "a".repeat(64), geometryDigest: createCfdRequest(input).geometry.digest,
 			preset: "medium", chord: 1, scriptDigest: "b".repeat(64), generatorVersion: "AeroTUI C-grid 1" };
 		await expect(runCfd(input, { retainedMesh })).rejects.toMatchObject({ code: "unsupported-request" });
@@ -269,7 +269,7 @@ describe("CFD orchestration", () => {
 		]);
 	});
 
-	test("explicit unavailable and unqualified selections return their exact reasons", async () => {
+	test("explicit diagnostic-only selections run honestly while unsupported selections return their exact reasons", async () => {
 		registerCfdBackend(
 			fakeBackend("openfoam", {
 				support: "diagnostic-only",
@@ -283,13 +283,26 @@ describe("CFD orchestration", () => {
 				reasons: ["SU2 execution probe failed"],
 			}),
 		);
-		await expect(runCfd({ ...input, backend: "openfoam" })).rejects.toMatchObject({
-			code: "unsupported-request",
-			message: "OpenFOAM tuple is absent from the support manifest",
-		});
+		const experimental = await runCfd({ ...input, backend: "openfoam" });
+		expect(experimental.backend).toBe("openfoam");
+		expect(experimental.support).toBe("diagnostic-only");
 		await expect(runCfd({ ...input, backend: "su2" })).rejects.toMatchObject({
 			code: "unsupported-request",
 			message: "SU2 execution probe failed",
+		});
+	});
+
+	test("a diagnostic-only capability can never publish a qualified result", async () => {
+		const base = fakeBackend("openfoam", { support: "diagnostic-only" });
+		registerCfdBackend({
+			...base,
+			async execute(prepared, emit) {
+				const raw = await base.execute(prepared, emit);
+				return createCfdResult({ ...raw, support: "qualified" });
+			},
+		});
+		await expect(runCfd({ ...input, backend: "openfoam" })).rejects.toMatchObject({
+			code: "malformed-output",
 		});
 	});
 
@@ -321,16 +334,26 @@ describe("CFD orchestration", () => {
 		expect(comparison.deltas[0].meshes).toEqual({ baseline: "blockMesh", candidate: "gmsh" });
 	});
 
-	test.each(["openfoam", "su2"] as const)("comparison rejects unqualified %s before preparing either backend", async (unqualified) => {
+	test.each(["openfoam", "su2"] as const)("comparison rejects unsupported %s before preparing either backend", async (unsupportedId) => {
 		const events: string[] = [];
 		for (const id of ["openfoam", "su2"] as const) registerCfdBackend(fakeBackend(id, {
-			events, support: id === unqualified ? "diagnostic-only" : "qualified",
-			reasons: id === unqualified ? ["Selected runtime has no qualifying evidence"] : [],
+			events, support: id === unsupportedId ? "unsupported" : "qualified",
+			reasons: id === unsupportedId ? ["Selected runtime is unavailable"] : [],
 		}));
 		await expect(compareCfd(input)).rejects.toMatchObject({
-			code: "unsupported-request", message: "Selected runtime has no qualifying evidence",
+			code: "unsupported-request", message: "Selected runtime is unavailable",
 		});
 		expect(events).toEqual(["openfoam:validate", "su2:validate"]);
+	});
+
+	test("comparison allows two diagnostic-only backends in experimental mode without claiming qualification", async () => {
+		registerCfdBackend(fakeBackend("openfoam", { support: "diagnostic-only" }));
+		registerCfdBackend(fakeBackend("su2", { support: "diagnostic-only" }));
+		const compared = await compareCfd(input);
+		expect(compared.runs.map((run) => [run.backend, run.support])).toEqual([
+			["openfoam", "diagnostic-only"],
+			["su2", "diagnostic-only"],
+		]);
 	});
 
 	test("a comparison validation failure starts neither backend", async () => {

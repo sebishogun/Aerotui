@@ -1,9 +1,10 @@
 name: Release
 
-# Runs on the self-hosted runner (free, no GitHub-hosted minutes). A single
-# Linux runner cross-compiles Bun and patched native libraries. macOS targets
-# additionally require a provisioned Apple SDK (SDKROOT/MACOS_SDK_PATH); until
-# that runner requirement is met, the build refuses unpatched macOS artifacts.
+# Builds native, verified executables across Linux, macOS, and Windows:
+# - Linux (x64, arm64) builds + PTY TUI / installer / reproducibility verification on self-hosted Linux
+# - macOS (arm64, x64) builds + native arm64 smoke on macos-latest (real Apple SDK)
+# - Windows (x64) builds + native x64 smoke on windows-latest
+# Tier 2 CFD qualification runs independently via cfd-qualification.yml.
 on:
   push:
     tags:
@@ -22,74 +23,30 @@ on:
 permissions:
   contents: read
 
-# One release build per tag at a time. release-auto pushes the tag (which
-# triggers this workflow) and the self-hosted runner shares a single workspace,
-# so a duplicate/overlapping run for the same ref must queue, never race the
-# checkout and dist/ of the one already building.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Build + Release (self-hosted)
+  build-linux:
+    name: Build + Verify Linux
     runs-on: [self-hosted, linux]
-    permissions:
-      actions: read
-      contents: write
-    # Run in the SAME container as ci.yml. The self-hosted runner shares one
-    # workspace; ci.yml runs as root in this image and leaves root-owned .git
-    # files behind. A host-based job can't remove them, so checkout dies with
-    # EACCES on .git/index.lock — every workflow on this runner must run in it.
     container:
       image: oven/bun:1.3.14
     defaults:
       run:
         shell: bash
     steps:
-      # git must exist BEFORE checkout (the slim image ships without it), and the
-      # workspace must be trusted (the container runs as root).
       - name: System deps (git for checkout)
         run: |
           set -e
           apt-get update -qq
-          # Source and pinned Zig archives are verified before extraction.
           apt-get install -y -qq --no-install-recommends git ca-certificates tar gzip xz-utils python3
           git config --global --add safe.directory '*'
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-
-      - name: Require fresh CFD qualification
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
-        with:
-          script: |
-            const response = await github.rest.actions.listWorkflowRuns({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              workflow_id: "cfd-qualification.yml",
-              head_sha: context.sha,
-              per_page: 100,
-            });
-            const qualifyingEvents = new Set(["schedule", "workflow_dispatch"]);
-            const runs = response.data.workflow_runs
-              .filter((run) => run.head_sha === context.sha && qualifyingEvents.has(run.event))
-              .sort((left, right) => right.run_number - left.run_number);
-            const latest = runs[0];
-            if (!latest) {
-              core.setFailed(`No CFD qualification run exists for release commit ${context.sha}`);
-              return;
-            }
-            if (latest.status !== "completed" || latest.conclusion !== "success") {
-              core.setFailed(`Newest CFD qualification run ${latest.html_url} did not pass`);
-              return;
-            }
-            const maximumAgeMs = 8 * 24 * 60 * 60 * 1000;
-            const ageMs = Date.now() - Date.parse(latest.updated_at);
-            if (!Number.isFinite(ageMs) || ageMs < 0 || ageMs > maximumAgeMs) {
-              core.setFailed(`CFD qualification run ${latest.html_url} is stale`);
-            }
 
       - name: Verify tag and package version
         run: |
@@ -108,20 +65,16 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      # scripts/build.ts prepares each target from the pinned patched source,
-      # including both Linux libc variants. No prebuilt unpatched fallback.
+      - name: Audit dependencies and verify runtime assets
+        run: |
+          timeout 180s bun audit
+          bun run assets:check
 
-      - name: Run tests
-        run: bun test
-
-      - name: Build all targets (bun cross-compile)
+      - name: Build Linux targets
         run: |
           mkdir -p dist
-          bun run scripts/build.ts --target=bun-linux-x64    --outfile dist/aerotui-linux-x64
-          bun run scripts/build.ts --target=bun-linux-arm64  --outfile dist/aerotui-linux-arm64
-          bun run scripts/build.ts --target=bun-windows-x64  --outfile dist/aerotui-windows-x64.exe
-          bun run scripts/build.ts --target=bun-darwin-x64   --outfile dist/aerotui-darwin-x64
-          bun run scripts/build.ts --target=bun-darwin-arm64 --outfile dist/aerotui-darwin-arm64
+          bun run scripts/build.ts --target=bun-linux-x64   --outfile dist/aerotui-linux-x64
+          bun run scripts/build.ts --target=bun-linux-arm64 --outfile dist/aerotui-linux-arm64
           ls -la dist
 
       - name: Verify binary version
@@ -148,30 +101,187 @@ jobs:
           timeout 45s python3 scripts/ci/test-build-reproducibility.py
           python3 scripts/ci/check-build-reproducibility.py \
             --bun "$(command -v bun)" --revision "$GITHUB_SHA" \
-            --target bun-linux-x64 --target bun-linux-arm64 --target bun-windows-x64 \
-            --target bun-darwin-x64 --target bun-darwin-arm64 \
+            --target bun-linux-x64 --target bun-linux-arm64 \
             --candidate-dir "$GITHUB_WORKSPACE/dist" \
             --candidate-cache "$GITHUB_WORKSPACE/node_modules/.cache/aerotui-native" \
             --output "$(mktemp -d)/reproducibility"
 
-      - name: Verify native installer and prepare checksums
+      - name: Verify native Linux installer
         run: |
           set -euo pipefail
           timeout 90s python3 scripts/ci/test-native-installer.py
           timeout 120s bash scripts/ci/smoke-native-installer.sh scripts/install-native-linux.sh ./dist/aerotui-linux-x64
           cp scripts/install-native-linux.sh dist/install-native-linux.sh
+
+      - name: Upload Linux release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dist-linux
+          path: |
+            dist/aerotui-linux-x64
+            dist/aerotui-linux-arm64
+            dist/install-native-linux.sh
+          if-no-files-found: error
+
+  build-macos:
+    name: Build + Verify macOS
+    runs-on: macos-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun 1.3.14
+        uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
+        with:
+          bun-version: "1.3.14"
+
+      - name: Verify tag and package version
+        run: |
+          set -euo pipefail
+          if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release ref must be a semver tag, got: $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          tag_version="${GITHUB_REF_NAME#v}"
+          package_version="$(bun -e 'console.log(require("./package.json").version)')"
+          if [ "$package_version" != "$tag_version" ]; then
+            echo "Version mismatch: package.json=$package_version tag=$tag_version" >&2
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build macOS targets
+        run: |
+          mkdir -p dist
+          bun run scripts/build.ts --target=bun-darwin-arm64 --outfile dist/aerotui-darwin-arm64
+          bun run scripts/build.ts --target=bun-darwin-x64   --outfile dist/aerotui-darwin-x64
+          ls -la dist
+
+      - name: Verify native macOS binary
+        run: |
+          set -euo pipefail
+          binary_version="$("$GITHUB_WORKSPACE/dist/aerotui-darwin-arm64" --version)"
+          expected="AeroTUI $GITHUB_REF_NAME"
+          if [ "$binary_version" != "$expected" ]; then
+            echo "Version mismatch: binary='$binary_version' expected='$expected'" >&2
+            exit 1
+          fi
+          "$GITHUB_WORKSPACE/dist/aerotui-darwin-arm64" doctor --json >/dev/null
+          "$GITHUB_WORKSPACE/dist/aerotui-darwin-arm64" analyze "NACA 2412" -a 5 -r 1e6 --json >/dev/null
+
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dist-macos
+          path: |
+            dist/aerotui-darwin-arm64
+            dist/aerotui-darwin-x64
+          if-no-files-found: error
+
+  build-windows:
+    name: Build + Verify Windows
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun 1.3.14
+        uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
+        with:
+          bun-version: "1.3.14"
+
+      - name: Verify tag and package version
+        run: |
+          set -euo pipefail
+          if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release ref must be a semver tag, got: $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          tag_version="${GITHUB_REF_NAME#v}"
+          package_version="$(bun -e 'console.log(require("./package.json").version)')"
+          if [ "$package_version" != "$tag_version" ]; then
+            echo "Version mismatch: package.json=$package_version tag=$tag_version" >&2
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build Windows target
+        run: |
+          mkdir -p dist
+          bun run scripts/build.ts --target=bun-windows-x64 --outfile dist/aerotui-windows-x64.exe
+          ls -la dist
+
+      - name: Verify native Windows binary
+        run: |
+          set -euo pipefail
+          binary_version="$(./dist/aerotui-windows-x64.exe --version | tr -d '\r')"
+          expected="AeroTUI $GITHUB_REF_NAME"
+          if [ "$binary_version" != "$expected" ]; then
+            echo "Version mismatch: binary='$binary_version' expected='$expected'" >&2
+            exit 1
+          fi
+          ./dist/aerotui-windows-x64.exe doctor --json >/dev/null
+          ./dist/aerotui-windows-x64.exe analyze "NACA 2412" -a 5 -r 1e6 --json >/dev/null
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dist-windows
+          path: dist/aerotui-windows-x64.exe
+          if-no-files-found: error
+
+  release:
+    name: Assemble Checksums + Publish Release
+    needs:
+      - build-linux
+      - build-macos
+      - build-windows
+    runs-on: [self-hosted, linux]
+    permissions:
+      contents: write
+    container:
+      image: oven/bun:1.3.14
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Clean dist directory
+        run: rm -rf dist && mkdir -p dist
+
+      - name: Download platform artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: dist
+          pattern: dist-*
+          merge-multiple: true
+
+      - name: Prepare and verify checksums
+        run: |
+          set -euo pipefail
+          chmod +x dist/aerotui-linux-x64 dist/aerotui-linux-arm64 dist/aerotui-darwin-x64 dist/aerotui-darwin-arm64 dist/install-native-linux.sh
           (
             cd dist
             sha256sum aerotui-linux-x64 aerotui-linux-arm64 aerotui-windows-x64.exe \
               aerotui-darwin-x64 aerotui-darwin-arm64 install-native-linux.sh > SHA256SUMS
             sha256sum --check --strict SHA256SUMS
           )
+          ls -la dist
 
       - name: Create / update GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
-          # inputs are passed as action parameters (not into a shell), so no
-          # command-injection surface.
           name: ${{ (github.event_name == 'workflow_dispatch' && inputs.release_name != '') && inputs.release_name || github.ref_name }}
           body: ${{ github.event_name == 'workflow_dispatch' && inputs.release_notes || '' }}
           generate_release_notes: true

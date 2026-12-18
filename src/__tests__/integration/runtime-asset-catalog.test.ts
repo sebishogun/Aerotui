@@ -49,8 +49,8 @@ await initializeDatabase();
 const image = await decodeAsset("four-forces-nasa-pd.png");
 const script = await materializeRuntimeAsset("scripts/neuralfoil_server.py");
 const helper = await materializeRuntimeAsset("scripts/neuralfoil_socket_utils.py");
-const mesh = await readRuntimeAsset("src/integrations/cfd/assets/qualification/naca0012-re6m-m015/coarse.msh.gz");
-console.log(JSON.stringify({ templates, image: !!image?.width, uiuc: getRepository().getAll().filter(row => row.source === "uiuc").length, script: (await Bun.file(script).text()).includes("import neuralfoil"), helper: (await Bun.file(helper).text()).includes("default_socket_path"), meshGzip: mesh[0] === 31 && mesh[1] === 139, cwd: process.cwd() }));
+const reference = await readRuntimeAsset("src/integrations/cfd/assets/qualification/naca0012-re6m-m015/reference.json");
+console.log(JSON.stringify({ templates, image: !!image?.width, uiuc: getRepository().getAll().filter(row => row.source === "uiuc").length, script: (await Bun.file(script).text()).includes("import neuralfoil"), helper: (await Bun.file(helper).text()).includes("default_socket_path"), referenceJson: new TextDecoder().decode(reference).includes("naca0012-re6m-m015"), cwd: process.cwd() }));
 `);
 			// Compile in a fresh process, as the release builder does. Bun test's
 			// loader/mocks must not participate in dependency resolution.
@@ -67,8 +67,8 @@ console.log(JSON.stringify({ templates, image: !!image?.width, uiuc: getReposito
 			});
 			const [stdout, stderr, exit] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
 			expect(exit, stderr).toBe(0);
-			const result = JSON.parse(stdout) as { image: boolean; uiuc: number; script: boolean; helper: boolean; meshGzip: boolean; cwd: string };
-			expect(result).toMatchObject({ templates, image: true, script: true, helper: true, meshGzip: true, cwd: await realpath(directory) });
+			const result = JSON.parse(stdout) as { image: boolean; uiuc: number; script: boolean; helper: boolean; referenceJson: boolean; cwd: string };
+			expect(result).toMatchObject({ templates, image: true, script: true, helper: true, referenceJson: true, cwd: await realpath(directory) });
 			expect(result.uiuc).toBeGreaterThan(1500);
 		} finally { await rm(root, { recursive: true, force: true }); }
 	}, 30000);
@@ -86,9 +86,10 @@ console.log(JSON.stringify({ templates, image: !!image?.width, uiuc: getReposito
 			"src/learn/assets/four-forces-nasa-pd.png",
 			"scripts/neuralfoil_server.py", "scripts/neuralfoil_socket_utils.py",
 			"scripts/install-openvsp-linux.sh",
-			"src/integrations/cfd/assets/qualification/naca0012-re6m-m015/coarse.msh.gz",
+			"src/integrations/cfd/assets/qualification/naca0012-re6m-m015/reference.json",
 			"src/integrations/cfd/qualification/support-manifest.json",
 		]) expect(keys).toContain(key);
+		expect(keys.some(key => key.endsWith(".msh.gz"))).toBe(false);
 		for (const asset of RUNTIME_ASSETS) {
 			const bytes = await readRuntimeAsset(asset.key);
 			expect(bytes.byteLength, asset.key).toBe(asset.size);

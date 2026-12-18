@@ -49,8 +49,9 @@ export function createCfdProductCatalog(report: UnifiedDependencyReport): readon
 				...(qualification?.reasons ?? [`Qualification has not been verified for this ${id} installation.`]),
 			];
 			const support = CFD_PRODUCT_PRESETS[id].disabledReason || missing.length ? "unsupported" : qualification?.status ?? "diagnostic-only";
+			const selectable = support === "qualified" ? reasons.length === 0 : support === "diagnostic-only";
 			return { backend, installation: observation.state, version: observation.version ?? null, executable: observation.path ?? null,
-				support, selectable: support === "qualified" && reasons.length === 0, manifestRevision: qualification?.manifestRevision ?? null, reasons };
+				support, selectable, manifestRevision: qualification?.manifestRevision ?? null, reasons };
 		}),
 	}));
 }

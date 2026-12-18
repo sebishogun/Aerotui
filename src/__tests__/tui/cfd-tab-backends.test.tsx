@@ -20,10 +20,10 @@ import { getCfdMeshParameters } from "../../integrations/cfd/mesh/types";
 const meshBytes = await readFile(new URL("../fixtures/cfd/gmsh/valid.msh", import.meta.url));
 
 let setup: TestRendererSetup | undefined, store: CfdControlsStore | undefined;
-function report(qualified = false): CollectedDependencyReport {
+function report(support: "qualified" | "diagnostic-only" | "unsupported" = "diagnostic-only"): CollectedDependencyReport {
 	return { ...createDependencyReport({ platform: { os: "linux", architecture: "x64" }, features: ["openfoam", "su2"], observations:
 		(["openfoam", "su2", "gmsh", "gmshToFoam", "checkMesh"] as const).map(id => ({ id, state: "detected", path: `/tools/${id}`, version: id === "su2" ? "8.5.0" : "13", checks: [],
-			...(["openfoam", "su2"].includes(id) ? { qualification: { preset: "low-speed-steady", status: qualified ? "qualified" : "diagnostic-only", manifestRevision: "test", reasons: qualified ? [] : ["No qualified evidence for this runtime"] } as const } : {}) })) }),
+			...(["openfoam", "su2"].includes(id) ? { qualification: { preset: "low-speed-steady", status: support, manifestRevision: "test", reasons: support === "qualified" ? [] : ["No qualified evidence for this runtime"] } as const } : {}) })) }),
 		collection: { mode: "detect", status: "completed", unsettledDependencies: [] } };
 }
 function makeStore(overrides: Partial<CfdControlsDependencies> = {}) {
@@ -47,9 +47,9 @@ function press(sequence: string) { const key = parseKeypress(sequence, { useKitt
 afterEach(async () => { mock.restore(); setup?.renderer.destroy(); setup = undefined; await store?.dispose(); store = undefined; setInputMode(false); closeHelp(); closeSetup(); deselectPanel(); });
 
 for (const [width, height] of [[80, 24], [120, 40]]) test(`${width}x${height}: unsupported controls remain visible and no solve starts`, async () => {
-	const h = makeStore(); await mount(width, height);
+	const h = makeStore({ detect: async () => report("unsupported") }); await mount(width, height);
 	const frame = setup!.captureCharFrame(); expect(frame).toContain("Backend: Auto"); expect(frame).toContain("Low-speed steady");
-	expect(frame).toContain("openfoam 13"); expect(frame).toContain("su2 8.5.0"); expect(frame).toContain("diagnostic-only");
+	expect(frame).toContain("openfoam 13"); expect(frame).toContain("su2 8.5.0"); expect(frame).toContain("unsupported");
 	// Wrapped action hints must retain separate rows in the narrow right panel.
 	const rows = frame.split("\n");
 	expect(rows.findIndex(row => row.includes("CFD actions"))).toBeGreaterThan(-1);
@@ -57,6 +57,14 @@ for (const [width, height] of [[80, 24], [120, 40]]) test(`${width}x${height}: u
 	expect(rows.findIndex(row => row.includes("p: polar"))).toBeGreaterThan(rows.findIndex(row => row.includes("r: run point")));
 	press("r"); await settle(); expect(h.calls).toEqual([]); expect(store!.error()).toContain("No qualified evidence");
 	press("b"); await settle(); expect(store!.settings().backend).toBe("openfoam");
+});
+
+test("detected diagnostic-only backends display experimental notice and can start an owned run", async () => {
+	const h = makeStore({ detect: async () => report("diagnostic-only") }); await mount(120, 40);
+	const frame = setup!.captureCharFrame();
+	expect(frame).toContain("openfoam 13"); expect(frame).toContain("su2 8.5.0"); expect(frame).toContain("diagnostic-only");
+	expect(frame).toContain("Experimental: runnable in diagnostic-only mode");
+	press("r"); await settle(); expect(h.calls).toEqual(["run"]);
 });
 
 test("compact CFD actions are keyboard reachable only while Results is engaged", async () => {
@@ -123,7 +131,7 @@ test("the tab renders immediately while setup is pending and never replaces cont
 });
 
 test("modal and input editing guards protect backend selection and comparison", async () => {
-	const h = makeStore(); await mount();
+	const h = makeStore({ detect: async () => report("unsupported") }); await mount();
 	setInputMode(true); press("b"); press("B"); expect(store!.settings().backend).toBe("auto");
 	setInputMode(false); openHelp(); press("b"); press("B"); expect(store!.settings().backend).toBe("auto"); expect(h.calls).toEqual([]);
 	closeHelp(); press("B"); await settle(); expect(h.calls).toEqual([]); expect(store!.error()).toContain("No qualified evidence");
@@ -131,7 +139,7 @@ test("modal and input editing guards protect backend selection and comparison", 
 
 test("running ownership blocks edits and Escape waits for cleanup while preserving the TUI", async () => {
 	let release!: (result: CfdResult) => void, requestId = ""; const pending = new Promise<CfdResult>(done => { release = done; });
-	makeStore({ detect: async () => report(true), run: async (input, options) => {
+	makeStore({ detect: async () => report("qualified"), run: async (input, options) => {
 		const request = createCfdRequest(input); requestId = request.id; options.onRequest?.(request); options.emit?.({ phase: "meshing", message: "Building the selected airfoil mesh" }); return pending;
 	} }); await mount(); press("r"); await settle();
 	try {
@@ -163,7 +171,7 @@ test("global XFOIL graphics chords defer Shift+B to the CFD tab", () => {
 
 
 test("Shift+B displays both verdicts and model/mesh differences; field selection opens the SU2 VTU", async () => {
-	const h = makeStore({ detect: async () => report(true), compare: async (input, options) => {
+	const h = makeStore({ detect: async () => report("qualified"), compare: async (input, options) => {
 		const request = createCfdRequest(input); options.onRequest?.(request);
 		const runs = (["openfoam", "su2"] as const).map(backend => {
 			const base = cfdFixture(); const result = createCfdResult({ ...base, requestId: request.id, backend, support: "qualified",
@@ -185,7 +193,7 @@ test("Shift+B displays both verdicts and model/mesh differences; field selection
 });
 
 for (const [width, height] of [[80, 24], [120, 40]]) test(`${width}x${height}: a partial comparison shows its failure and retains the first result`, async () => {
-	makeStore({ detect: async () => report(true), compare: async (input, options) => {
+	makeStore({ detect: async () => report("qualified"), compare: async (input, options) => {
 		const request = createCfdRequest(input); options.onRequest?.(request);
 		const base = cfdFixture();
 		const result = createCfdResult({ ...base, requestId: request.id, backend: "openfoam", support: "qualified", provenance: { ...base.provenance, backend: "openfoam" } });

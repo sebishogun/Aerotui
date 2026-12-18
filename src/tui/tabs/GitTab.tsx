@@ -358,12 +358,16 @@ function GitMainPanel(props: {
 	onInitRepo: () => void;
 }) {
 	return (
-		<box padding={1} flexDirection="column">
-			<text fg="#ff8800" attributes={TextAttributes.BOLD}>
-				Version Control
-			</text>
-			<box height={1} />
+		<box height="100%" padding={1} flexDirection="column">
+			<box flexDirection="column" flexShrink={0}>
+				<text fg="#ff8800" attributes={TextAttributes.BOLD}>
+					Version Control
+				</text>
+				<box height={1} />
+			</box>
 
+			<scrollbox flexGrow={1} minHeight={0} scrollX={false}>
+				<box flexDirection="column" flexShrink={0}>
 			<Show
 				when={props.status.isRepo}
 				fallback={
@@ -462,7 +466,7 @@ function GitMainPanel(props: {
 					<text fg="#888888">No uncommitted changes</text>
 				</Show>
 
-				<box flexGrow={1} />
+				<box height={1} />
 
 				{/* Native in-terminal diff — the primary review path, no install */}
 				<text fg="#00d0ff" attributes={TextAttributes.BOLD}>
@@ -489,6 +493,8 @@ function GitMainPanel(props: {
 					<text fg="#666666">Review-first diff viewer (same OpenTUI stack)</text>
 				</Show>
 			</Show>
+				</box>
+			</scrollbox>
 		</box>
 	);
 }
@@ -502,12 +508,16 @@ function GitActionsPanel(props: {
 	hunkInstalled: boolean;
 }) {
 	return (
-		<box padding={1} flexDirection="column">
-			<text fg="#ff8800" attributes={TextAttributes.BOLD}>
-				Quick Actions
-			</text>
-			<box height={1} />
+		<box height="100%" padding={1} flexDirection="column">
+			<box flexDirection="column" flexShrink={0}>
+				<text fg="#ff8800" attributes={TextAttributes.BOLD}>
+					Quick Actions
+				</text>
+				<box height={1} />
+			</box>
 
+			<scrollbox flexGrow={1} minHeight={0} scrollX={false}>
+				<box flexDirection="column" flexShrink={0}>
 			<Show
 				when={props.status.isRepo}
 				fallback={
@@ -530,12 +540,14 @@ function GitActionsPanel(props: {
 				<text fg="#666666"> ? - help</text>
 				<text fg="#666666"> q - quit</text>
 
-				<box flexGrow={1} />
+				<box height={1} />
 
 				<text fg="#555555">-------------------</text>
 				<text fg="#888888">Workspace:</text>
 				<text fg="#666666">{props.status.branch}</text>
 			</Show>
+				</box>
+			</scrollbox>
 		</box>
 	);
 }
@@ -550,7 +562,7 @@ function GitActionsPanel(props: {
 
 function GitDiffView(props: { lines: DiffLine[] }) {
 	return (
-		<box padding={1} flexDirection="column">
+		<box height="100%" padding={1} flexDirection="column">
 			{/* Header in its own non-shrinking column — without flexShrink={0} the
 			    flexGrow scrollbox below squeezes these two rows onto one, so the
 			    orange title bled through the grey subtitle (the k/g/i artifact). */}

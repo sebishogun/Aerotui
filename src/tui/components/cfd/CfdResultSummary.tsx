@@ -6,13 +6,14 @@ export const cfdNumber = (value: number | undefined): string => value !== undefi
 export function CfdResultSummary(props: { entry: CfdUiResult; columns: number }) {
 	const result = () => props.entry.result;
 	const accepted = () => result().status === "completed" && result().convergence.state === "converged" && result().support === "qualified";
+	const diagnosticPassed = () => result().status === "completed" && result().convergence.state === "converged" && result().support === "diagnostic-only" && result().wallResolution.state !== "failed";
 	const width = () => Math.max(8, Math.min(60, props.columns - 8));
 	const tail = (values: Float64Array) => Array.from(values.subarray(Math.max(0, values.length - width())));
 	const cl = createMemo(() => renderSparkline(tail(result().coefficientHistory.CL), width()));
 	const cd = createMemo(() => renderSparkline(tail(result().coefficientHistory.CD), width()));
 	return <box flexDirection="column" flexShrink={0}>
-		<text fg={accepted() ? "#00ff88" : "#ffaa44"}>{result().backend} · {result().status} · {result().convergence.state}</text>
-		<text fg={accepted() ? "#00ff88" : "#ffaa44"}>Support: {result().support}</text>
+		<text fg={accepted() ? "#00ff88" : diagnosticPassed() ? "#55d5df" : "#ffaa44"}>{result().backend} · {result().status} · {result().convergence.state}</text>
+		<text fg={accepted() ? "#00ff88" : "#ffaa44"}>Support: {result().support}{result().support === "diagnostic-only" ? " (experimental)" : ""}</text>
 		<text>CL {cfdNumber(result().CL)} · CD {cfdNumber(result().CD)} · CM {cfdNumber(result().CM)}</text>
 		<text fg="#aaaaaa">Transition top/bottom: {cfdNumber(result().topTransition)} / {cfdNumber(result().bottomTransition)}</text>
 		<For each={result().convergence.reasons}>{reason => <text fg="#ffaa44">{reason}</text>}</For>

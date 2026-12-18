@@ -1102,4 +1102,75 @@ describe("owned OpenFOAM low-speed case", () => {
 		expect(calls.flatMap(({ args }) => args)).toContain(facts.tutorialsDir);
 		expect(existsSync(temporaryRoot)).toBe(false);
 	});
+
+	test.each(["foundation", "opencfd"] as const)("renders potentialFlow solver settings in fvSolution for %s", (family) => {
+		const definition = createOpenFOAMLowSpeedCaseDefinition(request(), family);
+		const files = new Map(renderOpenFOAMLowSpeedCase(definition).files.map((file) => [file.path, file.text]));
+		const fvSolution = files.get("system/fvSolution")!;
+		expect(fvSolution).toContain("Phi { solver GAMG;");
+		expect(fvSolution).toContain("potentialFlow");
+		expect(fvSolution).toContain("nNonOrthogonalCorrectors 3;");
+	});
+
+	test("runs potentialFoam before the RANS solver when potentialFoam is detected", async () => {
+		const solverCalls: RunCommandTreeArgvOptions[] = [];
+		const baseSolver = fakeOpenFOAMSolver(solverCalls);
+		const phases: string[] = [];
+		const backend = createOpenFOAMBackend({
+			gmshRun: fakeOpenFOAMTools([]),
+			solverRun: async (command) => {
+				if (command.args.some((argument) => argument.endsWith("potentialFoam"))) {
+					solverCalls.push(command);
+					return commandResult("Interpolated velocity error = 0.0008346\n");
+				}
+				return baseSolver(command);
+			},
+		});
+		const caps = capability("foundation", {
+			executablePaths: {
+				...capability("foundation").executablePaths,
+				potentialFoam: "/opt/OpenFOAM 13/bin/potentialFoam",
+			},
+		});
+		const prepared = await backend.prepare(request(10), caps);
+		const result = await backend.execute(prepared, (event) => phases.push(`${event.phase}:${event.message}`));
+
+		expect(result.status).toBe("completed");
+		expect(solverCalls).toHaveLength(3);
+		expect(solverCalls[0].args.slice(-3)).toEqual([
+			"aerotui-openfoam-potential-init",
+			"/opt/OpenFOAM 13/etc/bashrc",
+			"/opt/OpenFOAM 13/bin/potentialFoam",
+		]);
+		expect(solverCalls[0].cwd).toBe(prepared.caseDir);
+		expect(solverCalls[1].args.at(-1)).toBe("/opt/OpenFOAM 13/bin/foamRun");
+		expect(phases).toContain("launching:Initializing flow field with potentialFoam");
+	});
+
+	test("aborts before launching foamRun when potentialFoam fails and cleans up the case marker", async () => {
+		const solverCalls: RunCommandTreeArgvOptions[] = [];
+		const backend = createOpenFOAMBackend({
+			gmshRun: fakeOpenFOAMTools([]),
+			solverRun: async (command) => {
+				solverCalls.push(command);
+				return {
+					...commandResult(),
+					success: false,
+					code: 1,
+					stderr: "potentialFoam failed",
+				};
+			},
+		});
+		const caps = capability("foundation", {
+			executablePaths: {
+				...capability("foundation").executablePaths,
+				potentialFoam: "/opt/OpenFOAM 13/bin/potentialFoam",
+			},
+		});
+		const prepared = await backend.prepare(request(10), caps);
+		await expect(backend.execute(prepared)).rejects.toMatchObject({ code: "launch-failure" });
+		expect(solverCalls).toHaveLength(1);
+		expect(solverCalls[0].args.at(-1)).toBe("/opt/OpenFOAM 13/bin/potentialFoam");
+		expect(existsSync(join(prepared.caseDir, CASE_MARKER_FILE))).toBe(false);
+	});
 });

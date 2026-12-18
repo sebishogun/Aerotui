@@ -11,7 +11,8 @@ const roots = [
 	{ path: "scripts/neuralfoil_server.py", group: "neuralfoil", extensions: [".py"] },
 	{ path: "scripts/neuralfoil_socket_utils.py", group: "neuralfoil", extensions: [".py"] },
 	{ path: "scripts/install-openvsp-linux.sh", group: "openvsp-installer", extensions: [".sh"] },
-	{ path: "src/integrations/cfd/assets", group: "cfd", extensions: [".tmpl", ".json", ".msh.gz"] },
+	// Exclude qualification *.msh.gz fixtures (~16 MB); cgrid.ts generates meshes in-process.
+	{ path: "src/integrations/cfd/assets", group: "cfd", extensions: [".tmpl", ".json"] },
 	{ path: "src/integrations/cfd/qualification/support-manifest.json", group: "cfd-support", extensions: [".json"] },
 ] as const;
 const files: { key: string; group: string; size: number; sha256: string; text?: string }[] = [];

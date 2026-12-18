@@ -60,6 +60,7 @@ const CLI_OPTIONS = {
 		// Environment doctor: opt into named features and functional probes.
 		feature: { type: "string", multiple: true },
 		verify: { type: "boolean", default: false },
+		all: { type: "boolean", default: false },
 		"check-timeout-ms": { type: "string" },
 		// Mode flags
 		mcp: {
@@ -1787,7 +1788,7 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 			features: values.feature, verify: values.verify,
 			timeoutMs: values["check-timeout-ms"] === undefined ? undefined : Number(values["check-timeout-ms"]),
 			signal: term.signal,
-		}));
+		}, { all: values.all ?? false }));
 		process.exitCode = outcome.interrupted ? interruptedExitCode(outcome.terminatedBy ?? "SIGINT") : outcome.result ? 0 : 1;
 	} catch (error) {
 		console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);

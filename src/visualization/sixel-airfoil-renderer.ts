@@ -11,7 +11,7 @@ import {
 	computeFiniteYBounds,
 	interpolateArcLength,
 } from "./airfoil-interpolation";
-import { rgbaToPositionedKitty } from "./kitty-airfoil-renderer";
+import { drawAirfoilScaleBadge, rgbaToPositionedKitty } from "./kitty-airfoil-renderer";
 
 // =============================================================================
 // Types
@@ -36,6 +36,10 @@ export interface SixelRenderOptions {
 	interpolationPoints?: number;
 	/** Max colors in palette (higher = better quality, larger output) */
 	maxColors?: number;
+	/** Draw at true 1:1 x/y aspect ratio instead of vertical thickness emphasis. */
+	trueScale?: boolean;
+	/** Show a subtle bottom-right scale badge (e.g. "Y X3.0" or "1:1"); default true. */
+	showScaleLabel?: boolean;
 }
 
 // =============================================================================
@@ -285,6 +289,8 @@ function renderAirfoilToBuffer(
 		backgroundColor = "#0a0a1a",
 		lineWidth = 3,
 		interpolationPoints = 1200,
+		trueScale = false,
+		showScaleLabel = true,
 	} = options;
 
 	const buf = new PixelBuffer(width, height);
@@ -296,10 +302,13 @@ function renderAirfoilToBuffer(
 	// Interpolate for smooth curves
 	const smooth = interpolateArcLength(coords, interpolationPoints);
 
-	// Compute bounds
+	// Compute bounds (match Kitty's controlled vertical emphasis + 1:1 option)
 	const bounds = computeFiniteYBounds(smooth.y);
-	const yPad = bounds.extent * 0.3;
-	const yRange = (bounds.extent + yPad) * 2;
+	const finiteX = smooth.x.filter(Number.isFinite);
+	const minX = finiteX.length > 0 ? Math.min(...finiteX) : 0;
+	const maxX = finiteX.length > 0 ? Math.max(...finiteX) : 1;
+	const xSpan = maxX - minX || 1;
+	const ySpan = Math.max(bounds.extent * 2, 0.1);
 	const yCenter = bounds.center;
 
 	// Margins
@@ -308,10 +317,20 @@ function renderAirfoilToBuffer(
 	const plotWidth = width - 2 * marginX;
 	const plotHeight = height - 2 * marginY;
 
+	const THICKNESS_EMPHASIS = trueScale ? 1.0 : 3.0;
+	let scaleX = plotWidth / xSpan;
+	let scaleY = scaleX * THICKNESS_EMPHASIS;
+	if (ySpan * scaleY > plotHeight) {
+		scaleY = plotHeight / ySpan;
+		if (trueScale) scaleX = scaleY;
+	}
+	const offsetX = marginX + (plotWidth - xSpan * scaleX) / 2;
+	const centerPy = marginY + plotHeight / 2;
+
 	// Transform coordinates to pixels
 	const toPixel = (ax: number, ay: number): [number, number] => {
-		const px = marginX + ax * plotWidth;
-		const py = marginY + ((yCenter - ay) / yRange + 0.5) * plotHeight;
+		const px = offsetX + (ax - minX) * scaleX;
+		const py = centerPy + (yCenter - ay) * scaleY;
 		return [px, py];
 	};
 
@@ -340,6 +359,10 @@ function renderAirfoilToBuffer(
 	);
 	if (Math.abs(firstX - lastX) > 2 || Math.abs(firstY - lastY) > 2) {
 		drawLineAA(buf, lastX, lastY, firstX, firstY, lineR, lineG, lineB, lineWidth);
+	}
+
+	if (smooth.x.length > 0) {
+		drawAirfoilScaleBadge(buf, scaleX, scaleY, showScaleLabel);
 	}
 
 	return buf;
@@ -443,6 +466,8 @@ export function renderSixelComparison(
 		lineWidth = 2,
 		interpolationPoints = 1200,
 		maxColors = 256,
+		trueScale = false,
+		showScaleLabel = true,
 	} = options;
 
 	const buf = new PixelBuffer(width, height);
@@ -455,10 +480,13 @@ export function renderSixelComparison(
 	const origSmooth = interpolateArcLength(original, interpolationPoints);
 	const modSmooth = interpolateArcLength(modified, interpolationPoints);
 
-	// Compute combined bounds
+	// Compute combined bounds (match Kitty's controlled vertical emphasis + 1:1 option)
 	const bounds = computeFiniteYBounds(origSmooth.y, modSmooth.y);
-	const yPad = bounds.extent * 0.3;
-	const yRange = (bounds.extent + yPad) * 2;
+	const finiteX = [...origSmooth.x, ...modSmooth.x].filter(Number.isFinite);
+	const minX = finiteX.length > 0 ? Math.min(...finiteX) : 0;
+	const maxX = finiteX.length > 0 ? Math.max(...finiteX) : 1;
+	const xSpan = maxX - minX || 1;
+	const ySpan = Math.max(bounds.extent * 2, 0.1);
 	const yCenter = bounds.center;
 
 	const marginX = width * 0.05;
@@ -466,9 +494,19 @@ export function renderSixelComparison(
 	const plotWidth = width - 2 * marginX;
 	const plotHeight = height - 2 * marginY;
 
+	const THICKNESS_EMPHASIS = trueScale ? 1.0 : 3.0;
+	let scaleX = plotWidth / xSpan;
+	let scaleY = scaleX * THICKNESS_EMPHASIS;
+	if (ySpan * scaleY > plotHeight) {
+		scaleY = plotHeight / ySpan;
+		if (trueScale) scaleX = scaleY;
+	}
+	const offsetX = marginX + (plotWidth - xSpan * scaleX) / 2;
+	const centerPy = marginY + plotHeight / 2;
+
 	const toPixel = (ax: number, ay: number): [number, number] => {
-		const px = marginX + ax * plotWidth;
-		const py = marginY + ((yCenter - ay) / yRange + 0.5) * plotHeight;
+		const px = offsetX + (ax - minX) * scaleX;
+		const py = centerPy + (yCenter - ay) * scaleY;
 		return [px, py];
 	};
 
@@ -491,6 +529,10 @@ export function renderSixelComparison(
 		const [x0, y0] = toPixel(modSmooth.x[i], modSmooth.y[i]);
 		const [x1, y1] = toPixel(modSmooth.x[i + 1], modSmooth.y[i + 1]);
 		drawLineAA(buf, x0, y0, x1, y1, 0, 255, 136, lineWidth);
+	}
+
+	if (origSmooth.x.length > 0 || modSmooth.x.length > 0) {
+		drawAirfoilScaleBadge(buf, scaleX, scaleY, showScaleLabel);
 	}
 
 	// Convert to Sixel

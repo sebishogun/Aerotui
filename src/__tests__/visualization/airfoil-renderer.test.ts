@@ -107,4 +107,62 @@ if (!design.renderComparisonASCII(flat, flat, 30, 9, "points").join("").includes
 
 		expect(rows.some((row) => row.includes("*"))).toBe(true);
 	});
+
+	test("Kitty and Sixel label vertical emphasis and support true 1:1 scale", async () => {
+		const {
+			formatAirfoilScaleLabel,
+			renderAirfoilToBuffer,
+		} = await import("../../visualization/kitty-airfoil-renderer");
+		expect(formatAirfoilScaleLabel(100, 100)).toBe("1:1");
+		expect(formatAirfoilScaleLabel(100, 300)).toBe("Y X3.0");
+		expect(formatAirfoilScaleLabel(100, 200)).toBe("Y X2.0");
+
+		const airfoil = {
+			x: [1, 0.75, 0.5, 0.25, 0, 0.25, 0.5, 0.75, 1],
+			y: [0, 0.03, 0.06, 0.05, 0, -0.05, -0.06, -0.03, 0],
+		};
+		const emphasized = renderAirfoilToBuffer(airfoil, {
+			width: 300,
+			height: 150,
+			showChord: false,
+		});
+		const unlabeled = renderAirfoilToBuffer(airfoil, {
+			width: 300,
+			height: 150,
+			showChord: false,
+			showScaleLabel: false,
+		});
+		const trueScale = renderAirfoilToBuffer(airfoil, {
+			width: 300,
+			height: 150,
+			showChord: false,
+			trueScale: true,
+			showScaleLabel: false,
+		});
+		// Scale label paints subtle pixels in the bottom-right corner
+		expect(Buffer.compare(Buffer.from(emphasized.data), Buffer.from(unlabeled.data))).not.toBe(0);
+		// True 1:1 scale produces a vertically thinner silhouette than 3x emphasized
+		const verticalSpan = (buf: { data: Uint8Array | Uint8ClampedArray; width: number; height: number }) => {
+			let minRow = buf.height;
+			let maxRow = -1;
+			const bgR = buf.data[0];
+			const bgG = buf.data[1];
+			const bgB = buf.data[2];
+			for (let row = 0; row < buf.height; row++) {
+				for (let col = 0; col < buf.width; col++) {
+					const idx = (row * buf.width + col) * 4;
+					if (buf.data[idx] !== bgR || buf.data[idx + 1] !== bgG || buf.data[idx + 2] !== bgB) {
+						if (row < minRow) minRow = row;
+						if (row > maxRow) maxRow = row;
+					}
+				}
+			}
+			return maxRow - minRow;
+		};
+		expect(verticalSpan(trueScale)).toBeLessThan(verticalSpan(unlabeled));
+
+		const sixelEmphasized = renderSixel(airfoil, { width: 240, height: 120, showChord: false });
+		const sixelTrue = renderSixel(airfoil, { width: 240, height: 120, showChord: false, trueScale: true });
+		expect(sixelEmphasized).not.toBe(sixelTrue);
+	});
 });

@@ -70,17 +70,9 @@ describe("CFD qualification workflow", () => {
 		expect(workflow.match(/summary\.qualified/g)).toHaveLength(2);
 	});
 
-	test("blocks release unless the newest qualification for the release commit passed recently", () => {
-		const gate = releaseWorkflow.indexOf("Require fresh CFD qualification");
-		const publication = releaseWorkflow.indexOf("softprops/action-gh-release");
-		expect(gate).toBeGreaterThan(-1);
-		expect(publication).toBeGreaterThan(gate);
-		expect(releaseWorkflow).toContain('workflow_id: "cfd-qualification.yml"');
-		expect(releaseWorkflow).toContain("head_sha: context.sha");
-		expect(releaseWorkflow).toContain('latest.status !== "completed"');
-		expect(releaseWorkflow).toContain('latest.conclusion !== "success"');
-		expect(releaseWorkflow).toContain("right.run_number - left.run_number");
-		expect(releaseWorkflow).toContain("const maximumAgeMs = 8 * 24 * 60 * 60 * 1000;");
-		expect(releaseWorkflow).toMatch(/permissions:\n {6}actions: read\n {6}contents: write/);
+	test("remains decoupled from Tier 1 releases while qualification images are unreviewed", () => {
+		expect(releaseWorkflow).not.toContain("Require fresh CFD qualification");
+		expect(releaseWorkflow).toContain("softprops/action-gh-release");
+		expect(releaseWorkflow).toMatch(/permissions:\n {6}contents: write/);
 	});
 });

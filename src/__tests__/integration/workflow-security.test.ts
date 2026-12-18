@@ -30,6 +30,14 @@ const APPROVED_ACTION_PINS: Record<string, { sha: string; comment: string }> = {
 		sha: "ea165f8d65b6e75b540449e92b4886f43607fa02",
 		comment: "v4.6.2",
 	},
+	"actions/download-artifact": {
+		sha: "d3f86a106a0bac45b974a628896c90dbdf5c8093",
+		comment: "v4.3.0",
+	},
+	"oven-sh/setup-bun": {
+		sha: "735343b667d3e6f658f44d0eca948eb6282f2b76",
+		comment: "v2.0.2",
+	},
 	"softprops/action-gh-release": {
 		sha: "3bb12739c298aeb8a4eeaf626c5b8d85266b0e65",
 		comment: "v2",
@@ -362,8 +370,7 @@ describe("workflow security and trust boundaries", () => {
 				const perms = job.permissions;
 
 				if (wf.filename === "release.yml" && jobId === "release") {
-					expect(perms, "release.yml release job must read Actions and write contents").toEqual({
-						actions: "read",
+					expect(perms, "release.yml release job must have contents: write only").toEqual({
 						contents: "write",
 					});
 				} else if (wf.filename === "release-full.yml" && jobId === "create-tag") {

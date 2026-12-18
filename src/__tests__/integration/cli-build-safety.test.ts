@@ -51,7 +51,7 @@ describe("compiled CLI build contract", () => {
 			]);
 			expect(catalog.diagnostics.some((preset: { id: string }) => preset.id === "naca0012-a10-re6e6")).toBe(true);
 			for (const preset of catalog.presets) for (const backend of preset.backends) {
-				if (backend.selectable) expect(backend.support).toBe("qualified");
+				if (backend.selectable) expect(["qualified", "diagnostic-only"]).toContain(backend.support);
 				else expect(backend.reasons.length).toBeGreaterThan(0);
 			}
 		} finally { rmSync(temporary, { recursive: true, force: true }); }

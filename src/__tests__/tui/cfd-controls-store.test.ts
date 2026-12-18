@@ -13,10 +13,10 @@ function comparisonRun(request: CfdRequest, backend: CfdBackendId): CfdCompariso
 	const result = createCfdResult({ ...base, requestId: request.id, backend, support: "qualified", provenance: { ...base.provenance, backend } });
 	return { backend, result, convergence: result.convergence.state, support: result.support, runtimeMs: 123, cellCount: 1000, model: `${backend}-model`, mesh: `${backend}-mesh` };
 }
-function report(version = "13", qualified = true): CollectedDependencyReport {
+function report(version = "13", support: "qualified" | "diagnostic-only" | "unsupported" = "qualified"): CollectedDependencyReport {
 	return { ...createDependencyReport({ platform: { os: "linux", architecture: "x64" }, features: ["openfoam", "su2"], observations:
 		["openfoam", "su2", "gmsh", "gmshToFoam", "checkMesh"].map(id => ({ id: id as "openfoam" | "su2" | "gmsh" | "gmshToFoam" | "checkMesh", state: "detected", path: `/tools/${id}`, version, checks: [],
-			...(["openfoam", "su2"].includes(id) ? { qualification: { preset: "low-speed-steady", status: qualified ? "qualified" : "diagnostic-only", manifestRevision: version, reasons: qualified ? [] : ["No evidence for this runtime"] } as const } : {}) })) }),
+			...(["openfoam", "su2"].includes(id) ? { qualification: { preset: "low-speed-steady", status: support, manifestRevision: version, reasons: support === "qualified" ? [] : ["No evidence for this runtime"] } as const } : {}) })) }),
 		collection: { mode: "detect", status: "completed", unsettledDependencies: [] } };
 }
 function harness(overrides: Partial<CfdControlsDependencies> = {}) {
@@ -37,7 +37,7 @@ function harness(overrides: Partial<CfdControlsDependencies> = {}) {
 
 describe("neutral CFD controls and ownership", () => {
 	test("cycles explicit shared backends/fidelities without skipping unavailable choices", async () => {
-		const { store } = harness({ detect: async () => report("missing", false) }); await store.refresh();
+		const { store } = harness({ detect: async () => report("missing", "unsupported") }); await store.refresh();
 		expect(store.settings().backend).toBe("auto");
 		for (const backend of ["openfoam", "su2", "auto"] as const) { expect(store.cycleBackend(1)).toBe(true); expect(store.settings().backend).toBe(backend); }
 		expect(store.disabledReason()).toContain("No evidence for this runtime");
@@ -54,16 +54,22 @@ describe("neutral CFD controls and ownership", () => {
 		const old = deferred<CollectedDependencyReport>(), fresh = deferred<CollectedDependencyReport>(); let count = 0; const signals: AbortSignal[] = [];
 		const { store } = harness({ detect: signal => { signals.push(signal); return ++count === 1 ? old.promise : fresh.promise; } });
 		const first = store.refresh(), second = store.refresh();
-		expect(signals[0].aborted).toBe(true); fresh.resolve(report("new", false)); await second;
+		expect(signals[0].aborted).toBe(true); fresh.resolve(report("new", "unsupported")); await second;
 		old.resolve(report("old")); await first;
 		expect(store.report()?.dependencies.su2.version).toBe("new");
 		expect(store.disabledReason()).toContain("No evidence for this runtime"); expect(store.detecting()).toBe(false);
 	});
-	test("unsupported owned choices are rejected before a solve; the tutorial is explicit", async () => {
-		const { store, calls } = harness({ detect: async () => report("13", false) }); await store.refresh();
+	test("unsupported owned choices are rejected before a solve; diagnostic-only and tutorial are runnable", async () => {
+		const { store, calls } = harness({ detect: async () => report("13", "unsupported") }); await store.refresh();
 		expect(await store.start()).toBe(false); expect(calls).toHaveLength(0);
 		store.update({ tutorial: true }); expect(store.cycleBackend(1)).toBe(false);
 		await store.start(); expect(calls[0]).toMatchObject({ backend: "openfoam", mach: 0, reference: { area: 1 } });
+
+		const experimental = harness({ detect: async () => report("13", "diagnostic-only") });
+		await experimental.store.refresh();
+		expect(experimental.store.disabledReason()).toBeNull();
+		expect(await experimental.store.start()).toBe(true);
+		expect(experimental.calls).toHaveLength(1);
 	});
 	test("records the actual immutable request identity and persists the common result", async () => {
 		const { store, calls, saves } = harness(); store.update({ backend: "su2", alpha: 7, mach: 0.2 });
@@ -97,7 +103,7 @@ describe("neutral CFD controls and ownership", () => {
 	});
 	test("comparison prechecks both supported backends and shares run ownership", async () => {
 		let compared = false;
-		const { store } = harness({ detect: async () => report("13", false), compare: async () => { compared = true; throw new Error("must not start"); } });
+		const { store } = harness({ detect: async () => report("13", "unsupported"), compare: async () => { compared = true; throw new Error("must not start"); } });
 		await store.refresh(); expect(await store.start("comparison")).toBe(false); expect(compared).toBe(false);
 		store.update({ tutorial: true }); expect(await store.start("comparison")).toBe(false); expect(compared).toBe(false);
 	});

@@ -12,7 +12,7 @@ export function cfdPointFailure(point: AeroResult): string | null {
 		return `CFD ${evidence.convergence}: ${evidence.reasons.join("; ") || "convergence not established"}; result ${evidence.resultId}`;
 	}
 	if (![point.CL, point.CD, point.CM].every(Number.isFinite)) return `CFD coefficients unavailable; result ${evidence.resultId}`;
-	if (evidence.support === "unsupported" || (point.source === "su2" && evidence.support !== "qualified")) {
+	if (evidence.support === "unsupported") {
 		return `CFD ${evidence.support}; result ${evidence.resultId}`;
 	}
 	return null;

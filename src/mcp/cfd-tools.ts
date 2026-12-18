@@ -96,7 +96,7 @@ export function createMcpCfdHandlers(overrides: Partial<McpCfdDependencies> = {}
 				const summary = stored.summary, ratio = summary.CD > 0 ? summary.CL / summary.CD : Number.NaN;
 				const elapsed = Date.parse(summary.provenance.finishedAt) - Date.parse(summary.provenance.startedAt);
 				const successful = summary.status === "completed" && ["converged", "periodic"].includes(summary.convergence.state)
-					&& (tutorial || summary.support === "qualified");
+					&& (tutorial || (summary.support !== "unsupported" && summary.wallResolution.state !== "failed"));
 				return reply({ schemaVersion: 1, mode: tutorial ? "tutorial-diagnostic" : "owned", airfoil: airfoil.name,
 					resultId: stored.id, resources: Object.fromEntries(["summary", "history", "artifacts"].map(part => [part, `cfd-result://${stored.id}/${part}`])),
 					result: { ...summary, liftToDrag: Number.isFinite(ratio) ? ratio : null, runtimeMs: Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : null },

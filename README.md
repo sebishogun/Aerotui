@@ -62,8 +62,8 @@ AeroTUI is a lazygit-style terminal application for airfoil analysis and design,
   preview, `?` help, three-state panel focus (Enter locks a panel, Esc frees)
 - **CLI mode**: headless analysis without the TUI
   (`aerotui analyze "NACA 2412" -a 5 -r 1e6 --json`)
-- **Standalone binary**: single-file compiled headless CLI via `bun build --compile`
-  (the TUI itself always runs from source under Bun)
+- **Standalone binary**: single-file compiled TUI, CLI, and MCP executable via
+  `bun run build` (no Bun or Zig required for end users)
 - **Built-in Learn course** (`Shift+L` or `:learn`): want to go deep into how
   the tools actually work? A free in-app aerodynamics curriculum — 21 modules
   from the math foundations through boundary layers, compressibility and CFD
@@ -233,7 +233,7 @@ engines:
 | Engine | Linux | macOS | Windows |
 |--------|-------|-------|---------|
 | **XFOIL** — panel method, Cp / BL | `sudo apt install xfoil` (Debian/Ubuntu) · `yay -S xfoil` (Arch AUR) | build from [MIT source](https://web.mit.edu/drela/Public/web/xfoil/) (or a Homebrew tap) | download `xfoil.exe` from [MIT](https://web.mit.edu/drela/Public/web/xfoil/), add it to `PATH` |
-| **NeuralFoil** — ML model | `pip install neuralfoil` | `pip install neuralfoil` | `py -m pip install neuralfoil` |
+| **NeuralFoil** — ML model | `aerotui neuralfoil install` (or `pip install neuralfoil`) | `aerotui neuralfoil install` (or `pip install neuralfoil`) | `aerotui neuralfoil install` (or `py -m pip install neuralfoil`) |
 | **OpenVSP** — 3D / VSPAERO | [guide](docs/guides/openvsp-integration-guide.md) | [guide](docs/guides/openvsp-integration-guide.md) | [guide](docs/guides/openvsp-integration-guide.md) |
 
 Run **`aerotui doctor`** to see exactly which engines were found, and where, on
@@ -248,33 +248,33 @@ scientific CFD qualification remains incomplete.
 
 ### TUI Mode (default)
 
-The TUI runs from source and needs the **Bun runtime** (the SolidJS/OpenTUI JSX
-pipeline is not compiled into the binary):
+Launch the standalone binary or run from source:
 
 ```bash
-bun run dev          # Development
-bun run start        # Same entry point
+./aerotui            # Standalone compiled binary (full TUI + CLI + MCP)
+bun run dev          # Development from source
+bun run start        # Same entry point from source
 ```
 
 ### CLI Mode (headless)
 
 ```bash
 # Single-point analysis
-bun run cli -- analyze "NACA 2412" -a 5 -r 1e6
+aerotui analyze "NACA 2412" -a 5 -r 1e6
 
 # Polar sweep
-bun run cli -- polar "NACA 2412" -r 1e6 --alpha-start -5 --alpha-end 15
+aerotui polar "NACA 2412" -r 1e6 --alpha-start -5 --alpha-end 15
 
 # Batch analysis
-bun run cli -- batch analyze "NACA 0012" "NACA 2412" -a 5 -r 1e6 -e neuralfoil
+aerotui batch analyze "NACA 0012" "NACA 2412" -a 5 -r 1e6 -e neuralfoil
 
 # OpenVSP: build a demo airframe (publishes it as the session model),
 # then run VSPAERO on that session model
-bun run cli -- vsp demo cessna -o cessna.vsp3
-bun run cli -- vsp analyze
+aerotui vsp demo cessna -o cessna.vsp3
+aerotui vsp analyze
 
-# Compiled headless CLI (bun run build) — same commands, plus --mcp
-./aerotui            # Compiled headless CLI (analyze, polar, vsp, --mcp, …)
+# Running from a source checkout
+bun run cli -- analyze "NACA 2412" -a 5 -r 1e6
 ```
 
 ### MCP Server (for AI agents)
@@ -325,7 +325,7 @@ Configure in your AI tool:
 
 | Component | Technology |
 |-----------|------------|
-| Runtime | [Bun](https://bun.sh) >= 1.1.0 |
+| Runtime | [Bun](https://bun.sh) 1.3.14+ |
 | TUI Framework | [OpenTUI](https://github.com/sst/opentui) + [SolidJS](https://www.solidjs.com) |
 | 2D Aero (fast) | [NeuralFoil](https://github.com/peterdsharpe/NeuralFoil) via Python Unix socket bridge |
 | 2D Aero (reference) | [XFOIL](https://web.mit.edu/drela/Public/web/xfoil/) via binary subprocess |
@@ -349,7 +349,7 @@ aerotui/
 │   │   └── deps/          # Dependency installer
 │   ├── tui/
 │   │   ├── tabs/          # tab views (Analysis shares the Airfoils view)
-│   │   ├── components/    # 30 UI components
+│   │   ├── components/    # 40+ UI components
 │   │   ├── hooks/         # Navigation, search, keyboard hooks
 │   │   └── stores/        # SolidJS reactive state
 │   ├── mcp/               # MCP server (59 tools, lazy router)
@@ -357,7 +357,7 @@ aerotui/
 │   └── cli/               # CLI entry points + shell completions
 ├── docs/                  # Documentation (see below)
 ├── scripts/               # Python bridge server, benchmarks, importers
-└── src/__tests__/         # 107 test files (1,200+ tests)
+└── src/__tests__/         # 330+ test files (4,350+ tests)
 ```
 
 ## Documentation
@@ -390,16 +390,16 @@ bun run mcp          # Start MCP server
 |------|-------|
 | Core TUI — 8 tabs, vim navigation, command palette, help, tutorials | ✅ Stable |
 | Airfoil database — 1,500+ UIUC, fuzzy search | ✅ Stable |
-| NeuralFoil analysis | ✅ Stable — pure-TS estimator out of the box; `pip install neuralfoil` for the ML model |
+| NeuralFoil analysis | ✅ Stable — pure-TS estimator out of the box; `aerotui neuralfoil install` for the ML model |
 | XFOIL analysis — process pool, persistent sessions, Cp/BL | ✅ Stable — needs the `xfoil` binary |
 | Design tools (GDES-like) + inverse design (MDES/QDES) | ✅ Stable |
 | Vault — save / compare / export polars | ✅ Stable |
 | Graphics — Kitty/Sixel previews, polar plots, boundary-layer panel | ✅ Stable |
 | MCP server (59 tools) | ✅ Stable — bring your own API key |
-| AI chat tab | 🧪 In development — bring your own API key |
+| AI chat tab | 🧪 Beta / in development — bring your own API key |
 | CLI — analyze, polar, cp, bl, vault, design, batch, `doctor` | ✅ Stable |
 | OpenVSP — 3D geometry + VSPAERO | 🟡 Works; needs OpenVSP installed (Wayland needs the X11 fallback) |
-| CFD (OpenFOAM RANS) — CFD tab + engine | 🧪 In development — needs OpenFOAM installed |
+| CFD (OpenFOAM / SU2 RANS) — C-grid mesh + CFD tab + engine | 🧪 Experimental / diagnostic-only — needs OpenFOAM or SU2 installed |
 | WebGPU 3D rendering | 🧪 Experimental — auto-skips when unavailable |
 | Global search (`Ctrl+F`) — fuzzy finder over airfoils + tabs | ✅ Stable |
 | npm package | 🚧 Not published — run from source or grab a binary from [Releases](https://github.com/sebishogun/Aerotui/releases/latest) |
