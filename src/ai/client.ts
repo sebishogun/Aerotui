@@ -17,11 +17,49 @@ export interface ChatMessage {
 	interrupted?: boolean;
 }
 
+export interface ChatCfdContext {
+	airfoilName: string;
+	backend: string;
+	preset: string;
+	support: string;
+	converged: boolean;
+	alpha: number;
+	Re: number;
+	Mach: number;
+	CL: number;
+	CD: number;
+	CM: number;
+	maxYPlus?: number;
+	cells?: number;
+}
+
+export interface ChatFeaContext {
+	material?: string;
+	nodes?: number;
+	elements?: number;
+	maxVonMisesMPa?: number;
+	maxDispMm?: number;
+	safetyFactor?: number | null;
+	spanTopology?: string;
+	rootY?: number;
+	appliedFreeLoadN?: number;
+	rootBendingMomentNm?: number;
+}
+
+export interface ChatVspContext {
+	name: string;
+	componentCount: number;
+	componentNames: string[];
+}
+
 export interface ChatContext {
 	selectedAirfoil?: Airfoil;
 	currentResult?: AeroResult;
 	currentPolar?: Polar;
 	analysisSettings?: AnalysisSettings;
+	cfdResult?: ChatCfdContext;
+	feaResult?: ChatFeaContext;
+	vspModel?: ChatVspContext;
 }
 
 export interface StreamCallbacks {
@@ -125,6 +163,65 @@ export function formatContext(context: ChatContext): string {
 		parts.push(`- Re: ${exponentialOrNA(s.Re, 2)}`);
 		parts.push(`- Mach: ${numberOrNA(s.Mach)}`);
 		parts.push(`- Engine: ${s.engine}`);
+	}
+
+	if (context.cfdResult) {
+		const c = context.cfdResult;
+		const ld = liftToDrag(c.CL, c.CD);
+		parts.push(`\n## Latest CFD Result (${c.backend} · ${c.preset})`);
+		parts.push(`- Airfoil: ${c.airfoilName}`);
+		parts.push(`- Status: ${c.support} · ${c.converged ? "converged" : "unconverged"}`);
+		parts.push(
+			`- Conditions: alpha=${fixedOrNA(c.alpha, 2)}°, Re=${exponentialOrNA(c.Re, 2)}, Mach=${fixedOrNA(c.Mach, 3)}`,
+		);
+		parts.push(
+			`- Coefficients: CL=${fixedOrNA(c.CL, 4)}, CD=${fixedOrNA(c.CD, 5)}, CM=${fixedOrNA(c.CM, 4)}, L/D=${ld === null ? "N/A" : ld.toFixed(1)}`,
+		);
+		if (c.maxYPlus !== undefined && Number.isFinite(c.maxYPlus)) {
+			parts.push(`- Max wall y+: ${c.maxYPlus.toFixed(2)}`);
+		}
+		if (c.cells !== undefined && Number.isFinite(c.cells)) {
+			parts.push(`- Mesh cells: ${c.cells}`);
+		}
+	}
+
+	if (context.feaResult) {
+		const f = context.feaResult;
+		parts.push(`\n## Latest FEA Structural Solve`);
+		if (f.material) parts.push(`- Material: ${f.material}`);
+		if (f.maxVonMisesMPa !== undefined && Number.isFinite(f.maxVonMisesMPa)) {
+			parts.push(`- Peak von Mises stress: ${f.maxVonMisesMPa.toFixed(2)} MPa`);
+		}
+		if (f.maxDispMm !== undefined && Number.isFinite(f.maxDispMm)) {
+			parts.push(`- Peak deflection: ${f.maxDispMm.toFixed(2)} mm`);
+		}
+		if (f.safetyFactor !== undefined) {
+			parts.push(
+				`- Yield safety factor: ${f.safetyFactor !== null && Number.isFinite(f.safetyFactor) ? f.safetyFactor.toFixed(2) : "N/A"}`,
+			);
+		}
+		if (f.spanTopology) {
+			const rootStr = f.rootY !== undefined && Number.isFinite(f.rootY) ? `root @ y=${f.rootY.toFixed(2)} m` : "";
+			const loadStr =
+				f.appliedFreeLoadN !== undefined && Number.isFinite(f.appliedFreeLoadN)
+					? `${f.appliedFreeLoadN.toFixed(0)} N free`
+					: "";
+			const momStr =
+				f.rootBendingMomentNm !== undefined && Number.isFinite(f.rootBendingMomentNm)
+					? `M_root=${f.rootBendingMomentNm.toFixed(1)} N·m`
+					: "";
+			const details = [f.spanTopology, rootStr, loadStr, momStr].filter(Boolean).join(", ");
+			parts.push(`- Load transfer: ${details}`);
+		}
+		if (f.nodes !== undefined && f.elements !== undefined) {
+			parts.push(`- Mesh: ${f.nodes} nodes, ${f.elements} elements`);
+		}
+	}
+
+	if (context.vspModel) {
+		const v = context.vspModel;
+		parts.push(`\n## Active OpenVSP Model: ${v.name}`);
+		parts.push(`- Components (${v.componentCount}): ${v.componentNames.join(", ") || "none"}`);
 	}
 
 	return parts.length > 0 ? `\n---\n**Current Context:**\n${parts.join("\n")}` : "";

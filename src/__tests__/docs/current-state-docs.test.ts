@@ -203,7 +203,6 @@ describe("documentation and in-app guidance synchronization", () => {
 		);
 		expect(aiDoc).not.toMatch(/configured AI providers \([^)]*DeepSeek/);
 		expect(aiDoc).not.toMatch(/configured AI providers \([^)]*Grok/);
-		expect(aiDoc).not.toMatch(/configured AI providers \([^)]*OpenAI/);
 		expect(aiDoc).toContain(
 			"OpenCode and Claude Code are separate CLI agents",
 		);
@@ -213,7 +212,7 @@ describe("documentation and in-app guidance synchronization", () => {
 		const arch = readRepoFile("docs/architecture/ARCHITECTURE.md");
 		const canonical = Object.values(PROVIDER_DISPLAY_NAMES).join(", ");
 		expect(arch).toContain(`AI provider clients: ${canonical}`);
-		expect(arch).not.toMatch(/AI provider clients: [^\n]*(DeepSeek|Grok|OpenAI)/);
+		expect(arch).not.toMatch(/AI provider clients: [^\n]*(DeepSeek|Grok)/);
 	});
 
 	test("AI_AGENT_INTEGRATION states the aerotui_ prefix applies in both MCP modes", () => {

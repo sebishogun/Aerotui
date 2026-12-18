@@ -49,6 +49,8 @@ export const DEPENDENCY_CATALOG = Object.freeze({
 	"ai-provider:lmstudio": dependency("LM Studio", "service", ["lms"]),
 	"ai-provider:vllm": dependency("vLLM", "service", ["vllm"]),
 	"ai-provider:anthropic": dependency("Anthropic", "cloud"),
+	"ai-provider:openai": dependency("OpenAI", "cloud"),
+	"ai-provider:gemini": dependency("Google Gemini", "cloud"),
 	"ai-provider:aerotui-cloud": dependency("AeroTUI Cloud", "cloud"),
 	cmake: dependency("CMake", "executable", ["cmake"], "route"),
 	gcc: dependency("GNU C/C++ toolchain", "executable", ["gcc", "g++"], "route"),
@@ -106,6 +108,8 @@ export const FEATURE_CATALOG = Object.freeze({
 	"ai-provider:lmstudio": feature("Chat with LM Studio", [["ai-provider:lmstudio"]]),
 	"ai-provider:vllm": feature("Chat with vLLM", [["ai-provider:vllm"]]),
 	"ai-provider:anthropic": feature("Chat with Anthropic", [["ai-provider:anthropic"]]),
+	"ai-provider:openai": feature("Chat with OpenAI", [["ai-provider:openai"]]),
+	"ai-provider:gemini": feature("Chat with Google Gemini", [["ai-provider:gemini"]]),
 	"ai-provider:aerotui-cloud": feature("Chat with AeroTUI Cloud", [["ai-provider:aerotui-cloud"]]),
 	"openvsp-build": feature("Build OpenVSP from source", [
 		["cmake"], ["gcc"], ["swig"], ["python"], ["fltk"], ["glew"], ["glm"],

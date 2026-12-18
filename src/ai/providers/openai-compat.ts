@@ -1,6 +1,7 @@
 /**
  * OpenAI-Compatible Provider
- * Works with Ollama, llama.cpp, LM Studio, and other OpenAI-compatible APIs
+ * Works with OpenAI, Google Gemini (OpenAI-compat endpoint), Ollama, llama.cpp,
+ * LM Studio, vLLM, and custom OpenAI-compatible gateways (OPENAI_BASE_URL).
  */
 
 import type {
@@ -21,13 +22,18 @@ const CHAT_IDLE_MS = 60_000; // silence mid-stream aborts
 
 // Default URLs for different providers (primary)
 const DEFAULT_URLS: Record<string, string> = {
+	openai: "https://api.openai.com/v1",
+	gemini: "https://generativelanguage.googleapis.com/v1beta/openai",
 	ollama: "http://localhost:11434",
 	llamacpp: "http://localhost:8080",
 	lmstudio: "http://localhost:1234",
 	vllm: "http://localhost:8000",
 };
 
-// Alternative ports to check for each provider
+// Cloud providers authenticate with an API key rather than localhost probing.
+const CLOUD_OPENAI_COMPAT_TYPES = new Set<ProviderType>(["openai", "gemini"]);
+
+// Alternative ports to check for each local provider
 const ALTERNATIVE_PORTS: Record<string, number[]> = {
 	llamacpp: [9999, 8081, 8888],
 	lmstudio: [1235, 8080],
@@ -36,11 +42,37 @@ const ALTERNATIVE_PORTS: Record<string, number[]> = {
 
 // Provider display names
 const PROVIDER_NAMES: Record<string, string> = {
+	openai: "OpenAI",
+	gemini: "Google Gemini",
 	ollama: "Ollama",
 	llamacpp: "llama.cpp",
 	lmstudio: "LM Studio",
 	vllm: "vLLM",
 };
+
+const DEFAULT_MODELS: Partial<Record<ProviderType, string>> = {
+	openai: "gpt-4.1-mini",
+	gemini: "gemini-2.5-flash",
+};
+
+function resolveProviderApiKey(type: ProviderType, explicitKey?: string): string | undefined {
+	if (explicitKey) return explicitKey;
+	if (type === "openai") return process.env.OPENAI_API_KEY || undefined;
+	if (type === "gemini") return process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || undefined;
+	return undefined;
+}
+
+function resolveDefaultBaseUrl(type: ProviderType, explicitUrl?: string): string {
+	if (explicitUrl) return explicitUrl;
+	if (type === "openai" && process.env.OPENAI_BASE_URL) return process.env.OPENAI_BASE_URL;
+	return DEFAULT_URLS[type] || "http://localhost:8080";
+}
+
+/** Never leak a bearer token if an upstream error echoes request headers or credentials. */
+function redactSecret(text: string, secret?: string): string {
+	if (!secret || secret.length < 4) return text;
+	return text.split(secret).join("[REDACTED]");
+}
 
 /**
  * Build an error message from a failed response INCLUDING its body. The status line
@@ -48,9 +80,9 @@ const PROVIDER_NAMES: Record<string, string> = {
  * reason ("model 'default' not found") in the body. Truncate so a huge HTML error
  * page doesn't flood the chat.
  */
-function apiErrorFromBody(status: number, statusText: string, body: string): string {
+function apiErrorFromBody(status: number, statusText: string, body: string, secret?: string): string {
 	const base = `API error: ${status} ${statusText}`;
-	const detail = body.trim();
+	const detail = redactSecret(body.trim(), secret);
 	if (!detail) return base;
 	const clipped = detail.length > 500 ? `${detail.slice(0, 500)}…` : detail;
 	return `${base} — ${clipped}`;
@@ -86,6 +118,7 @@ export class OpenAICompatibleProvider implements AIProvider {
 	readonly type: ProviderType;
 
 	private baseUrl: string;
+	private apiKey?: string;
 	private model: string;
 	private maxTokens: number;
 	private temperature: number;
@@ -93,10 +126,11 @@ export class OpenAICompatibleProvider implements AIProvider {
 	constructor(config: ProviderConfig) {
 		this.type = config.type;
 		this.name = PROVIDER_NAMES[config.type] || config.type;
-		this.baseUrl = config.baseUrl || DEFAULT_URLS[config.type] || "http://localhost:8080";
-		this.model = config.model || "mistral";
+		this.baseUrl = resolveDefaultBaseUrl(config.type, config.baseUrl);
+		this.apiKey = resolveProviderApiKey(config.type, config.apiKey);
+		this.model = config.model || DEFAULT_MODELS[config.type] || "mistral";
 		this.maxTokens = config.maxTokens || 2048;
-		this.temperature = config.temperature || 0.7;
+		this.temperature = config.temperature ?? 0.7;
 
 		// Ensure baseUrl doesn't end with /
 		if (this.baseUrl.endsWith("/")) {
@@ -104,7 +138,33 @@ export class OpenAICompatibleProvider implements AIProvider {
 		}
 	}
 
+	private buildHeaders(): Record<string, string> {
+		const headers: Record<string, string> = {
+			"Content-Type": "application/json",
+		};
+		if (this.apiKey) {
+			headers.Authorization = `Bearer ${this.apiKey}`;
+		}
+		return headers;
+	}
+
+	/** Cloud endpoints (OpenAI /v1, Gemini /v1beta/openai) already include their API prefix. */
+	private endpointUrl(resource: "chat/completions" | "models"): string {
+		if (
+			CLOUD_OPENAI_COMPAT_TYPES.has(this.type) ||
+			/\/v1(?:beta\/openai)?$/i.test(this.baseUrl)
+		) {
+			return `${this.baseUrl}/${resource}`;
+		}
+		return `${this.baseUrl}/v1/${resource}`;
+	}
+
 	async isAvailable(): Promise<boolean> {
+		// Cloud APIs authenticate via API key — do not fire unsolicited network probes on startup.
+		if (CLOUD_OPENAI_COMPAT_TYPES.has(this.type)) {
+			return Boolean(this.apiKey);
+		}
+
 		// Try the configured URL first
 		if (await this.checkUrl(this.baseUrl)) {
 			return true;
@@ -223,11 +283,9 @@ export class OpenAICompatibleProvider implements AIProvider {
 			};
 			armIdle();
 
-			const response = await fetch(`${this.baseUrl}/v1/chat/completions`, {
+			const response = await fetch(this.endpointUrl("chat/completions"), {
 				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-				},
+				headers: this.buildHeaders(),
 				signal: abort.signal,
 				body: JSON.stringify({
 					model: this.model,
@@ -244,7 +302,7 @@ export class OpenAICompatibleProvider implements AIProvider {
 				// body aborts exactly like a stalled success body, and the API
 				// error is derived from the bounded body.
 				const body = await readBodyWithWatchdog(response.body, armIdle, abort.signal);
-				throw new Error(apiErrorFromBody(response.status, response.statusText, body));
+				throw new Error(apiErrorFromBody(response.status, response.statusText, body, this.apiKey));
 			}
 
 			if (!response.body) {
@@ -358,11 +416,9 @@ export class OpenAICompatibleProvider implements AIProvider {
 			};
 			armIdle();
 
-			const response = await fetch(`${this.baseUrl}/v1/chat/completions`, {
+			const response = await fetch(this.endpointUrl("chat/completions"), {
 				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-				},
+				headers: this.buildHeaders(),
 				signal: abort.signal,
 				body: JSON.stringify({
 					model: this.model,
@@ -377,7 +433,7 @@ export class OpenAICompatibleProvider implements AIProvider {
 				// The error body is read under the same watchdog — a stalled
 				// error body must not hang the request either.
 				const body = await readBodyWithWatchdog(response.body, armIdle, abort.signal);
-				throw new Error(apiErrorFromBody(response.status, response.statusText, body));
+				throw new Error(apiErrorFromBody(response.status, response.statusText, body, this.apiKey));
 			}
 
 			const body = await readBodyWithWatchdog(response.body, armIdle, abort.signal);

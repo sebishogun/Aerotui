@@ -9,7 +9,15 @@ import type { ChatMessage, ChatContext, StreamCallbacks } from "../client";
 // Provider Configuration
 // =============================================================================
 
-export type ProviderType = "anthropic" | "ollama" | "llamacpp" | "lmstudio" | "vllm" | "aerotui-cloud";
+export type ProviderType =
+	| "anthropic"
+	| "openai"
+	| "gemini"
+	| "ollama"
+	| "llamacpp"
+	| "lmstudio"
+	| "vllm"
+	| "aerotui-cloud";
 
 // =============================================================================
 // Provider Status (for UI display)

@@ -162,7 +162,7 @@ Lazy mode (`AEROTUI_MCP_LAZY=true`) narrows the registered tools to the three me
 
 ### In-App Chat Integration (Tab 7)
 
-Inside the AeroTUI terminal interface, the **Chat** tab (`[7]`) provides an integrated AI assistant powered by configured AI providers (Anthropic Claude, Ollama, llama.cpp, LM Studio, vLLM, AeroTUI Cloud); OpenCode and Claude Code are separate CLI agents, not Chat providers:
+Inside the AeroTUI terminal interface, the **Chat** tab (`[7]`) provides an integrated AI assistant powered by configured AI providers (Anthropic Claude, OpenAI, Google Gemini, Ollama, llama.cpp, LM Studio, vLLM, AeroTUI Cloud); OpenCode and Claude Code are separate CLI agents, not Chat providers:
 
 - **Model selection**: While the Chat provider/sidebar browser is engaged, press `m` to open the Model Palette for the selected agent (`[m] model palette · [r] refresh · [Tab] LLM/agents sections`).
 - **Inline artifacts**: 3D OpenVSP model renders (before/after pairs) and git diffs are captured and rendered inline on assistant messages.
