@@ -29,6 +29,17 @@ if [ "$mode" = "hung" ]; then
   echo $$ > "$AEROTUI_PROBE_PID"
   exec sleep 30
 fi
+case "$1" in
+  *check.py)
+    dir=$(dirname "$1")
+    if [ "$mode" = "installed" ]; then
+      python3 -c 'import json, os, sys; p=os.path.abspath(sys.argv[1]); s=os.stat(p); ident=":".join(str(v) for v in [s.st_dev,s.st_ino,s.st_mode,s.st_size,s.st_mtime_ns,s.st_ctime_ns]); open(os.path.join(sys.argv[2],"result.json"),"w").write(json.dumps({"version":"3.46.0","solverDirectory":"/fake","files":{p:ident}}))' "$0" "$dir"
+      exit 0
+    fi
+    printf '{"problem":"missing-package"}\n' > "$dir/result.json"
+    exit 0
+    ;;
+esac
 if [ "$mode" = "installed" ]; then
   echo "3.46.0"
   echo "/fake/vspaero"

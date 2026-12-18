@@ -688,6 +688,7 @@ src/integrations/deps/probe-cache.ts	5	pending
 src/integrations/deps/report.ts	5	pending
 src/integrations/deps/scientific-probe.ts	5	pending
 src/integrations/deps/setup-files.ts	3	pending
+src/integrations/deps/specialist-probes.ts	5	reviewed-clean
 src/integrations/neuralfoil/installer.ts	3	pending
 src/integrations/openfoam/cfd-presets.ts	3	pending
 src/integrations/openfoam/convergence.ts	3	pending

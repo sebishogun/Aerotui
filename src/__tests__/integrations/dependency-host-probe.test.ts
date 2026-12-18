@@ -107,12 +107,142 @@ fixtureTest("explicit NeuralFoil verification follows the bridge's system fallba
 	expect(names).toEqual([process.platform === "win32" ? "python" : "python3"]);
 });
 
-test("unimplemented specialist probes remain explicitly unchecked", async () => {
-	const probe = createHostDependencyProbe({ resolve: async () => { throw new Error("must not guess package locations"); } });
-	for (const id of ["glm", "ai-provider:anthropic"] as const) {
-		const result = await probe(id, context);
-		expect(result.state).toBe("not-checked");
-		expect(result.reason).toContain("specialist");
+test("specialist probes cover cloud/local AI providers with strict credential redaction", async () => {
+	const secretAnthropic = "sk-ant-super-secret-value-1234567890";
+	const secretOpenAI = "sk-openai-super-secret-value-9876543210";
+	const secretGemini = "AIzaSySuperSecretGeminiKeyValue123456";
+	const probe = createHostDependencyProbe({
+		resolve: async (name) =>
+			name === "ollama"
+				? { state: "found", path: "/fake/ollama" }
+				: { state: "missing", reason: "Not found on PATH" },
+		specialist: {
+			env: {
+				ANTHROPIC_API_KEY: secretAnthropic,
+				OPENAI_API_KEY: secretOpenAI,
+				GEMINI_API_KEY: secretGemini,
+			},
+			fetchLocal: async (url) =>
+				url.includes("11434")
+					? { ok: true, status: 200, hasModels: true }
+					: { ok: false, status: 0 },
+		},
+	});
+
+	for (const [id, expectedEnv] of [
+		["ai-provider:anthropic", "ANTHROPIC_API_KEY"],
+		["ai-provider:openai", "OPENAI_API_KEY"],
+		["ai-provider:gemini", "GEMINI_API_KEY"],
+	] as const) {
+		const res = await probe(id, context);
+		expect(res.state).toBe("detected");
+		expect(res.reason).toContain(expectedEnv);
+		const serialized = JSON.stringify(res);
+		expect(serialized).not.toContain(secretAnthropic);
+		expect(serialized).not.toContain(secretOpenAI);
+		expect(serialized).not.toContain(secretGemini);
+	}
+
+	const unsetProbe = createHostDependencyProbe({
+		resolve: async () => ({ state: "missing", reason: "Not found on PATH" }),
+		specialist: { env: {}, fetchLocal: async () => ({ ok: false, status: 0 }) },
+	});
+	expect((await unsetProbe("ai-provider:anthropic", context)).state).toBe("missing");
+	expect((await unsetProbe("ai-provider:openai", context)).state).toBe("missing");
+	expect((await unsetProbe("ai-provider:gemini", context)).state).toBe("missing");
+	expect((await unsetProbe("ai-provider:aerotui-cloud", context)).state).toBe("incompatible");
+
+	// Local provider: detect checks executable only; verify checks localhost API
+	expect((await probe("ai-provider:ollama", context)).state).toBe("detected");
+	expect((await probe("ai-provider:ollama", verify)).state).toBe("operational");
+	expect((await probe("ai-provider:llamacpp", context)).state).toBe("missing");
+
+	const stoppedLocal = createHostDependencyProbe({
+		resolve: async () => ({ state: "found", path: "/fake/ollama" }),
+		specialist: { fetchLocal: async () => ({ ok: false, status: 0 }) },
+	});
+	expect((await stoppedLocal("ai-provider:ollama", verify)).state).toBe("activation-required");
+});
+
+test("specialist probes cover desktop OpenVSP GUI, X11 fonts, python-pip, and C/C++ build libraries", async () => {
+	const { mkdir } = await import("node:fs/promises");
+	const incDir = join(root, "include");
+	const libDir = join(root, "lib");
+	const fontDir = join(root, "fonts");
+	await mkdir(join(incDir, "glm"), { recursive: true });
+	await mkdir(libDir, { recursive: true });
+	await mkdir(fontDir, { recursive: true });
+	await writeFile(join(incDir, "glm", "glm.hpp"), "// glm header\n");
+	await writeFile(join(libDir, "libGLdispatch.so.0"), "elf-stub");
+	await writeFile(join(fontDir, "fonts.dir"), "1\nfixed.pcf.gz fixed\n");
+	const fakeVsp = join(root, "vsp");
+	await writeFile(fakeVsp, "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+
+	const probe = createHostDependencyProbe({
+		resolve: async (name) => {
+			if (name === "pkg-config") return { state: "found", path: "/fake/pkg-config" };
+			if (name === "pip3") return { state: "found", path: "/fake/pip3" };
+			if (name === "python3" || name === "python") return { state: "found", path: "/fake/python3" };
+			return { state: "missing", reason: "Not found on PATH" };
+		},
+		run: async (options) => {
+			if (options.args[0] === "/fake/pkg-config") {
+				const pkg = options.args[2];
+				if (pkg === "glm") {
+					return { success: true, output: "1.0.1\n", stdout: "1.0.1\n", stderr: "", code: 0, signal: null, timedOut: false, cancelled: false, outputLimitExceeded: false, spawnFailed: false };
+				}
+				return { success: false, output: "", stdout: "", stderr: "not found", code: 1, signal: null, timedOut: false, cancelled: false, outputLimitExceeded: false, spawnFailed: false };
+			}
+			if (options.args[0] === "/fake/python3" && options.args.includes("pip")) {
+				return { success: true, output: "pip 24.3.1 from /usr/lib\n", stdout: "pip 24.3.1 from /usr/lib\n", stderr: "", code: 0, signal: null, timedOut: false, cancelled: false, outputLimitExceeded: false, spawnFailed: false };
+			}
+			return { success: false, output: "", stdout: "", stderr: "", code: 1, signal: null, timedOut: false, cancelled: false, outputLimitExceeded: false, spawnFailed: false };
+		},
+		specialist: {
+			platform: "linux",
+			includeRoots: [incDir],
+			libRoots: [libDir],
+			fontRoots: [fontDir],
+			openvspCandidates: [fakeVsp],
+			env: {},
+			fetchLocal: async () => ({ ok: false, status: 0 }),
+		},
+	});
+
+	// Build libraries: glm header + pkg-config, libglvnd shared lib, missing eigen
+	const glmDetect = await probe("glm", context);
+	expect(glmDetect.state).toBe("detected");
+	expect(glmDetect.path).toBe(join(incDir, "glm", "glm.hpp"));
+	const glmVerify = await probe("glm", verify);
+	expect(glmVerify.state).toBe("operational");
+	expect(glmVerify.version).toBe("1.0.1");
+	expect((await probe("libglvnd", context)).state).toBe("detected");
+	expect((await probe("eigen", context)).state).toBe("missing");
+
+	// Desktop OpenVSP GUI, X11 fonts, python-pip
+	const vspGui = await probe("openvsp", context);
+	expect(vspGui.state).toBe("detected");
+	expect(vspGui.path).toBe(fakeVsp);
+	expect((await probe("xfonts", context)).state).toBe("detected");
+	expect((await probe("xfonts", verify)).state).toBe("operational");
+	expect((await probe("python-pip", context)).state).toBe("detected");
+	const pipVerify = await probe("python-pip", verify);
+	expect(pipVerify.state).toBe("operational");
+	expect(pipVerify.version).toBe("24.3.1");
+
+	// Non-Linux xfonts reports detected/operational (not required)
+	const macProbe = createHostDependencyProbe({ specialist: { platform: "darwin" } });
+	expect((await macProbe("xfonts", context)).state).toBe("detected");
+	expect((await macProbe("xfonts", verify)).state).toBe("operational");
+
+	// Full catalog coverage: zero dependencies fall through to unimplemented placeholder
+	const { DEPENDENCY_CATALOG } = await import("../../integrations/deps/catalog");
+	for (const id of Object.keys(DEPENDENCY_CATALOG) as (keyof typeof DEPENDENCY_CATALOG)[]) {
+		if (["openfoam", "gmshToFoam", "checkMesh", "foamToVTK", "su2", "gmsh", "paraview", "xfoil", "calculix", "openvspPythonApi", "vspaero", "vspscript", "neuralfoil"].includes(id)) {
+			continue;
+		}
+		const obs = await probe(id, context);
+		expect(obs.reason).not.toContain("Requires a specialist dependency probe");
 	}
 });
 

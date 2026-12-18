@@ -6,8 +6,9 @@
 
 import { spawnSync } from "node:child_process";
 import { detectPlatform, getInstallCommand, type PlatformInfo } from "./package-manager";
-import { getDependencyReportAsync } from "./checker";
-import { invalidateOpenVSPProbe } from "./probe-cache";
+import { isDependencyId, type DependencyId } from "./catalog";
+import { getHostDependencyReport, type HostProbeOptions } from "./host-probe";
+import { currentProbeGeneration, invalidateOpenVSPProbe, setOpenVSPProbe } from "./probe-cache";
 import { runCommandTree } from "../process-runner";
 import { invalidateOpenFOAMDetection } from "../cfd/openfoam/detection-cache";
 
@@ -32,6 +33,8 @@ export interface InstallOptions {
 	signal?: AbortSignal;
 	/** Override platform detection (test seam / headless callers). */
 	platform?: PlatformInfo;
+	/** Optional host probe overrides for deterministic post-install verification tests. */
+	probeHooks?: HostProbeOptions;
 }
 
 export interface InstallResult {
@@ -56,7 +59,7 @@ export interface InstallResult {
  * 5. Report results
  */
 export async function installDependencies(deps: string[], options: InstallOptions = {}): Promise<InstallResult> {
-	const { onPrompt, onProgress, onError, onOutput, skipPrompt = false, timeout = 300000, signal, platform } = options;
+	const { onPrompt, onProgress, onError, onOutput, skipPrompt = false, timeout = 300000, signal, platform, probeHooks } = options;
 
 	const pm = (platform ?? detectPlatform()).packageManager;
 
@@ -101,17 +104,31 @@ export async function installDependencies(deps: string[], options: InstallOption
 		if (result.success) {
 			// A 0 exit does NOT mean every requested dep is present: getInstallCommand
 			// silently omits deps with no package mapping (e.g. docker/podman), so they
-			// were never in the command. Re-check and split honestly instead of claiming
-			// everything installed. The re-check is async (never blocks the event loop
-			// in the TUI) and invalidates the OpenVSP probe so a just-installed API is
-			// seen as present.
+			// were never in the command. Re-check through the unified bounded host
+			// dependency report (never inferring installation by omission).
 			invalidateOpenVSPProbe();
-			const fresh = await getDependencyReportAsync();
-			// Omission from the inventory is not positive installation evidence.
-			// In particular, the legacy report has no probe for some build libraries.
-			const verifiedPresent = new Set(Object.values(fresh.dependencies)
-				.filter((dependency) => dependency.installed)
-				.map((dependency) => dependency.name));
+			const probeGen = currentProbeGeneration();
+			const knownDeps = deps.filter((dependency): dependency is DependencyId => isDependencyId(dependency));
+			const verifiedPresent = new Set<string>();
+			if (knownDeps.length > 0) {
+				const fresh = await getHostDependencyReport(
+					{ dependencies: knownDeps, mode: "detect", signal },
+					probeHooks,
+				);
+				for (const dep of knownDeps) {
+					const state = fresh.dependencies[dep]?.state;
+					if (state === "detected" || state === "operational") {
+						verifiedPresent.add(dep);
+					}
+				}
+				if (knownDeps.includes("openvspPythonApi") && probeGen === currentProbeGeneration()) {
+					const vspObs = fresh.dependencies.openvspPythonApi;
+					setOpenVSPProbe({
+						apiInstalled: vspObs.state === "detected" || vspObs.state === "operational",
+						version: vspObs.version,
+					});
+				}
+			}
 			const installed = deps.filter((dependency) => verifiedPresent.has(dependency));
 			const failed = deps.filter((dependency) => !verifiedPresent.has(dependency));
 			onProgress?.(failed.length ? "Installation finished with some deps unhandled." : "Installation complete!");
@@ -153,8 +170,17 @@ export async function installOpenVSPBuildDeps(options: InstallOptions = {}): Pro
  * Install all missing dependencies
  */
 export async function installAllMissing(options: InstallOptions = {}): Promise<InstallResult> {
-	const report = await getDependencyReportAsync();
-	const missingNames = report.missing.map((d) => d.name);
+	const report = await getHostDependencyReport(
+		{
+			dependencies: ["xfoil", "xfonts", "openvsp", "calculix", "gmsh", "git"],
+			mode: "detect",
+			signal: options.signal,
+		},
+		options.probeHooks,
+	);
+	const missingNames = Object.values(report.dependencies)
+		.filter((d) => d.state === "missing")
+		.map((d) => d.id);
 
 	if (missingNames.length === 0) {
 		options.onProgress?.("All dependencies already installed!");
