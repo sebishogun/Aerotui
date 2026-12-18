@@ -3,9 +3,9 @@
 > Terminal UI, headless CLI, and MCP server for aerodynamic analysis — NeuralFoil, XFOIL, OpenVSP, and experimental OpenFOAM / SU2 CFD.
 
 [![Website](https://img.shields.io/badge/website-sebishogun.github.io%2FAerotui-3551f3?style=flat-square)](https://sebishogun.github.io/Aerotui/)
-[![Latest Release](docs/assets/badges/release.svg)](https://github.com/sebishogun/Aerotui/releases/latest)
+[![Latest Release](https://img.shields.io/github/v/release/sebishogun/Aerotui?style=flat-square&color=2ea44f)](https://github.com/sebishogun/Aerotui/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square)](./LICENSE)
-[![Built with OpenTUI](https://img.shields.io/badge/built%20with-OpenTUI-7c3aed?style=flat-square)](https://github.com/sst/opentui)
+[![Built with OpenTUI](https://img.shields.io/badge/built%20with-OpenTUI-7c3aed?style=flat-square)](https://github.com/anomalyco/opentui)
 [![Bun](https://img.shields.io/badge/runtime-Bun-fbf0df?style=flat-square&logo=bun&logoColor=black)](https://bun.sh)
 
 > [!NOTE]
@@ -29,7 +29,7 @@ AeroTUI is built around five deliberate ideas:
 
 ## What It Does
 
-AeroTUI is a lazygit-style terminal application for airfoil analysis and design, built with **[OpenTUI](https://github.com/sst/opentui)** — the SST TUI framework that also powers [opencode](https://opencode.ai) and [terminal.shop](https://terminal.shop). It runs entirely in the terminal with vim-style keybindings, real-time graphics previews (Kitty/Sixel protocols), and integrates three analysis engines under one interface.
+AeroTUI is a lazygit-style terminal application for airfoil analysis and design, built with **[OpenTUI](https://github.com/anomalyco/opentui)** — the SST TUI framework that also powers [opencode](https://opencode.ai) and [terminal.shop](https://terminal.shop). It runs entirely in the terminal with vim-style keybindings, real-time graphics previews (Kitty/Sixel protocols), and integrates three analysis engines under one interface.
 
 ### Analysis Engines
 
@@ -385,7 +385,7 @@ Configure in Claude Code, OpenCode, or any MCP client (standalone binary):
 | Component | Technology |
 |-----------|------------|
 | Runtime | [Bun](https://bun.sh) 1.3.14+ |
-| TUI Framework | [OpenTUI](https://github.com/sst/opentui) + [SolidJS](https://www.solidjs.com) |
+| TUI Framework | [OpenTUI](https://github.com/anomalyco/opentui) + [SolidJS](https://www.solidjs.com) |
 | 2D Aero (fast) | [NeuralFoil](https://github.com/peterdsharpe/NeuralFoil) via Python Unix socket bridge |
 | 2D Aero (reference) | [XFOIL](https://web.mit.edu/drela/Public/web/xfoil/) via binary subprocess |
 | 3D Aero | [OpenVSP](https://openvsp.org) via Python bridge (subprocess) |
@@ -429,7 +429,7 @@ aerotui/
 | **Reference** | [**Commands**](docs/reference/commands.md) · [**Keybindings**](docs/reference/keybindings.md) · [**CFD CLI**](docs/guides/cfd-cli.md) |
 | **Architecture & API** | [**System Design**](docs/architecture/ARCHITECTURE.md) · [**TUI Design**](docs/architecture/tui-design.md) · [**Rendering**](docs/architecture/rendering.md) · [**NeuralFoil API**](docs/api/neuralfoil-api.md) · [**XFOIL API**](docs/api/xfoil-api.md) · [**OpenVSP API**](docs/api/openvsp-api.md) · [**MCP Server (59 Tools)**](docs/api/mcp-server.md) |
 | **Roadmap & Security** | [**Release Roadmap**](docs/roadmap/RELEASE_ROADMAP.md) · [**Quality Plan**](docs/roadmap/QUALITY_PLAN.md) · [**Historical Roadmap**](docs/roadmap/ROADMAP.md) · [**Security Threat Model**](docs/security/threat-model.md) · [**Audit Ledger**](docs/security/audit-2026-09.md) |
-| **Upstream Ecosystem** | [XFOIL (MIT)](https://web.mit.edu/drela/Public/web/xfoil/) · [NeuralFoil](https://github.com/peterdsharpe/NeuralFoil) · [OpenVSP](https://openvsp.org/) · [OpenFOAM](https://openfoam.org/) · [SU2](https://su2code.github.io/) · [CalculiX](https://www.calculix.de/) · [OpenTUI](https://github.com/sst/opentui) · [Ghostty](https://ghostty.org/) |
+| **Upstream Ecosystem** | [XFOIL (MIT)](https://web.mit.edu/drela/Public/web/xfoil/) · [NeuralFoil](https://github.com/peterdsharpe/NeuralFoil) · [OpenVSP](https://openvsp.org/) · [OpenFOAM](https://openfoam.org/) · [SU2](https://su2code.github.io/) · [CalculiX](https://www.calculix.de/) · [OpenTUI](https://github.com/anomalyco/opentui) · [Ghostty](https://ghostty.org/) |
 
 ## Development
 
@@ -444,7 +444,7 @@ bun run mcp          # Start MCP server
 
 ## Status
 
-**Latest release:** [![Latest Release](docs/assets/badges/release.svg)](https://github.com/sebishogun/Aerotui/releases/latest)
+**Latest release:** [![Latest Release](https://img.shields.io/github/v/release/sebishogun/Aerotui?style=flat-square&color=2ea44f)](https://github.com/sebishogun/Aerotui/releases/latest)
 
 | Area | State |
 |------|-------|

@@ -1,9 +1,9 @@
 name: Update Release Badge
 
+# Manual fallback only: README.md now uses a live GitHub Releases shields.io
+# badge for the public repository, and main is branch-protected against direct
+# bot pushes.
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       tag:
