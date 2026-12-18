@@ -123,12 +123,13 @@ describe("tool approval policy and formatting", () => {
 	});
 
 	test("built-in tool definitions tag mutating vault writes explicitly", () => {
-		expect(CHAT_TOOL_DEFINITIONS.length).toBe(6);
+		expect(CHAT_TOOL_DEFINITIONS.length).toBe(7);
 		expect(getChatToolDefinition("list_airfoils")?.tier).toBe("read-only");
 		expect(getChatToolDefinition("vault_list_polars")?.tier).toBe("read-only");
 		expect(getChatToolDefinition("analyze_airfoil")?.tier).toBe("compute");
 		expect(getChatToolDefinition("generate_polar")?.tier).toBe("compute");
 		expect(getChatToolDefinition("compare_airfoils")?.tier).toBe("compute");
+		expect(getChatToolDefinition("screen_airfoils")?.tier).toBe("compute");
 		expect(getChatToolDefinition("vault_save_polar")?.tier).toBe("mutating");
 	});
 });
@@ -218,6 +219,27 @@ describe("in-process executeChatTool", () => {
 		const parsed = JSON.parse(res.output) as { count: number; airfoils: Array<{ name: string }> };
 		expect(parsed.count).toBeGreaterThan(0);
 		expect(parsed.count).toBeLessThanOrEqual(5);
+	});
+
+	test("screen_airfoils ranks constrained mission candidates in-process", async () => {
+		const res = await executeChatTool({
+			id: "call_screen",
+			name: "screen_airfoils",
+			arguments: {
+				Re: 500_000,
+				query: "NACA",
+				min_thickness_pct: 10,
+				max_thickness_pct: 15,
+				objective: "min-power",
+				max_candidates: 8,
+				top: 3,
+			},
+		});
+		expect(res.ok).toBe(true);
+		const parsed = JSON.parse(res.output) as { results: Array<{ rank: number; name: string }> };
+		expect(parsed.results.length).toBeGreaterThan(0);
+		expect(parsed.results.length).toBeLessThanOrEqual(3);
+		expect(parsed.results[0].rank).toBe(1);
 	});
 
 	test("vault_save_polar persists a real polar and vault_list_polars reads it back", async () => {
@@ -336,7 +358,7 @@ describe("OpenAICompatibleProvider native tool calling", () => {
 
 		expect(err).toBeNull();
 		expect(requests.length).toBe(2);
-		expect(requests[0].tools?.length).toBe(6);
+		expect(requests[0].tools?.length).toBe(7);
 		expect(approved.length).toBe(1);
 		expect(approved[0].name).toBe("analyze_airfoil");
 		expect(results.length).toBe(1);
@@ -623,7 +645,7 @@ describe("AnthropicProvider native tool calling", () => {
 
 		expect(err).toBeNull();
 		expect(requests.length).toBe(2);
-		expect(requests[0].tools?.length).toBe(6);
+		expect(requests[0].tools?.length).toBe(7);
 		expect(results.length).toBe(1);
 		expect(results[0].ok).toBe(true);
 		const lastUserContent = requests[1].messages.at(-1)?.content as Array<{

@@ -13,7 +13,7 @@
 **Development status:** **8 tabs** — Airfoils, Analysis, Design, VSP, CFD, Vault,
 Chat, Git. CFD is in active development (flagged `wip` in `TabBar.tsx`); the
 rest — including Chat with multi-provider LLM support and interactive tool
-approval — are current and stable. **59 MCP tools** for AI agents.
+approval — are current and stable. **60 MCP tools** for AI agents.
 
 ## Technology Stack
 
@@ -60,7 +60,7 @@ aerotui/
 │   │   ├── tabs/          # 8 tab views
 │   │   ├── hooks/         # Navigation, search, keyboard hooks
 │   │   └── stores/        # SolidJS reactive state
-│   ├── mcp/               # MCP server (59 tools, lazy router)
+│   ├── mcp/               # MCP server (60 tools, lazy router)
 │   ├── visualization/     # ASCII, Kitty, Sixel renderers
 │   └── cli/               # CLI entry points + shell completions
 ├── scripts/               # Python bridge server, benchmarks

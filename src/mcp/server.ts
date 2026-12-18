@@ -4,7 +4,7 @@
  * Model Context Protocol server for AI agent integration.
  * Exposes aerodynamic analysis tools to AI assistants via Lazy Router pattern.
  *
- * Instead of exposing all 59 tools at once (which overwhelms local LLMs),
+ * Instead of exposing all registered tools at once (which overwhelms local LLMs),
  * we expose 3 meta-tools that allow progressive tool discovery:
  *   - browse_tools: Explore available tool categories
  *   - get_tool_schema: Get full schema for a specific tool
@@ -102,7 +102,7 @@ let activeTransport: OwnedStdioServerTransport | undefined;
 // Lazy Router Mode
 // =============================================================================
 // When true, only expose 3 meta-tools for progressive discovery (for local LLMs)
-// When false, expose all 59 tools directly (default, for Claude/large models)
+// When false, expose all registered tools directly (default, for Claude/large models)
 // (count is pinned by the MCP catalogue parity test — keep in sync with MCP_TOOLS)
 // Set AEROTUI_MCP_LAZY=true to enable lazy mode for local models
 const LAZY_ROUTER_MODE = process.env.AEROTUI_MCP_LAZY === "true";
@@ -135,7 +135,7 @@ function buildPanelParams(a: {
 if (LAZY_ROUTER_MODE) {
 	console.error("AeroTUI MCP Server: Lazy Router mode (3 meta-tools for local LLMs)");
 } else {
-	console.error("AeroTUI MCP Server: Standard mode (all 59 tools)");
+	console.error(`AeroTUI MCP Server: Standard mode (all ${Object.keys(TOOL_CATALOG).length} tools)`);
 }
 
 // =============================================================================
@@ -691,6 +691,88 @@ function withVSPLock<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> 
 // lazy router (the FEA tools below were already moved out for this exact
 // reason; the rest never were).
 // =============================================================================
+
+// Mission-constrained airfoil screening over UIUC database
+registerTool(
+	"screen_airfoils",
+	TOOL_CATALOG.screen_airfoils.schema,
+	async (
+		{
+			Re,
+			Mach,
+			Ncrit,
+			engine,
+			objective,
+			target_cl,
+			min_thickness_pct,
+			max_thickness_pct,
+			min_camber_pct,
+			max_camber_pct,
+			min_clmax,
+			max_abs_cm,
+			category,
+			query,
+			alpha_start,
+			alpha_end,
+			alpha_step,
+			max_candidates,
+			top,
+			output_format = "both",
+		},
+		context,
+	) => {
+		try {
+			const { formatScreeningTable, screenAirfoils } = await import("../analysis/screener");
+			const report = await screenAirfoils({
+				Re,
+				Mach,
+				Ncrit,
+				engine,
+				objective,
+				targetCl: target_cl,
+				minThicknessPct: min_thickness_pct,
+				maxThicknessPct: max_thickness_pct,
+				minCamberPct: min_camber_pct,
+				maxCamberPct: max_camber_pct,
+				minClMax: min_clmax,
+				maxAbsCm: max_abs_cm,
+				category,
+				query,
+				alphaStart: alpha_start,
+				alphaEnd: alpha_end,
+				alphaStep: alpha_step,
+				maxCandidates: max_candidates,
+				top,
+				signal: context?.signal,
+			});
+			const table = formatScreeningTable(report);
+			if (output_format === "json") {
+				return { content: [{ type: "text", text: JSON.stringify(report, null, 2) }] };
+			}
+			if (output_format === "text") {
+				return { content: [{ type: "text", text: table }] };
+			}
+			return {
+				content: [
+					{
+						type: "text",
+						text: `${table}\n\n\`\`\`json\n${JSON.stringify(report, null, 2)}\n\`\`\``,
+					},
+				],
+			};
+		} catch (error) {
+			return {
+				content: [
+					{
+						type: "text",
+						text: `Error screening airfoils: ${error instanceof Error ? error.message : String(error)}`,
+					},
+				],
+				isError: true,
+			};
+		}
+	},
+);
 
 // Compare multiple airfoils
 registerTool(
