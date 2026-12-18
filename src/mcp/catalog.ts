@@ -810,8 +810,9 @@ export const TOOL_CATALOG = {
 		schema: {
 			structIndex: z.number().optional().describe("structure index (default 0)"),
 			geomId: z.string().optional().describe("Parent geometry id (default: first geom)"),
-			load: z.number().optional().describe("total tip lift in Newtons (default 2000)"),
+			load: z.number().optional().describe("total lift in Newtons (default 2000)"),
 			material: z.string().optional().describe("material name (see vsp_fea_list_materials)"),
+			rootLocation: z.enum(["auto", "center", "min-y", "max-y"]).optional().describe("cantilever root placement (default: auto)"),
 		},
 	},
 	vsp_fea_list_materials: {
@@ -836,6 +837,7 @@ export const TOOL_CATALOG = {
 			targetSF: z.number().optional().describe("required safety factor (default 1.5)"),
 			structIndex: z.number().optional().describe("structure index (default 0)"),
 			geomId: z.string().optional().describe("Parent geometry id (default: first geom)"),
+			rootLocation: z.enum(["auto", "center", "min-y", "max-y"]).optional().describe("cantilever root placement (default: auto)"),
 		},
 	},
 

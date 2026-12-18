@@ -85,7 +85,7 @@ AeroTUI ships as **one standalone executable** (`aerotui`) that runs the full Te
 - [ ] Inspect generated C-grid mesh over the selected airfoil before solving (#433).
 - [ ] Fix sharp trailing-edge wall distance (#431), persistent leading-edge pressure ripples (#416), default tutorial pressure convergence (#399), SA residual stagnation / negative viscosity clipping (#376), and SU2 NaN mesh orthogonality (#340).
 - [ ] Bind qualification evidence to immutable solver builds (#390), enforce wall-resolved SA acceptance (#351), pin reviewed `QUALIFICATION_IMAGE` + `GMSH_SHA256` in [cfd-qualification.yml](../../.github/workflows/cfd-qualification.yml), and graduate qualified `low-speed-steady` tuples in `support-manifest.json`.
-- [ ] Validate CalculiX structural load transfer and root constraints on student wing models (#371).
+- [x] Validate CalculiX structural load transfer and geometry-aware root constraints on full-span and half-span student wing models against Euler-Bernoulli cantilever theory (#371).
 
 ### `v2.0` — Expanded Physics, Signed Releases & Upstream OpenTUI Sync
 - [ ] Additional CFD physics regimes: `low-re-transition`, `compressible-steady`, `unsteady-separated`, and 3D scale-resolving CFD.

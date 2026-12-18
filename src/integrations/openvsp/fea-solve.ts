@@ -137,6 +137,18 @@ export function applyMaterial(inp: string, mat: FeaMaterial): string {
  */
 export type LoadDistribution = "elliptical" | "uniform" | "tip";
 
+/**
+ * Where to clamp the cantilever root:
+ *  - "auto"   — symmetric full-span wings clamp the centreline; tapered half-span
+ *               wings clamp the thicker/wider root end automatically.
+ *  - "center" — clamp around mid-span (full-span symmetric wing).
+ *  - "min-y"  — clamp at y = minY (right half-span wing / cantilever starting at minY).
+ *  - "max-y"  — clamp at y = maxY (left half-span wing / cantilever ending at maxY).
+ */
+export type RootLocation = "auto" | "center" | "min-y" | "max-y";
+
+export type SpanTopology = "full-span" | "half-span-pos" | "half-span-neg";
+
 export interface SolveOptions {
 	/** total lift, Newtons (default 1000) */
 	load?: number;
@@ -144,9 +156,11 @@ export interface SolveOptions {
 	loadDistribution?: LoadDistribution;
 	/** override the .inp material (SI); omit to keep OpenVSP's */
 	material?: FeaMaterial;
+	/** where to place the cantilever root constraint (default "auto") */
+	rootLocation?: RootLocation;
 	/** fraction of span (from each tip) loaded when distribution="tip" (default 0.1) */
 	tipFraction?: number;
-	/** fraction of span (around the centreline) clamped (default 0.03) */
+	/** fraction of span (around the root plane) clamped (default 0.03) */
 	rootFraction?: number;
 	/** number of spanwise load bands for distributed loads (default 24) */
 	bands?: number;
@@ -158,43 +172,292 @@ export interface LoadBand {
 	forcePerNode: number;
 }
 
+export interface RootSelection {
+	topology: SpanTopology;
+	rootLocation: Exclude<RootLocation, "auto">;
+	rootY: number;
+	semiSpan: number;
+	rootNodeIds: number[];
+	freeNodeIds: number[];
+	detectionReason: string;
+}
+
+export interface LoadTransferSummary {
+	spanTopology: SpanTopology;
+	rootLocation: Exclude<RootLocation, "auto">;
+	rootY: number;
+	semiSpan: number;
+	rootNodeCount: number;
+	freeNodeCount: number;
+	loadedFreeNodeCount: number;
+	distribution: LoadDistribution;
+	requestedLoadN: number;
+	appliedFreeLoadN: number;
+	clampedLoadN: number;
+	/** Sum of |y_i - rootY| * F_z across loaded nodes (both semi-wings for full-span), N·m */
+	totalBendingMomentNm: number;
+	/** Per-semi-wing root bending moment (totalBendingMomentNm / 2 for full-span, else totalBendingMomentNm), N·m */
+	rootBendingMomentNm: number;
+	/** Analytical target root bending moment per semi-wing for the chosen distribution, N·m */
+	theoreticalRootMomentNm: number;
+	/** Relative difference |actual - theoretical| / |theoretical| */
+	momentErrorFraction: number;
+	unitSystem: "SI (m, N, Pa, kg)";
+	materialSource: "library-override" | "mesh-inp";
+	detectionReason: string;
+}
+
+export interface PlannedSolveDeck {
+	deck: string;
+	root: RootSelection;
+	bands: LoadBand[];
+	loadTransfer: LoadTransferSummary;
+}
+
+export interface DistributeLoadOptions {
+	tipFraction?: number;
+	bands?: number;
+	/** Optional root placement so half-span wings integrate η = |y - rootY| / span. */
+	rootLocation?: RootLocation;
+	/** Optional constrained node ids excluded from *CLOAD application. */
+	excludeNodeIds?: ReadonlySet<number>;
+}
+
+/** Exact antiderivative of sqrt(1 - s^2) on [-1, 1] for analytical elliptical lift integration. */
+function ellipticalAntiderivative(s: number): number {
+	const c = Math.max(-1, Math.min(1, s));
+	return 0.5 * (c * Math.sqrt(Math.max(0, 1 - c * c)) + Math.asin(c));
+}
+
+function bandIntegral(s0: number, s1: number, distribution: "elliptical" | "uniform"): number {
+	const a = Math.max(-1, Math.min(1, s0));
+	const b = Math.max(-1, Math.min(1, s1));
+	if (b <= a) return 0;
+	if (distribution === "uniform") return b - a;
+	return Math.max(0, ellipticalAntiderivative(b) - ellipticalAntiderivative(a));
+}
+
+/**
+ * Geometry-aware cantilever root selection for full-span and half-span student models.
+ * Never silently substitutes an arbitrary single node when the root band is empty.
+ */
+export function selectRootConstraints(
+	model: InpModel,
+	opts: { rootLocation?: RootLocation; rootFraction?: number } = {},
+): RootSelection {
+	if (model.nodes.size === 0) {
+		throw new Error("Mesh has no nodes; cannot establish cantilever root constraints");
+	}
+	const { minY, maxY } = model.bounds;
+	const span = maxY - minY;
+	if (!Number.isFinite(span) || span <= 1e-12) {
+		throw new Error(
+			"Mesh has zero span along Y; cannot establish cantilever root constraints or spanwise load transfer",
+		);
+	}
+	const midY = 0.5 * (minY + maxY);
+	const requested = opts.rootLocation ?? "auto";
+	if (!["auto", "center", "min-y", "max-y"].includes(requested)) {
+		throw new Error(`Invalid root location: ${String(requested)}`);
+	}
+
+	let resolvedLocation: Exclude<RootLocation, "auto">;
+	let topology: SpanTopology;
+	let rootY: number;
+	let semiSpan: number;
+	let detectionReason: string;
+
+	if (requested === "center") {
+		resolvedLocation = "center";
+		topology = "full-span";
+		rootY = midY;
+		semiSpan = span / 2;
+		detectionReason = "Explicit center-span root constraint";
+	} else if (requested === "min-y") {
+		resolvedLocation = "min-y";
+		topology = "half-span-pos";
+		rootY = minY;
+		semiSpan = span;
+		detectionReason = "Explicit min-y root constraint (half-span)";
+	} else if (requested === "max-y") {
+		resolvedLocation = "max-y";
+		topology = "half-span-neg";
+		rootY = maxY;
+		semiSpan = span;
+		detectionReason = "Explicit max-y root constraint (half-span)";
+	} else {
+		// Single-pass cross-section bounds at min-y, mid-span, and max-y zones.
+		const zone = span * 0.1;
+		let minX0 = Infinity;
+		let maxX0 = -Infinity;
+		let minZ0 = Infinity;
+		let maxZ0 = -Infinity;
+		let minXm = Infinity;
+		let maxXm = -Infinity;
+		let minZm = Infinity;
+		let maxZm = -Infinity;
+		let minX1 = Infinity;
+		let maxX1 = -Infinity;
+		let minZ1 = Infinity;
+		let maxZ1 = -Infinity;
+		for (const [, [x, y, z]] of model.nodes) {
+			if (y <= minY + zone) {
+				if (x < minX0) minX0 = x;
+				if (x > maxX0) maxX0 = x;
+				if (z < minZ0) minZ0 = z;
+				if (z > maxZ0) maxZ0 = z;
+			}
+			if (Math.abs(y - midY) <= zone) {
+				if (x < minXm) minXm = x;
+				if (x > maxXm) maxXm = x;
+				if (z < minZm) minZm = z;
+				if (z > maxZm) maxZm = z;
+			}
+			if (y >= maxY - zone) {
+				if (x < minX1) minX1 = x;
+				if (x > maxX1) maxX1 = x;
+				if (z < minZ1) minZ1 = z;
+				if (z > maxZ1) maxZ1 = z;
+			}
+		}
+		const c0 = Number.isFinite(minX0) ? maxX0 - minX0 : 0;
+		const cm = Number.isFinite(minXm) ? maxXm - minXm : 0;
+		const c1 = Number.isFinite(minX1) ? maxX1 - minX1 : 0;
+		const t0 = Number.isFinite(minZ0) ? maxZ0 - minZ0 : 0;
+		const tm = Number.isFinite(minZm) ? maxZm - minZm : 0;
+		const t1 = Number.isFinite(minZ1) ? maxZ1 - minZ1 : 0;
+
+		const symmetricAboutZero =
+			minY < -0.05 * span && maxY > 0.05 * span && Math.abs(minY + maxY) <= 0.1 * span;
+		const tapersMinToMax =
+			(c0 > 1e-9 && c0 > c1 * 1.05 && (cm === 0 || c0 >= cm * 0.99)) ||
+			(t0 > 1e-9 && t0 > t1 * 1.05 && (tm === 0 || t0 >= tm * 0.99));
+		const tapersMaxToMin =
+			(c1 > 1e-9 && c1 > c0 * 1.05 && (cm === 0 || c1 >= cm * 0.99)) ||
+			(t1 > 1e-9 && t1 > t0 * 1.05 && (tm === 0 || t1 >= tm * 0.99));
+
+		if (symmetricAboutZero) {
+			resolvedLocation = "center";
+			topology = "full-span";
+			rootY = midY;
+			semiSpan = span / 2;
+			detectionReason = "Symmetric full-span geometry straddling y = 0";
+		} else if (tapersMinToMax) {
+			resolvedLocation = "min-y";
+			topology = "half-span-pos";
+			rootY = minY;
+			semiSpan = span;
+			detectionReason = "Geometry-detected half-span wing tapering from min-y root to max-y tip";
+		} else if (tapersMaxToMin) {
+			resolvedLocation = "max-y";
+			topology = "half-span-neg";
+			rootY = maxY;
+			semiSpan = span;
+			detectionReason = "Geometry-detected half-span wing tapering from max-y root to min-y tip";
+		} else {
+			resolvedLocation = "center";
+			topology = "full-span";
+			rootY = midY;
+			semiSpan = span / 2;
+			detectionReason = "Center-span root constraint (symmetric/untapered span bounds)";
+		}
+	}
+
+	const rootFraction = opts.rootFraction ?? 0.03;
+	const rootTol = span * rootFraction;
+	const rootNodeIds: number[] = [];
+	const freeNodeIds: number[] = [];
+	for (const [id, [, y]] of model.nodes) {
+		if (Math.abs(y - rootY) <= rootTol) rootNodeIds.push(id);
+		else freeNodeIds.push(id);
+	}
+	if (rootNodeIds.length === 0) {
+		throw new Error(
+			`No mesh nodes found within the ${resolvedLocation} root constraint band (y = ${rootY.toFixed(4)} ± ${rootTol.toFixed(4)} m); refusing to substitute an arbitrary fixed node. Adjust rootFraction or rootLocation.`,
+		);
+	}
+	if (freeNodeIds.length === 0) {
+		throw new Error(
+			`All ${rootNodeIds.length} mesh nodes fall within the AT_ROOT constraint band (y = ${rootY.toFixed(4)} ± ${rootTol.toFixed(4)} m); no free degrees of freedom remain to carry load.`,
+		);
+	}
+	return {
+		topology,
+		rootLocation: resolvedLocation,
+		rootY,
+		semiSpan,
+		rootNodeIds,
+		freeNodeIds,
+		detectionReason,
+	};
+}
+
 /**
  * Distribute a total spanwise lift over the mesh as CalculiX node-force groups that
- * sum to `total`. Weights each span station by the local lift w(y) (elliptical or
- * uniform) and buckets nodes into bands so the deck stays small; the per-node force
- * in a band is the band's share divided by its node count. "tip" loads only the
- * wingtip nodes (conservative worst case). The bending moment this produces matches
- * a real wing's — the whole point of getting the distribution right.
+ * sum to `total`. Each occupied span band receives the exact analytical integral
+ * ∫ w(η) dη over its geometric span interval — independent of local mesh/rib node
+ * clustering — divided evenly across the free nodes inside that band. "tip" loads
+ * only the wingtip free nodes (conservative worst case).
  */
 export function distributeSpanLoad(
 	model: InpModel,
 	total: number,
 	distribution: LoadDistribution = "elliptical",
-	opts: { tipFraction?: number; bands?: number } = {},
+	opts: DistributeLoadOptions = {},
 ): LoadBand[] {
 	const { minY, maxY } = model.bounds;
-	const span = maxY - minY || 1;
-	const midY = (minY + maxY) / 2;
-	const half = span / 2;
-	const entries = [...model.nodes.entries()];
-	if (entries.length === 0 || total === 0) return [];
+	const span = maxY - minY;
+	if (model.nodes.size === 0 || total === 0 || !Number.isFinite(span) || span <= 1e-12) return [];
+
+	const exclude = opts.excludeNodeIds;
+	let rootY = (minY + maxY) / 2;
+	let semiSpan = span / 2;
+	let topology: SpanTopology = "full-span";
+	if (opts.rootLocation === "min-y") {
+		rootY = minY;
+		semiSpan = span;
+		topology = "half-span-pos";
+	} else if (opts.rootLocation === "max-y") {
+		rootY = maxY;
+		semiSpan = span;
+		topology = "half-span-neg";
+	} else if (opts.rootLocation === "auto") {
+		const detected = selectRootConstraints(model, { rootLocation: "auto" });
+		rootY = detected.rootY;
+		semiSpan = detected.semiSpan;
+		topology = detected.topology;
+	}
 
 	if (distribution === "tip") {
-		const tipTol = span * (opts.tipFraction ?? 0.1);
-		const tip = entries.filter(([, [, y]]) => Math.abs(y - midY) >= half - tipTol).map(([id]) => id);
+		const tipFrac = opts.tipFraction ?? 0.1;
+		const tipThreshold = topology === "full-span" ? semiSpan - span * tipFrac : semiSpan * (1 - tipFrac);
+		const tip: number[] = [];
+		for (const [id, [, y]] of model.nodes) {
+			if (exclude?.has(id)) continue;
+			if (Math.abs(y - rootY) >= tipThreshold - 1e-12) tip.push(id);
+		}
 		return tip.length ? [{ nodeIds: tip, forcePerNode: total / tip.length }] : [];
 	}
 
 	const N = Math.max(1, opts.bands ?? 24);
 	const bandNodes: number[][] = Array.from({ length: N }, () => []);
-	const bandWeight = new Array<number>(N).fill(0);
-	for (const [id, [, y]] of entries) {
+	for (const [id, [, y]] of model.nodes) {
+		if (exclude?.has(id)) continue;
 		const b = Math.min(N - 1, Math.max(0, Math.floor(((y - minY) / span) * N)));
 		bandNodes[b].push(id);
-		const t = Math.min(1, Math.abs(y - midY) / half);
-		bandWeight[b] += distribution === "elliptical" ? Math.sqrt(Math.max(0, 1 - t * t)) : 1;
 	}
-	const wsum = bandWeight.reduce((a, b) => a + b, 0);
+
+	// Geometric analytical integral per occupied band: independent of node count in each band.
+	const bandWeight = new Float64Array(N);
+	let wsum = 0;
+	for (let b = 0; b < N; b++) {
+		if (bandNodes[b].length === 0) continue;
+		const y0 = minY + (b / N) * span;
+		const y1 = minY + ((b + 1) / N) * span;
+		const weight = bandIntegral((y0 - rootY) / semiSpan, (y1 - rootY) / semiSpan, distribution);
+		bandWeight[b] = weight;
+		wsum += weight;
+	}
 	if (wsum <= 0) return [];
 	const out: LoadBand[] = [];
 	for (let b = 0; b < N; b++) {
@@ -205,6 +468,90 @@ export function distributeSpanLoad(
 	return out;
 }
 
+/**
+ * Validate that a planned nodal load transfer actually exercises free degrees of freedom,
+ * preserves total applied force, and compute exact vs theoretical root bending moments.
+ */
+export function validateLoadTransfer(
+	model: InpModel,
+	root: RootSelection,
+	bands: readonly LoadBand[],
+	requestedLoadN: number,
+	distribution: LoadDistribution,
+	materialSource: "library-override" | "mesh-inp" = "library-override",
+): LoadTransferSummary {
+	const rootSet = new Set(root.rootNodeIds);
+	const loadedFree = new Set<number>();
+	let appliedFreeLoadN = 0;
+	let clampedLoadN = 0;
+	let totalBendingMomentNm = 0;
+
+	for (const band of bands) {
+		for (const id of band.nodeIds) {
+			const node = model.nodes.get(id);
+			if (!node) throw new Error(`Load band references unknown node ${id}`);
+			if (rootSet.has(id)) {
+				clampedLoadN += band.forcePerNode;
+			} else {
+				appliedFreeLoadN += band.forcePerNode;
+				loadedFree.add(id);
+				totalBendingMomentNm += Math.abs(node[1] - root.rootY) * band.forcePerNode;
+			}
+		}
+	}
+
+	const absReq = Math.abs(requestedLoadN);
+	if (absReq > 0) {
+		if (loadedFree.size === 0 || Math.abs(appliedFreeLoadN) <= 1e-9 * absReq) {
+			throw new Error(
+				`Structural load transfer invalid: requested ${requestedLoadN} N leaves zero load on free degrees of freedom (${clampedLoadN.toFixed(3)} N landed on constrained AT_ROOT nodes). Refine the mesh or adjust root constraints.`,
+			);
+		}
+		if (Math.abs(clampedLoadN) > 1e-6 * absReq) {
+			throw new Error(
+				`Structural load transfer invalid: ${clampedLoadN.toFixed(3)} N of ${requestedLoadN} N landed on constrained AT_ROOT nodes instead of free degrees of freedom.`,
+			);
+		}
+		if (Math.abs(appliedFreeLoadN - requestedLoadN) > 1e-4 * absReq) {
+			throw new Error(
+				`Structural load transfer imbalance: applied free load ${appliedFreeLoadN.toFixed(3)} N differs from requested ${requestedLoadN} N.`,
+			);
+		}
+	}
+
+	const semiLoad = root.topology === "full-span" ? requestedLoadN / 2 : requestedLoadN;
+	const momentFactor =
+		distribution === "elliptical" ? 4 / (3 * Math.PI) : distribution === "uniform" ? 0.5 : 1;
+	const theoreticalRootMomentNm = semiLoad * root.semiSpan * momentFactor;
+	const rootBendingMomentNm =
+		root.topology === "full-span" ? totalBendingMomentNm / 2 : totalBendingMomentNm;
+	const momentErrorFraction =
+		Math.abs(theoreticalRootMomentNm) > 1e-12
+			? Math.abs(rootBendingMomentNm - theoreticalRootMomentNm) / Math.abs(theoreticalRootMomentNm)
+			: 0;
+
+	return {
+		spanTopology: root.topology,
+		rootLocation: root.rootLocation,
+		rootY: root.rootY,
+		semiSpan: root.semiSpan,
+		rootNodeCount: root.rootNodeIds.length,
+		freeNodeCount: root.freeNodeIds.length,
+		loadedFreeNodeCount: loadedFree.size,
+		distribution,
+		requestedLoadN,
+		appliedFreeLoadN,
+		clampedLoadN,
+		totalBendingMomentNm,
+		rootBendingMomentNm,
+		theoreticalRootMomentNm,
+		momentErrorFraction,
+		unitSystem: "SI (m, N, Pa, kg)",
+		materialSource,
+		detectionReason: root.detectionReason,
+	};
+}
+
 function chunkIds(ids: number[]): string {
 	const out: string[] = [];
 	for (let i = 0; i < ids.length; i += 8) out.push(ids.slice(i, i + 8).join(","));
@@ -212,44 +559,44 @@ function chunkIds(ids: number[]): string {
 }
 
 /**
- * Append a static step to the OpenVSP `.inp`: clamp the wing centreline and lift
- * the tips (a symmetric cantilever), requesting nodal U + S output. Returns the
- * full CalculiX deck.
+ * Plan and validate the cantilever static step (geometry-aware root constraint +
+ * free-node analytical spanwise lift transfer) and build the CalculiX deck.
  */
-export function buildSolveDeck(
+export function planSolveDeck(
 	inp: string,
 	model: InpModel,
 	opts: SolveOptions = {},
-): string {
+): PlannedSolveDeck {
 	const base = opts.material ? applyMaterial(inp, opts.material) : inp;
-	const { minY, maxY } = model.bounds;
-	const span = maxY - minY || 1;
-	// Clamp the spanwise midpoint — the root/centreline plane of a full-span wing (its
-	// two tips at ±b/2, structure symmetric about the middle). NOTE: a genuinely
-	// half-span / mirror-off model has its root at an END, not the midpoint, and would be
-	// left unconstrained here — but {minY,maxY} alone can't tell full-span from half-span
-	// (both look like [a,b]), and assuming an end breaks the common full-span case, so we
-	// keep the midpoint. A proper half-span fix needs geometry-aware root detection.
-	const midY = (minY + maxY) / 2;
-	const rootTol = span * (opts.rootFraction ?? 0.03);
-	const root: number[] = [];
-	for (const [id, [, y]] of model.nodes) {
-		if (Math.abs(y - midY) <= rootTol) root.push(id);
-	}
-	// Fall back to a single fixed node so the deck is always valid (ccx needs ≥1
-	// constraint); a real meshed wing always has centreline nodes.
-	const rootSet = root.length ? root : [...model.nodes.keys()].slice(0, 1);
+	const root = selectRootConstraints(model, {
+		rootLocation: opts.rootLocation,
+		rootFraction: opts.rootFraction,
+	});
+	const requestedLoad = opts.load ?? 1000;
+	const distribution = opts.loadDistribution ?? "elliptical";
+	const excludeNodeIds = new Set(root.rootNodeIds);
+	const bands = distributeSpanLoad(model, requestedLoad, distribution, {
+		tipFraction: opts.tipFraction,
+		bands: opts.bands,
+		rootLocation: root.rootLocation,
+		excludeNodeIds,
+	});
+	const loadTransfer = validateLoadTransfer(
+		model,
+		root,
+		bands,
+		requestedLoad,
+		distribution,
+		opts.material ? "library-override" : "mesh-inp",
+	);
 
-	// Distribute the lift over the span (elliptical by default → correct root moment),
-	// one NSET + CLOAD per band so the +Z lift lands where a real wing carries it.
-	const bands = distributeSpanLoad(model, opts.load ?? 1000, opts.loadDistribution ?? "elliptical", opts);
-	const nsets = [`*NSET,NSET=AT_ROOT\n${chunkIds(rootSet)}`];
+	const nsets = [`*NSET,NSET=AT_ROOT\n${chunkIds(root.rootNodeIds)}`];
 	const cloads: string[] = [];
 	bands.forEach((band, i) => {
 		nsets.push(`*NSET,NSET=LIFT${i}\n${chunkIds(band.nodeIds)}`);
 		cloads.push(`LIFT${i},3,${band.forcePerNode.toFixed(6)}`);
 	});
-	return `${base.trimEnd()}
+	const deck = `${base.trimEnd()}
 ${nsets.join("\n")}
 *STEP
 *STATIC
@@ -262,6 +609,20 @@ U
 S
 *END STEP
 `;
+	return { deck, root, bands, loadTransfer };
+}
+
+/**
+ * Append a validated static step to the OpenVSP `.inp`: clamp the detected/selected
+ * root plane and transfer the spanwise lift onto free nodes, requesting nodal U + S
+ * output. Returns the full CalculiX deck.
+ */
+export function buildSolveDeck(
+	inp: string,
+	model: InpModel,
+	opts: SolveOptions = {},
+): string {
+	return planSolveDeck(inp, model, opts).deck;
 }
 
 // =============================================================================
@@ -466,6 +827,8 @@ export interface SolveResult {
 	model?: InpModel;
 	/** material used (echoed back for a safety-factor readout) */
 	material?: FeaMaterial;
+	/** validated boundary constraints, free-node load transfer, and bending moments */
+	loadTransfer?: LoadTransferSummary;
 }
 
 /** Yield safety factor for a solved result, or null if unknown. */
@@ -534,6 +897,7 @@ export async function solveCalculix(
 		const settings = { ...opts, material: opts.material ? { ...opts.material } : undefined };
 		if (settings.load !== undefined && !Number.isFinite(settings.load)) throw new Error("Invalid structural load: expected finite Newtons");
 		if (settings.loadDistribution !== undefined && !["elliptical", "uniform", "tip"].includes(settings.loadDistribution)) throw new Error("Invalid structural load distribution");
+		if (settings.rootLocation !== undefined && !["auto", "center", "min-y", "max-y"].includes(settings.rootLocation)) throw new Error("Invalid root location: expected auto, center, min-y, or max-y");
 		for (const fraction of [settings.rootFraction, settings.tipFraction]) {
 			if (fraction !== undefined && (!Number.isFinite(fraction) || fraction < 0 || fraction > 0.5)) throw new Error("Invalid root or tip fraction: expected 0 to 0.5");
 		}
@@ -547,11 +911,12 @@ export async function solveCalculix(
 		const model = parseInp(inp);
 		if (!model.nodes.size || !model.quads.length || [...model.nodes.values()].some(n => !n.every(Number.isFinite)) || model.quads.some(q => q.some(id => !model.nodes.has(id)))) throw new Error("Mesh .inp has missing or invalid nodes/elements");
 		if (/^\s*\*STEP\b/im.test(inp)) throw new Error("Expected a mesh .inp without existing analysis steps");
+		const plan = planSolveDeck(inp, model, settings);
 		const selected = await findScientificExecutable("calculix", signal);
 		if (selected.state !== "found") throw new Error(`CalculiX: ${selected.reason}`);
 		checkCancelled();
 		directory = await mkdtemp(join(dirname(path), ".aerotui-calculix-"));
-		await writeFile(join(directory, "solve.inp"), buildSolveDeck(inp, model, settings), { flag: "wx", mode: 0o600 });
+		await writeFile(join(directory, "solve.inp"), plan.deck, { flag: "wx", mode: 0o600 });
 		const run = await runCommandTreeArgv({ args: [selected.path, "-i", "solve"], cwd: directory, timeout, signal, stdin: "ignore", maxOutputBytes: 1024 * 1024, killGraceMs: 150 });
 		checkCancelled();
 		if (run.cancelled) throw new Error("CalculiX solve cancelled");
@@ -568,6 +933,13 @@ export async function solveCalculix(
 		catch { throw new Error("CalculiX produced no readable, regular result within the 128 MiB limit"); }
 		const { model: frdMesh, results } = readCalculixResults(frd);
 		checkCancelled();
+		let maxVonMises = 0, maxDisp = 0;
+		for (const result of results.values()) { maxVonMises = Math.max(maxVonMises, result.vonMises); maxDisp = Math.max(maxDisp, result.dispMag); }
+		if (Math.abs(plan.loadTransfer.requestedLoadN) > 0 && (maxDisp <= 0 || maxVonMises <= 0)) {
+			throw new Error(
+				`CalculiX returned zero structural response (maxDisp=${maxDisp}, maxVonMises=${maxVonMises}) under nonzero free load (${plan.loadTransfer.appliedFreeLoadN.toFixed(2)} N on ${plan.loadTransfer.loadedFreeNodeCount} free nodes); verify mesh connectivity, shell thickness, material modulus, and boundary constraints.`,
+			);
+		}
 		const frdPath = join(directory, "result.frd");
 		await writeFile(frdPath, frd, { flag: "wx", mode: 0o600 });
 		await writeFile(join(directory, "solve.log"), log, { flag: "wx", mode: 0o600 });
@@ -575,9 +947,18 @@ export async function solveCalculix(
 			if (!["result.frd", "solve.inp", "solve.log"].includes(name)) await rm(join(directory, name), { recursive: true, force: true });
 		}
 		checkCancelled();
-		let maxVonMises = 0, maxDisp = 0;
-		for (const result of results.values()) { maxVonMises = Math.max(maxVonMises, result.vonMises); maxDisp = Math.max(maxDisp, result.dispMag); }
-		return { success: true, frdPath, nodes: frdMesh.nodes.size, elements: frdMesh.quads.length, maxVonMises, maxDisp, results, model: frdMesh, material: settings.material };
+		return {
+			success: true,
+			frdPath,
+			nodes: frdMesh.nodes.size,
+			elements: frdMesh.quads.length,
+			maxVonMises,
+			maxDisp,
+			results,
+			model: frdMesh,
+			material: settings.material,
+			loadTransfer: plan.loadTransfer,
+		};
 	};
 	const result = await execute().catch((error: unknown): SolveResult => ({ success: false, ...(signal?.aborted ? { cancelled: true } : {}), error: error instanceof Error ? error.message : "CalculiX solve failed" }));
 	if (!result.success && directory) {
@@ -607,6 +988,8 @@ export interface AeroStructuralInput {
 	targetSF?: number;
 	/** spanwise lift shape (default "elliptical" — the correct root moment) */
 	loadDistribution?: LoadDistribution;
+	/** cantilever root placement (default "auto") */
+	rootLocation?: RootLocation;
 }
 
 /** Result of the aero-structural sizing: the solve plus the design verdict. */
@@ -643,6 +1026,7 @@ export async function aeroStructuralSolve(
 		load: designLoad,
 		material: input.material,
 		loadDistribution: input.loadDistribution ?? "elliptical",
+		rootLocation: input.rootLocation,
 	});
 	if (!r.success) return { ...r, designLoad, loadFactor: n, targetSF };
 	const sf = safetyFactor(r);

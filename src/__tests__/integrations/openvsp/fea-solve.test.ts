@@ -19,7 +19,10 @@ import {
 	parseFrd,
 	parseFrdMesh,
 	parseInp,
+	planSolveDeck,
 	safetyFactor,
+	selectRootConstraints,
+	validateLoadTransfer,
 } from "../../../integrations/openvsp/fea-solve";
 
 /** A model with nodes spread evenly along the span (Y: 0..10, mid=5). */
@@ -241,6 +244,199 @@ describe("buildSolveDeck — distributed load", () => {
 		expect(deck).toContain("*NSET,NSET=LIFT0");
 		expect(deck).toMatch(/\*CLOAD\nLIFT0,3,/);
 		expect(deck).not.toContain("AT_TIP");
+	});
+});
+
+describe("structural load transfer & geometry-aware root constraints (#371)", () => {
+	/** Build a 3D tapered wing surface mesh (upper + lower skin points along span). */
+	function taperedWingModel(opts: {
+		minY: number;
+		maxY: number;
+		stations: number;
+		chordAt: (y: number) => number;
+		thickAt: (y: number) => number;
+		ribClusterAtY?: number[];
+		ribExtraNodes?: number;
+	}): InpModel {
+		const nodes = new Map<number, [number, number, number]>();
+		let id = 1;
+		const addStation = (y: number, chordSamples = 4): void => {
+			const c = opts.chordAt(y);
+			const t = opts.thickAt(y);
+			for (let k = 0; k < chordSamples; k++) {
+				const x = (k / (chordSamples - 1)) * c;
+				nodes.set(id++, [x, y, t / 2]);
+				nodes.set(id++, [x, y, -t / 2]);
+			}
+		};
+		for (let i = 0; i < opts.stations; i++) {
+			const y = opts.minY + (i / (opts.stations - 1)) * (opts.maxY - opts.minY);
+			addStation(y, 4);
+		}
+		if (opts.ribClusterAtY) {
+			for (const y of opts.ribClusterAtY) {
+				addStation(y, opts.ribExtraNodes ?? 40);
+			}
+		}
+		return { nodes, quads: [], bounds: { minY: opts.minY, maxY: opts.maxY } };
+	}
+
+	test("reproduces all-load-on-constraints failure and explicitly rejects zero free-DOF load", () => {
+		const m = parseInp(INP);
+		const root = selectRootConstraints(m);
+		// Reproducing the historical #371 failure where 100% of elliptical weights landed on AT_ROOT (nodes 6 & 8).
+		const allOnRoot = [{ nodeIds: [...root.rootNodeIds], forcePerNode: 500 }];
+		expect(() => validateLoadTransfer(m, root, allOnRoot, 1000, "elliptical")).toThrow(
+			/zero load on free degrees of freedom/i,
+		);
+		// Under the fixed planner, even the one-element S8 fixture transfers 100% of load onto free nodes.
+		const planned = planSolveDeck(INP, m, { load: 1000, loadDistribution: "elliptical" });
+		expect(planned.loadTransfer.appliedFreeLoadN).toBeCloseTo(1000, 6);
+		expect(planned.loadTransfer.clampedLoadN).toBe(0);
+		expect(planned.loadTransfer.loadedFreeNodeCount).toBe(6);
+	});
+
+	test("refuses to silently clamp an arbitrary node #1 when the root band is empty", () => {
+		// Two isolated tips at y=0 and y=10 with zero nodes near the centreline (y=5).
+		const sparse: InpModel = {
+			nodes: new Map<number, [number, number, number]>([
+				[1, [0, 0, 0]],
+				[2, [1, 0, 0]],
+				[3, [0, 10, 0]],
+				[4, [1, 10, 0]],
+			]),
+			quads: [[1, 2, 4, 3]],
+			bounds: { minY: 0, maxY: 10 },
+		};
+		expect(() => selectRootConstraints(sparse, { rootLocation: "center", rootFraction: 0.03 })).toThrow(
+			/refusing to substitute an arbitrary fixed node/i,
+		);
+	});
+
+	test("refuses zero-span or fully-clamped meshes before invoking CalculiX", () => {
+		const flat: InpModel = {
+			nodes: new Map<number, [number, number, number]>([
+				[1, [0, 2, 0]],
+				[2, [1, 2, 0]],
+			]),
+			quads: [],
+			bounds: { minY: 2, maxY: 2 },
+		};
+		expect(() => selectRootConstraints(flat)).toThrow(/zero span/i);
+		const m = parseInp(INP);
+		expect(() => selectRootConstraints(m, { rootFraction: 0.5 })).toThrow(/no free degrees of freedom/i);
+	});
+
+	test("detects full-span symmetric wing and tapered right/left half-span wings automatically", () => {
+		const fullSpan = taperedWingModel({
+			minY: -4,
+			maxY: 4,
+			stations: 41,
+			chordAt: (y) => 1.2 - 0.1 * Math.abs(y),
+			thickAt: (y) => 0.14 - 0.01 * Math.abs(y),
+		});
+		const fullRoot = selectRootConstraints(fullSpan);
+		expect(fullRoot.topology).toBe("full-span");
+		expect(fullRoot.rootLocation).toBe("center");
+		expect(fullRoot.rootY).toBeCloseTo(0, 6);
+		expect(fullRoot.semiSpan).toBeCloseTo(4, 6);
+
+		const rightHalf = taperedWingModel({
+			minY: 0,
+			maxY: 4,
+			stations: 41,
+			chordAt: (y) => 1.2 - 0.1 * y,
+			thickAt: (y) => 0.14 - 0.01 * y,
+		});
+		const rightRoot = selectRootConstraints(rightHalf);
+		expect(rightRoot.topology).toBe("half-span-pos");
+		expect(rightRoot.rootLocation).toBe("min-y");
+		expect(rightRoot.rootY).toBeCloseTo(0, 6);
+		expect(rightRoot.semiSpan).toBeCloseTo(4, 6);
+
+		const leftHalf = taperedWingModel({
+			minY: -4,
+			maxY: 0,
+			stations: 41,
+			chordAt: (y) => 1.2 - 0.1 * Math.abs(y),
+			thickAt: (y) => 0.14 - 0.01 * Math.abs(y),
+		});
+		const leftRoot = selectRootConstraints(leftHalf);
+		expect(leftRoot.topology).toBe("half-span-neg");
+		expect(leftRoot.rootLocation).toBe("max-y");
+		expect(leftRoot.rootY).toBeCloseTo(0, 6);
+		expect(leftRoot.semiSpan).toBeCloseTo(4, 6);
+	});
+
+	test("load transfer and root bending moment are invariant to local rib node clustering", () => {
+		const uniformMesh = taperedWingModel({
+			minY: -4,
+			maxY: 4,
+			stations: 81,
+			chordAt: (y) => 1.2 - 0.1 * Math.abs(y),
+			thickAt: (y) => 0.14 - 0.01 * Math.abs(y),
+		});
+		const ribClusteredMesh = taperedWingModel({
+			minY: -4,
+			maxY: 4,
+			stations: 81,
+			chordAt: (y) => 1.2 - 0.1 * Math.abs(y),
+			thickAt: (y) => 0.14 - 0.01 * Math.abs(y),
+			// Add 10x extra nodes at inner rib stations — must NOT distort aerodynamic lift!
+			ribClusterAtY: [-3, -2, -1, 1, 2, 3],
+			ribExtraNodes: 40,
+		});
+
+		for (const dist of ["elliptical", "uniform"] as const) {
+			const planA = planSolveDeck("*NODE\n", uniformMesh, {
+				load: 2400,
+				loadDistribution: dist,
+				material: FEA_MATERIALS[0],
+				rootFraction: 0.015,
+			});
+			const planB = planSolveDeck("*NODE\n", ribClusteredMesh, {
+				load: 2400,
+				loadDistribution: dist,
+				material: FEA_MATERIALS[0],
+				rootFraction: 0.015,
+			});
+
+			expect(planA.loadTransfer.appliedFreeLoadN).toBeCloseTo(2400, 4);
+			expect(planB.loadTransfer.appliedFreeLoadN).toBeCloseTo(2400, 4);
+			expect(planA.loadTransfer.clampedLoadN).toBe(0);
+			expect(planB.loadTransfer.clampedLoadN).toBe(0);
+			// Analytical semi-wing root moment: elliptical = (L/2)*(4/3pi)*b_semi = 2037.18 N*m, uniform = 2400 N*m
+			expect(planA.loadTransfer.momentErrorFraction).toBeLessThan(0.025);
+			expect(planB.loadTransfer.momentErrorFraction).toBeLessThan(0.025);
+			// 10x rib clustering must change the root bending moment by < 1%.
+			const relDrift =
+				Math.abs(planA.loadTransfer.rootBendingMomentNm - planB.loadTransfer.rootBendingMomentNm) /
+				planA.loadTransfer.theoreticalRootMomentNm;
+			expect(relDrift).toBeLessThan(0.01);
+		}
+	});
+
+	test("half-span elliptical, uniform, and tip distributions match analytical root moments", () => {
+		const halfWing = taperedWingModel({
+			minY: 0,
+			maxY: 5,
+			stations: 101,
+			chordAt: (y) => 1.2 - 0.08 * y,
+			thickAt: (y) => 0.14 - 0.01 * y,
+		});
+		const ell = planSolveDeck("*NODE\n", halfWing, { load: 1000, loadDistribution: "elliptical", rootFraction: 0.01 });
+		const uni = planSolveDeck("*NODE\n", halfWing, { load: 1000, loadDistribution: "uniform", rootFraction: 0.01 });
+		const tip = planSolveDeck("*NODE\n", halfWing, { load: 1000, loadDistribution: "tip", rootFraction: 0.01, tipFraction: 0.02 });
+
+		expect(ell.loadTransfer.theoreticalRootMomentNm).toBeCloseTo(1000 * 5 * (4 / (3 * Math.PI)), 4);
+		expect(uni.loadTransfer.theoreticalRootMomentNm).toBeCloseTo(2500, 4);
+		expect(tip.loadTransfer.theoreticalRootMomentNm).toBeCloseTo(5000, 4);
+		expect(ell.loadTransfer.momentErrorFraction).toBeLessThan(0.02);
+		expect(uni.loadTransfer.momentErrorFraction).toBeLessThan(0.02);
+		expect(tip.loadTransfer.momentErrorFraction).toBeLessThan(0.02);
+		// Classic bending-moment ordering: M_elliptical < M_uniform < M_tip
+		expect(ell.loadTransfer.rootBendingMomentNm).toBeLessThan(uni.loadTransfer.rootBendingMomentNm);
+		expect(uni.loadTransfer.rootBendingMomentNm).toBeLessThan(tip.loadTransfer.rootBendingMomentNm);
 	});
 });
 

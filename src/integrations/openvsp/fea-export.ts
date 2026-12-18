@@ -67,6 +67,7 @@ export function feaSummary(r: SolveResult, ctx: FeaRunContext): Record<string, u
 		max_deflection_mm: r.maxDisp != null ? r.maxDisp * 1000 : null,
 		safety_factor: sf,
 		yield_MPa: r.material ? r.material.yield / 1e6 : null,
+		load_transfer: r.loadTransfer ?? null,
 		parts: ctx.parts?.map((p) => ({
 			type: p.type,
 			location: p.relLocation ?? null,

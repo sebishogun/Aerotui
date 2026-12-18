@@ -66,6 +66,7 @@ import {
 import {
 	aeroStructuralSolve as feaAeroStructural,
 	FEA_MATERIALS,
+	type RootLocation,
 	safetyFactor as feaSafetyFactor,
 	solveCalculix as feaSolve,
 } from "../integrations/openvsp/fea-solve";
@@ -2586,11 +2587,12 @@ registerTool(
 	"vsp_fea_solve",
 	TOOL_CATALOG.vsp_fea_solve.schema,
 	async (args) => withVSPLock(async () => {
-		const { structIndex = 0, geomId, load = 2000, material } = args as {
+		const { structIndex = 0, geomId, load = 2000, material, rootLocation } = args as {
 			structIndex?: number;
 			geomId?: string;
 			load?: number;
 			material?: string;
+			rootLocation?: RootLocation;
 		};
 		const gid = await resolveFeaGeom(geomId);
 		if (!gid) return feaError("no geometry in the model");
@@ -2602,7 +2604,7 @@ registerTool(
 		// Mesh first so we have an .inp to solve.
 		const mesh = await feaComputeMesh(gid, structIndex, {});
 		if (!mesh.success || !mesh.data) return feaError(mesh.error ?? "mesh failed");
-		const r = await feaSolve(mesh.data.calculixPath, { load, material: mat });
+		const r = await feaSolve(mesh.data.calculixPath, { load, material: mat, rootLocation });
 		if (!r.success) return feaError(r.error ?? "solve failed");
 		const sf = feaSafetyFactor(r);
 		return feaText({
@@ -2613,6 +2615,7 @@ registerTool(
 			maxVonMises_MPa: (r.maxVonMises ?? 0) / 1e6,
 			maxDisplacement_mm: (r.maxDisp ?? 0) * 1000,
 			safetyFactor: sf,
+			loadTransfer: r.loadTransfer ?? null,
 			frdPath: r.frdPath,
 		});
 	}),
@@ -2635,7 +2638,7 @@ registerTool(
 	"vsp_fea_aerostructural",
 	TOOL_CATALOG.vsp_fea_aerostructural.schema,
 	async (args) => withVSPLock(async () => {
-		const { weightKg, weightN, loadFactor, material, targetSF, structIndex = 0, geomId } = args as {
+		const { weightKg, weightN, loadFactor, material, targetSF, structIndex = 0, geomId, rootLocation } = args as {
 			weightKg?: number;
 			weightN?: number;
 			loadFactor?: number;
@@ -2643,6 +2646,7 @@ registerTool(
 			targetSF?: number;
 			structIndex?: number;
 			geomId?: string;
+			rootLocation?: RootLocation;
 		};
 		const gid = await resolveFeaGeom(geomId);
 		if (!gid) return feaError("no geometry in the model — add a wing first");
@@ -2659,6 +2663,7 @@ registerTool(
 			loadFactor,
 			material: mat,
 			targetSF,
+			rootLocation,
 		});
 		if (!r.success) return feaError(r.error ?? "solve failed");
 		return feaText({
@@ -2670,6 +2675,7 @@ registerTool(
 			maxDisplacement_mm: (r.maxDisp ?? 0) * 1000,
 			safetyFactor: feaSafetyFactor(r),
 			targetSafetyFactor: r.targetSF,
+			loadTransfer: r.loadTransfer ?? null,
 			pass: r.pass,
 			verdict: r.pass ? "PASS — structure meets the target margin" : "FAIL — increase structure or reduce load",
 		});

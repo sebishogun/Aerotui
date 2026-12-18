@@ -188,9 +188,9 @@ Registered tools: 59
 | `vsp_fea_add_part` | Add a structural part (rib, spar, polyspar, slice, etc.) to an FEA structure. | `type`, `location?`, `theta?`, `structIndex?`, `geomId?` |
 | `vsp_fea_delete_part` | Remove a structural part from an FEA structure. | `partId`, `structIndex?`, `geomId?` |
 | `vsp_fea_mesh` | Generate FEM surface/volume mesh (STL and CalculiX `.inp`). | `structIndex?`, `geomId?`, `baseLen?` |
-| `vsp_fea_solve` | Run static cantilever FEA solve with CalculiX (von Mises stress, deflection, safety factor). | `structIndex?`, `geomId?`, `load?`, `material?` |
+| `vsp_fea_solve` | Run static cantilever FEA solve with CalculiX (von Mises stress, deflection, safety factor, load transfer). | `structIndex?`, `geomId?`, `load?`, `material?`, `rootLocation?` |
 | `vsp_fea_list_materials` | List standard structural materials and elastic properties (E, nu, rho, yield). | _(none)_ |
-| `vsp_fea_aerostructural` | Aero-structural wing sizing wizard for limit load factors (mesh, solve, safety factor assessment). | `weightKg?`, `weightN?`, `loadFactor?`, `material?`, `targetSF?`, `structIndex?`, `geomId?` |
+| `vsp_fea_aerostructural` | Aero-structural wing sizing wizard for limit load factors (mesh, solve, safety factor assessment, load transfer). | `weightKg?`, `weightN?`, `loadFactor?`, `material?`, `targetSF?`, `structIndex?`, `geomId?`, `rootLocation?` |
 
 ---
 
