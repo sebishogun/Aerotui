@@ -271,6 +271,30 @@ function hex4(rgba: { r: number; g: number; b: number }): string {
 }
 
 /**
+ * Flush any in-flight native frame before reading the character buffer so
+ * OpenTUI's exclusive buffer lease cannot throw `OutputBusy` under load.
+ */
+async function safeCaptureCharFrame(setup: TestRendererSetup): Promise<string> {
+	for (let attempt = 0; attempt < 5; attempt++) {
+		await setup.flush();
+		try {
+			return setup.captureCharFrame();
+		} catch (error) {
+			if (
+				attempt < 4 &&
+				error instanceof Error &&
+				error.message.includes("OutputBusy")
+			) {
+				await new Promise((resolve) => setTimeout(resolve, 15));
+				continue;
+			}
+			throw error;
+		}
+	}
+	return setup.captureCharFrame();
+}
+
+/**
  * Poll the frame until a post-condition holds (real wall-clock waits, so an
  * async data load — e.g. the airfoil DB — can settle; waitForFrame only polls
  * while the render scheduler is active and can't see external async work).
@@ -281,12 +305,14 @@ async function waitForFrameCondition(
 	timeoutMs = 10_000,
 ): Promise<void> {
 	const deadline = Date.now() + timeoutMs;
+	let lastFrame = "";
 	while (Date.now() < deadline) {
-		if (predicate(setup.captureCharFrame())) return;
+		lastFrame = await safeCaptureCharFrame(setup);
+		if (predicate(lastFrame)) return;
 		await new Promise((resolve) => setTimeout(resolve, 25));
 	}
 	throw new Error(
-		`timed out waiting for the golden frame condition after ${timeoutMs}ms — last frame:\n${setup.captureCharFrame()}`,
+		`timed out waiting for the golden frame condition after ${timeoutMs}ms — last frame:\n${lastFrame}`,
 	);
 }
 
@@ -308,10 +334,10 @@ async function waitForStableFrame(
 ): Promise<void> {
 	const deadline = Date.now() + timeoutMs;
 	const stableFrom = Date.now() + minDwellMs;
-	let last = setup.captureCharFrame();
+	let last = await safeCaptureCharFrame(setup);
 	while (true) {
 		await new Promise((resolve) => setTimeout(resolve, 25));
-		const current = setup.captureCharFrame();
+		const current = await safeCaptureCharFrame(setup);
 		if (current === last && Date.now() >= stableFrom) return;
 		last = current;
 		if (Date.now() >= deadline) return; // give up and capture what we have

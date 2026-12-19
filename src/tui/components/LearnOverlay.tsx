@@ -94,7 +94,6 @@ export function LearnOverlay(props: { decodeImage?: typeof decodeAsset } = {}) {
 	// opened it isn't also delivered to the freshly-focused input (it would leak
 	// in as a leading "n").
 	const [noteFocused, setNoteFocused] = createSignal(false);
-	let noteFocusTimer: ReturnType<typeof setTimeout> | undefined;
 	// The fullscreen diagram box is an empty flexGrow box; its measured size can
 	// oscillate, and writing setDiagramTick SYNCHRONOUSLY inside onSizeChange
 	// re-enters OpenTUI's layout pass → an infinite onResize→updateLayout→render
@@ -112,9 +111,17 @@ export function LearnOverlay(props: { decodeImage?: typeof decodeAsset } = {}) {
 		}, 60);
 	};
 	createEffect(() => {
-		if (noteFocusTimer) clearTimeout(noteFocusTimer);
-		if (editingNote()) noteFocusTimer = setTimeout(() => setNoteFocused(true), 0);
-		else setNoteFocused(false);
+		if (!editingNote()) {
+			setNoteFocused(false);
+			return;
+		}
+		let cancelled = false;
+		queueMicrotask(() => {
+			if (!cancelled) setNoteFocused(true);
+		});
+		onCleanup(() => {
+			cancelled = true;
+		});
 	});
 	const [noteDraft, setNoteDraft] = createSignal("");
 	// The last PERSISTED text (loaded at open, refreshed after each save). The
@@ -661,7 +668,7 @@ export function LearnOverlay(props: { decodeImage?: typeof decodeAsset } = {}) {
 
 				{/* Center: content */}
 				<box flexGrow={1} minWidth={0} minHeight={0} flexDirection="column" paddingLeft={1} paddingRight={1}>
-					<scrollbox id="learn-content-scroll" flexGrow={1} minHeight={0}>
+					<scrollbox id="learn-content-scroll" flexGrow={1} minHeight={0} focusable={false}>
 						<box flexDirection="column" maxWidth={88} paddingBottom={1}>
 						<box flexShrink={0}>
 							<text fg="#00d0ff" attributes={TextAttributes.BOLD}>

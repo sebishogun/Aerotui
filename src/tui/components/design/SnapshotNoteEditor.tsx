@@ -48,7 +48,6 @@ export function SnapshotNoteEditor(props: SnapshotNoteEditorProps) {
 	// the session writes to that snapshot even if the parent's live selection
 	// or a refreshed snapshot object changes (onSaved replaces allSnaps).
 	let targetId: string | null = null;
-	let focusTimer: ReturnType<typeof setTimeout> | undefined;
 
 	// Initialize draft + baseline exactly once per open session and hold the
 	// global inputMode for the whole session. The snapshot is read UNTRACKED
@@ -73,19 +72,22 @@ export function SnapshotNoteEditor(props: SnapshotNoteEditorProps) {
 		});
 	});
 
-	// Deferred focus: the `n` keypress (or click) that opened the editor must
-	// not also be delivered to the freshly-focused input. Timer cleaned up on
-	// close and unmount.
+	// Deferred focus: the `n` keypress (or click) that opened the editor runs
+	// synchronously across keyboard listeners, so deferring via microtask keeps
+	// `focused` false for that event while landing deterministically before any
+	// subsequent input or renderer flush (no setTimeout macrotask race).
 	createEffect(() => {
-		if (focusTimer) clearTimeout(focusTimer);
-		if (props.open) {
-			focusTimer = setTimeout(() => setFocused(true), 0);
-		} else {
+		if (!props.open) {
 			setFocused(false);
+			return;
 		}
-	});
-	onCleanup(() => {
-		if (focusTimer) clearTimeout(focusTimer);
+		let cancelled = false;
+		queueMicrotask(() => {
+			if (!cancelled) setFocused(true);
+		});
+		onCleanup(() => {
+			cancelled = true;
+		});
 	});
 
 	// With vim OFF (plain insert editing) Esc cancels the editor without

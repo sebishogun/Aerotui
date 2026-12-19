@@ -54,6 +54,7 @@ const savedHome = process.env.AEROTUI_HOME;
 
 let setup: TestRendererSetup | undefined;
 let snapDir: string;
+let testGeneration = 0;
 
 beforeEach(async () => {
 	snapDir = await mkdtemp(join(tmpdir(), "aerotui-snap-note-"));
@@ -64,6 +65,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+	testGeneration++;
 	setup?.renderer.destroy?.();
 	setup = undefined;
 	closeDesignSnapshots();
@@ -155,15 +157,20 @@ async function settle(): Promise<void> {
  */
 async function waitFor(
 	predicate: () => boolean | Promise<boolean>,
-	timeoutMs = 10_000,
+	timeoutMs = 4_000,
 ): Promise<void> {
+	const gen = testGeneration;
 	const deadline = Date.now() + timeoutMs;
 	while (Date.now() <= deadline) {
+		if (gen !== testGeneration) return;
 		await setup?.flush();
+		if (gen !== testGeneration) return;
 		if (await predicate()) return;
 		await new Promise((resolve) => setTimeout(resolve, 25));
 	}
+	if (gen !== testGeneration) return;
 	await setup?.flush();
+	if (gen !== testGeneration) return;
 	if (await predicate()) return;
 
 	const frame = setup?.captureCharFrame() ?? "<no frame>";

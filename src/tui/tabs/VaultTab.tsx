@@ -183,6 +183,7 @@ function PolarBrowserPanel(props: {
 
 					<scrollbox
 					flexGrow={1}
+					focusable={false}
 					scrollbarOptions={{ visible: true }}
 					horizontalScrollbarOptions={{ visible: false }}
 				>
@@ -281,7 +282,7 @@ function PolarDetailPanel(props: {
 				<box height={1} />
 			</box>
 
-			<scrollbox flexGrow={1} minHeight={0} scrollX={false}>
+			<scrollbox flexGrow={1} minHeight={0} scrollX={false} focusable={false}>
 				<box flexDirection="column" flexShrink={0}>
 			<Show
 				when={props.polar}
@@ -459,7 +460,7 @@ function VaultActionsPanel(props: {
 				<box height={1} />
 			</box>
 
-			<scrollbox flexGrow={1} minHeight={0} scrollX={false}>
+			<scrollbox flexGrow={1} minHeight={0} scrollX={false} focusable={false}>
 				<box flexDirection="column" flexShrink={0}>
 			<Show
 				when={props.polar}
@@ -536,20 +537,25 @@ export function VaultTab() {
 	// note refuses :q, and :q! discards back to the baseline.
 	const [noteBaseline, setNoteBaseline] = createSignal("");
 	const [noteFocused, setNoteFocused] = createSignal(false);
-	let noteFocusTimer: ReturnType<typeof setTimeout> | undefined;
 	// The editor session's save target, captured ONCE at open — every save in
 	// the session writes to that polar even if the selection changes.
 	let noteTargetId: string | null = null;
 
-	// Focus the editor one tick AFTER it opens so the `n` keypress (or the
-	// click) that opened it isn't also delivered to the freshly-focused input.
+	// Focus the editor on the next microtask AFTER it opens so the `n` keypress
+	// (or click) that opened it isn't delivered to the freshly-focused input,
+	// without racing macrotask timers against renders or test flushes.
 	createEffect(() => {
-		if (noteFocusTimer) clearTimeout(noteFocusTimer);
-		if (editingNote()) noteFocusTimer = setTimeout(() => setNoteFocused(true), 0);
-		else setNoteFocused(false);
-	});
-	onCleanup(() => {
-		if (noteFocusTimer) clearTimeout(noteFocusTimer);
+		if (!editingNote()) {
+			setNoteFocused(false);
+			return;
+		}
+		let cancelled = false;
+		queueMicrotask(() => {
+			if (!cancelled) setNoteFocused(true);
+		});
+		onCleanup(() => {
+			cancelled = true;
+		});
 	});
 
 	// While the note editor is open, the shared VimInput owns the keystrokes:
