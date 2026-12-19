@@ -222,7 +222,7 @@ AeroTUI provides structured MCP resources:
 | `cfd-result://<id>/artifacts` | Artifact descriptors and export paths; never inline volume fields. | `application/json` |
 
 CFD resources are available in both eager and lazy modes. The three legacy
-resources above are available in eager mode. The tool count remains 59.
+resources above are available in eager mode. The tool count is 63.
 
 ### CFD requests and result access
 

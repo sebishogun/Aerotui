@@ -22,7 +22,7 @@ This document covers how to use AeroTUI's MCP (Model Context Protocol) server wi
 
 ## Overview
 
-AeroTUI exposes 59 aerodynamic analysis and OpenVSP modeling tools via MCP. AI agents can:
+AeroTUI exposes 63 aerodynamic analysis and OpenVSP modeling tools via MCP. AI agents can:
 
 - Analyze airfoils (lift, drag, pressure distributions)
 - Generate polars across angle-of-attack ranges
@@ -53,7 +53,7 @@ AeroTUI exposes 59 aerodynamic analysis and OpenVSP modeling tools via MCP. AI a
 ### Standalone (from source)
 
 ```bash
-# Standard mode (59 tools exposed)
+# Standard mode (63 tools exposed)
 bun run src/mcp/server.ts
 
 # Lazy router mode (3 meta-tools, recommended for local models)
@@ -182,7 +182,7 @@ echo '{"jsonrpc":"2.0","method":"tools/list","id":1}' | aerotui --mcp
 
 ## Available Tools
 
-AeroTUI registers **59 tools** across 6 canonical categories. See the full parameter reference in [`docs/api/mcp-server.md`](../api/mcp-server.md).
+AeroTUI registers **63 tools** across 6 canonical categories. See the full parameter reference in [`docs/api/mcp-server.md`](../api/mcp-server.md).
 
 | Category | Tools Count | Description |
 |----------|-------------|-------------|
@@ -203,7 +203,7 @@ For local/smaller models that struggle with many tools, enable lazy router mode:
 AEROTUI_MCP_LAZY=true aerotui --mcp
 ```
 
-This exposes only **3 meta-tools** instead of 59:
+This exposes only **3 meta-tools** instead of 63:
 
 ### Meta-Tools
 

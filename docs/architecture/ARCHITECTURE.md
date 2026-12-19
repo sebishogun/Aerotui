@@ -25,7 +25,7 @@
 │                              SURFACES                                 │
 │   ┌──────────────┐      ┌──────────────┐      ┌──────────────┐        │
 │   │     TUI      │      │     CLI      │      │  MCP Server  │        │
-│   │ OpenTUI +    │      │  `aerotui`   │      │  59 tools    │        │
+│   │ OpenTUI +    │      │  `aerotui`   │      │  63 tools    │        │
 │   │  SolidJS     │      │  (headless)  │      │  (agentic)   │        │
 │   └──────────────┘      └──────────────┘      └──────────────┘        │
 ├───────────────────────────────────────────────────────────────────────┤
@@ -60,16 +60,17 @@ The `core/` layer is pure domain logic (no I/O, no engines) so it stays testable
   `cli/index.ts`; command list generated from `cli/registry.ts` (a sync test keeps the
   registry honest with the dispatch chain). The compiled binary includes the TUI, CLI, and `--mcp`;
   `scripts/build.ts` applies the SolidJS/OpenTUI transform for all three surfaces.
-- **MCP server** — 59 tools for AI agents (`mcp/server.ts` lazy router +
+- **MCP server** — 63 tools for AI agents (`mcp/server.ts` lazy router +
   `mcp/tools-registry.ts`, catalog in `mcp/catalog.ts`). Not an npm library — run
   from source or a compiled binary.
 
 ### Development status
 
 - **Current/stable** — airfoil DB + search, 2D analysis (NeuralFoil bridge, XFOIL,
-  analytical), design tools + snapshots, vault, graphics, CLI, MCP server, Git tab.
-- **In development** — the CFD tab and the Chat tab are flagged `wip` in
-  `TabBar.tsx`; their features work but are still evolving.
+  analytical), mission screening / 3D LLT / Breguet performance / longitudinal stability,
+  design tools + snapshots, vault, graphics, CLI, MCP server, AI Chat tab, Git tab.
+- **In development** — the CFD tab is flagged `wip` in `TabBar.tsx`; its OpenFOAM and
+  SU2 workflows run in explicit `diagnostic-only` mode while formal qualification continues.
 - **Experimental** — WebGPU 3D rendering (auto-skips when unavailable).
 
 ### Analysis core
@@ -249,7 +250,7 @@ src/
 ├── optimization/          # genetic optimizer
 ├── visualization/         # ASCII/braille, Kitty, Sixel, CPU raster, WebGPU (see rendering.md)
 ├── tui/                   # App.tsx, tabs/, components/, hooks/, stores/appStore.ts
-├── mcp/                   # catalog.ts, server.ts (lazy router), tools-registry.ts (59 tools)
+├── mcp/                   # catalog.ts, server.ts (lazy router), tools-registry.ts (63 tools)
 ├── cli/                   # index.ts + registry.ts (+ shell completions)
 ├── data/                  # UIUC database + SQLite layer
 ├── learn/, tutorials/     # in-app Learn course content

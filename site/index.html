@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AeroTUI — Aerodynamic Analysis in Your Terminal</title>
-  <meta name="description" content="Keyboard-first terminal UI built with OpenTUI, SolidJS, and Bun — headless CLI and 59-tool MCP server for aerodynamic analysis with XFOIL, NeuralFoil, OpenVSP, and experimental OpenFOAM/SU2 CFD.">
+  <meta name="description" content="Keyboard-first terminal UI built with OpenTUI, SolidJS, and Bun — headless CLI and 63-tool MCP server for aerodynamic analysis with XFOIL, NeuralFoil, OpenVSP, and experimental OpenFOAM/SU2 CFD.">
   <meta name="keywords" content="AeroTUI, OpenTUI, @opentui/core, @opentui/solid, SolidJS, Bun, TUI, terminal UI, aerodynamics, airfoil, XFOIL, NeuralFoil, OpenVSP, OpenFOAM, SU2, MCP">
   <meta name="theme-color" content="#060913">
   <meta property="og:title" content="AeroTUI — Aerodynamic Analysis in Your Terminal">
-  <meta property="og:description" content="Built with OpenTUI, SolidJS, and Bun. Fast, keyboard-driven aerodynamic analysis in the terminal — XFOIL, NeuralFoil, OpenVSP 3D, CalculiX FEA, built-in Learn course, CLI, and 59 MCP tools.">
+  <meta property="og:description" content="Built with OpenTUI, SolidJS, and Bun. Fast, keyboard-driven aerodynamic analysis in the terminal — XFOIL, NeuralFoil, 3D Wing LLT, Mission &amp; Stability sizing, OpenVSP 3D, CalculiX FEA, AI Chat, built-in Learn course, CLI, and 63 MCP tools.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://sebishogun.github.io/Aerotui/">
   <meta property="og:image" content="https://sebishogun.github.io/Aerotui/screenshots/vsp-3d-solid.png">
@@ -62,8 +62,8 @@
         <div class="wip-banner" role="note">
           <span class="status-dot status-amber" aria-hidden="true"></span>
           <span>
-            <strong>Active work in progress.</strong>
-            2D airfoil analysis (NeuralFoil &amp; XFOIL), geometry design, OpenVSP 3D, CLI, Learn course, and 59 MCP tools are usable today; OpenFOAM/SU2 CFD and AI Chat remain experimental.
+            <strong>Active work in progress (v1.1.0).</strong>
+            2D airfoil analysis (NeuralFoil &amp; XFOIL), mission screening, 3D wing LLT &amp; ISA loads, Breguet performance, longitudinal stability &amp; trim, geometry design, OpenVSP 3D, AI Chat, CLI, Learn course, and 63 MCP tools are usable today; OpenFOAM/SU2 CFD remains experimental (<code>diagnostic-only</code>).
           </span>
         </div>
 
@@ -123,7 +123,7 @@
             <span class="tui-tab">[4] VSP</span>
             <span class="tui-tab">[5] CFD <em class="dev-tag">&middot;dev</em></span>
             <span class="tui-tab">[6] Vault</span>
-            <span class="tui-tab">[7] Chat <em class="dev-tag">&middot;dev</em></span>
+            <span class="tui-tab">[7] Chat</span>
             <span class="tui-tab">[8] Git</span>
           </div>
 
@@ -302,8 +302,8 @@ bun run dev          # launch TUI (or `bun run build` for standalone ./aerotui)<
 
           <article class="feature-card">
             <div class="card-tag">Automation &middot; CLI + MCP</div>
-            <h3>Headless CLI &amp; 59 MCP tools</h3>
-            <p>Script single points, sweeps, exports (<code>.xlsx</code>, <code>.csv</code>, <code>.py</code> matplotlib, XFOIL <code>.plr</code>), or expose all 59 aerodynamic tools over stdio MCP to Claude Code and OpenCode.</p>
+            <h3>Headless CLI &amp; 63 MCP tools</h3>
+            <p>Script single points, polars, mission screening, 3D wing LLT, Breguet range &amp; stability trim, exports (<code>.xlsx</code>, <code>.csv</code>, <code>.py</code>, <code>.plr</code>), or expose all 63 tools over stdio MCP to Claude Code and OpenCode.</p>
           </article>
 
           <article class="feature-card">
@@ -388,7 +388,7 @@ aerotui polar "NACA 2412" -e xfoil -o polar.xlsx</code></pre>
           <div class="step-card">
             <div class="step-num">04</div>
             <h3>Connect to an AI agent (MCP)</h3>
-            <p>Expose all 59 aerodynamic tools over stdio to Claude Code, OpenCode, or any MCP client.</p>
+            <p>Expose all 63 aerodynamic tools over stdio to Claude Code, OpenCode, or any MCP client.</p>
             <pre><code>{
   "mcpServers": {
     "aerotui": { "command": "aerotui", "args": ["--mcp"] }
@@ -433,24 +433,29 @@ aerotui polar "NACA 2412" -e xfoil -o polar.xlsx</code></pre>
                 <td>Git-versioned design genealogy + Figure Studio exports</td>
               </tr>
               <tr>
-                <td>Headless CLI, <code>doctor</code>, 59 MCP tools, Learn course</td>
+                <td>Headless CLI (<code>screen</code>, <code>wing</code>, <code>mission</code>, <code>stability</code>), <code>doctor</code>, 63 MCP tools, Learn course</td>
                 <td><span class="pill pill-stable">Stable</span></td>
-                <td>Single standalone binary for Linux, macOS, and Windows</td>
+                <td>Single standalone binary for Linux, macOS, and Windows with SPDX 2.3 SBOMs</td>
+              </tr>
+              <tr>
+                <td>AI Chat tab (Anthropic, OpenAI, Gemini, local LLMs, AI CLIs)</td>
+                <td><span class="pill pill-stable">Stable</span></td>
+                <td>Live workspace context, slash commands, and interactive tool-call approval</td>
               </tr>
               <tr>
                 <td>OpenVSP 3D geometry, VSPAERO &amp; CalculiX FEA</td>
                 <td><span class="pill pill-beta">Usable</span></td>
-                <td>Requires local OpenVSP / CalculiX install; Wayland uses X11 fallback</td>
+                <td>Requires local OpenVSP / CalculiX install; Windows uses native Win32 Job-Object supervisor</td>
               </tr>
               <tr>
-                <td>CFD (OpenFOAM / SU2 steady RANS + C-grid mesh)</td>
+                <td>CFD (OpenFOAM / SU2 — steady, compressible, transition &amp; unsteady RANS)</td>
                 <td><span class="pill pill-wip">Experimental</span></td>
-                <td>Diagnostic-only today; scientific verification qualification is in progress</td>
+                <td>500c structured C-grid + pre-solve mesh preview; <code>diagnostic-only</code> until formal qualification</td>
               </tr>
               <tr>
-                <td>AI Chat tab &amp; WebGPU 3D preview</td>
-                <td><span class="pill pill-wip">In Development</span></td>
-                <td>Flagged <code>&middot;dev</code> in the TUI; bring your own API key or local provider</td>
+                <td>WebGPU 3D preview</td>
+                <td><span class="pill pill-wip">Experimental</span></td>
+                <td>Auto-skips gracefully when unavailable</td>
               </tr>
             </tbody>
           </table>
@@ -503,7 +508,7 @@ aerotui polar "NACA 2412" -e xfoil -o polar.xlsx</code></pre>
           <a class="stack-card" href="https://modelcontextprotocol.io/" target="_blank" rel="noopener">
             <div class="stack-card-top">
               <span class="stack-name">MCP + Open Aero Solvers</span>
-              <span class="stack-tag">59 stdio tools &middot; physics</span>
+              <span class="stack-tag">63 stdio tools &middot; physics</span>
             </div>
             <p>Model Context Protocol SDK paired with <span class="inline-em">NeuralFoil</span>, <span class="inline-em">XFOIL</span>, <span class="inline-em">OpenVSP</span>, <span class="inline-em">CalculiX</span>, and experimental <span class="inline-em">OpenFOAM / SU2</span>.</p>
             <span class="stack-link">modelcontextprotocol.io &rarr;</span>
