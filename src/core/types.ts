@@ -624,6 +624,8 @@ export interface AppState {
 	 * null = free-nav mode (no panel engaged).
 	 */
 	selectedPanel: PanelId | null;
+	/** Zen / maximize viewport mode: hides side panels so the center Main panel fills 100% width */
+	zenMode: boolean;
 	/** Currently selected airfoil */
 	selectedAirfoil: Airfoil | null;
 	/** Current single-point analysis result */

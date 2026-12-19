@@ -132,15 +132,28 @@ export async function initTerminalBackground(): Promise<void> {
 
 /**
  * Initialize terminal background synchronously (simpler approach)
- * Just sets AeroTUI background without querying (safer)
+ * Sets AeroTUI's background without querying; omitted when `bgColor` is
+ * undefined (e.g. `terminal-native` transparent theme).
  */
-export function initTerminalBackgroundSync(): void {
+export function initTerminalBackgroundSync(bgColor: string | undefined = AEROTUI_BG): void {
 	if (isInitialized) return;
 	isInitialized = true;
-	
-	// We can't reliably query async during startup, so just set our background
-	// On exit, we'll reset to terminal default
-	setTerminalBackground(AEROTUI_BG);
+	if (!bgColor) return;
+	setTerminalBackground(bgColor);
+}
+
+/**
+ * Sync the terminal's OSC 11 background to the active theme (or restore the
+ * native terminal background when switching to `terminal-native`).
+ * No-op outside an interactive TTY (headless tests / piped output).
+ */
+export function syncTerminalBackgroundForTheme(bgColor: string | undefined): void {
+	if (!process.stdout.isTTY) return;
+	if (bgColor) {
+		setTerminalBackground(bgColor);
+	} else {
+		restoreOriginalBackground();
+	}
 }
 
 /**

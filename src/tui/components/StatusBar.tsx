@@ -1,12 +1,27 @@
 /**
- * Status bar component showing mode, hints, and status
+ * Status bar component showing mode, active airfoil/engine, hints, and status.
+ *
+ * Uses progressive laptop-friendly responsive breakpoints (keeping selected
+ * airfoil & engine visible down to ~95 cols instead of hiding them below 160),
+ * reactive theme colors, and clickable chips for common actions.
  */
 
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard, useTerminalDimensions } from "@opentui/solid";
 import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
+import { getPalette } from "../../config/theme";
 import { cfdControls } from "../stores/cfdControlsStore";
-import { batchState, state } from "../stores/appStore";
+import {
+	batchState,
+	cycleEngine,
+	deselectPanel,
+	engageFocusedPanelFromKeyboard,
+	isAnyOverlayOpen,
+	openCommandMode,
+	openHelp,
+	state,
+	toggleZenMode,
+} from "../stores/appStore";
 import { OperationTimer } from "./OperationTimer";
 
 /** A short, screencast-style label for a key event (the keycast widget). */
@@ -62,13 +77,23 @@ export interface StatusBarProps {
 
 export function StatusBar(props: StatusBarProps) {
 	const dimensions = useTerminalDimensions();
-	const compact = () => dimensions().width < 160;
-	const message = () => state.error ? `ERR: ${state.error}` : (props.message ?? state.statusMessage);
+	const palette = () => getPalette();
+	// Progressive responsive tiers tuned for real laptop terminal widths (100-155 cols):
+	// drop keycast first (< 175), then full hints (< 140), then engine (< 105),
+	// then airfoil (< 92) so key engineering state stays visible on laptops.
+	const showKeycast = () => dimensions().width >= 175;
+	const showFullHints = () => dimensions().width >= 140;
+	const showEngineChip = () => dimensions().width >= 105;
+	const showAirfoilChip = () => dimensions().width >= 92;
+	const compactHints = () => !showFullHints();
+
+	const message = () =>
+		state.error ? `ERR: ${state.error}` : (props.message ?? state.statusMessage);
+
 	// Keycast: the keys you've just pressed, in order, fading after a short idle.
 	const [recentKeys, setRecentKeys] = createSignal<string[]>([]);
 	let keycastTimer: ReturnType<typeof setTimeout> | undefined;
 	useKeyboard((key) => {
-		// Skip while typing into the command palette / numeric fields (just noise).
 		if (state.commandModeOpen || state.inputMode) return;
 		const label = keyLabel(key);
 		if (!label) return;
@@ -89,25 +114,22 @@ export function StatusBar(props: StatusBarProps) {
 	});
 
 	const modeColor = createMemo(() => {
+		const p = palette();
 		switch (modeText()) {
 			case "COMMAND":
-				return "#00ff88";
 			case "LOCKED":
-				return "#00ff88";
+				return p.primary;
 			case "HELP":
-				return "#00ff00";
+				return p.success;
 			case "LOADING":
-				return "#ffff00";
+				return p.warning;
 			default:
-				return "#00aaff";
+				return p.secondary;
 		}
 	});
 
-	// Which panel the cursor is on, and whether it's locked (lazygit ● / › cue).
 	const panelText = createMemo(() =>
-		state.selectedPanel
-			? `● ${state.selectedPanel}`
-			: `› ${state.focusedPanel}`,
+		state.selectedPanel ? `● ${state.selectedPanel}` : `› ${state.focusedPanel}`,
 	);
 
 	// Hints as [key, label] pairs so the key renders highlighted and the colon is
@@ -126,17 +148,19 @@ export function StatusBar(props: StatusBarProps) {
 			return [["Esc", "stop"], ["Ctrl+C", "stop"], ["click", "Stop"]];
 		}
 		if (state.activeTab === "cfd") {
-			return cfdControls.running() ? [["Esc", "cancel CFD"]] : compact() ? [["r", "run"], ["b", "backend"], ["?", "help"]] : [["r", "run"], ["p", "polar"], ["b", "backend"], ["Shift+B", "compare"], ["i", "setup"], ["?", "help"]];
+			return cfdControls.running()
+				? [["Esc", "cancel CFD"]]
+				: compactHints()
+					? [["r", "run"], ["b", "backend"], ["?", "help"]]
+					: [["r", "run"], ["p", "polar"], ["b", "backend"], ["Shift+B", "compare"], ["i", "setup"], ["?", "help"]];
 		}
-		if (compact()) {
+		if (compactHints()) {
 			return state.selectedPanel
-				? [["Esc", "release"], ["?", "help"]]
-				: [["Enter", "panel"], ["h/l", "panels"], ["?", "help"]];
+				? [["Esc", "release"], ["z", "zen"], [":", "cmd"], ["?", "help"]]
+				: [["Enter", "panel"], ["z", "zen"], [":", "cmd"], ["?", "help"]];
 		}
 		// Free-nav: explain how to enter a panel (controls are locked until you do).
 		if (!state.selectedPanel) {
-			// `i` only opens the guide where it isn't already a tab action (git=init,
-			// vsp=install, design=inverse) — match App.tsx's gate so the hint doesn't lie.
 			const iIsGuide =
 				state.activeTab !== "git" &&
 				state.activeTab !== "vsp" &&
@@ -144,71 +168,115 @@ export function StatusBar(props: StatusBarProps) {
 			return [
 				["Enter", "panel"],
 				["h/l", "panels"],
-				["1-8", "tabs"],
+				["z", "zen"],
 				...(iIsGuide ? [["i", "guide"] as [string, string]] : []),
 				[":", "command"],
 				["?", "help"],
 			];
 		}
-		// Locked into a panel: that panel's controls are live; Esc releases.
 		if (state.activeTab === "airfoils") {
-			return [["Esc", "release"], ["p", "polar"], ["c", "Cp"], ["Shift+B", "BL"], [". ,", "cycle"], ["w", "window"], ["S", "save"]];
+			return [["Esc", "release"], ["p", "polar"], ["c", "Cp"], ["Shift+B", "BL"], ["z", "zen"], ["S", "save"]];
 		}
 		if (state.activeTab === "analysis") {
 			return [["Esc", "release"], [". ,", "cycle"], ["w", "window"], ["S", "save"], ["c", "compare"], ["+", "add"]];
 		}
-		return [["Esc", "release"], ["j/k", "navigate"]];
+		return [["Esc", "release"], ["j/k", "navigate"], ["z", "zen"]];
 	});
 
-	const airfoilText = createMemo(() => {
-		if (state.selectedAirfoil) {
-			return state.selectedAirfoil.name;
-		}
-		return "No airfoil selected";
-	});
+	const airfoilText = createMemo(() =>
+		state.selectedAirfoil ? state.selectedAirfoil.name : "No airfoil selected",
+	);
+
+	const handleModeClick = () => {
+		if (isAnyOverlayOpen()) return;
+		if (state.selectedPanel) deselectPanel();
+		else engageFocusedPanelFromKeyboard();
+	};
+
+	const handleEngineClick = () => {
+		if (isAnyOverlayOpen()) return;
+		cycleEngine();
+	};
+
+	const handleHintClick = (shortcut: string) => {
+		if (isAnyOverlayOpen()) return;
+		if (shortcut === ":") openCommandMode();
+		else if (shortcut === "?") openHelp();
+		else if (shortcut === "z") toggleZenMode();
+		else if (shortcut === "Esc" && state.selectedPanel) deselectPanel();
+		else if (shortcut === "Enter" && !state.selectedPanel) engageFocusedPanelFromKeyboard();
+	};
 
 	return (
 		<box
 			flexDirection="row"
 			width="100%"
 			height={1}
-			backgroundColor="#1a1a2e"
+			backgroundColor={palette().surface}
 			paddingLeft={1}
 			paddingRight={1}
 		>
-			{/* Mode indicator */}
-			<box backgroundColor={modeColor()} paddingLeft={1} paddingRight={1} flexShrink={0}>
-				<text fg="#000000" attributes={TextAttributes.BOLD}>
+			{/* Mode indicator — clickable to toggle panel lock */}
+			<box
+				backgroundColor={modeColor()}
+				paddingLeft={1}
+				paddingRight={1}
+				flexShrink={0}
+				onMouseDown={handleModeClick}
+			>
+				<text fg={palette().onAccent} attributes={TextAttributes.BOLD}>
 					{modeText()}
 				</text>
 			</box>
 
-			{/* Current tab + panel (focused › / locked ●). flexDirection MUST be row:
-			    a box defaults to column, which stacks these two texts onto the same
-			    1-row status bar — the tab's first letter then bled through the panel
-			    text ([git]+›main → ›gmain, [airfoils]+›browser → ›abrowser). */}
-			<box paddingLeft={1} flexDirection="row" flexShrink={0}>
-				<text fg="#888888">[{state.activeTab}] </text>
-				<text fg={state.selectedPanel ? "#00ff88" : "#00aaff"}>
+			{/* Zen indicator badge when Main is maximized */}
+			<Show when={state.zenMode}>
+				<box
+					backgroundColor={palette().accent}
+					paddingLeft={1}
+					paddingRight={1}
+					marginLeft={1}
+					flexShrink={0}
+					onMouseDown={() => !isAnyOverlayOpen() && toggleZenMode()}
+				>
+					<text fg={palette().onAccent} attributes={TextAttributes.BOLD}>
+						ZEN
+					</text>
+				</box>
+			</Show>
+
+			{/* Current tab + panel (focused › / locked ●) */}
+			<box paddingLeft={1} flexDirection="row" flexShrink={0} onMouseDown={handleModeClick}>
+				<text fg={palette().muted}>[{state.activeTab}] </text>
+				<text fg={state.selectedPanel ? palette().primary : palette().secondary}>
 					{panelText()}
 				</text>
 			</box>
 
-			<Show when={!compact()}>
+			{/* Active airfoil chip — stays visible down to ~92 cols */}
+			<Show when={showAirfoilChip()}>
 				<box paddingLeft={1} flexShrink={0}>
-					<text fg="#444444">|</text>
+					<text fg={palette().border}>|</text>
 				</box>
-				<box paddingLeft={1} maxWidth={24} flexShrink={0}>
-					<text fg="#00ff88" truncate>{airfoilText()}</text>
+				<box paddingLeft={1} maxWidth={showFullHints() ? 24 : 18} flexShrink={0}>
+					<text fg={palette().primary} truncate>{airfoilText()}</text>
 				</box>
+			</Show>
 
-				{/* Engine chip: configured engine → the SOURCE that actually answered.
-				    ONE text node with truncate + flexShrink=0 — two adjacent <text>
-				    siblings overlapped when the row ran out of width, rendering as
-				    "⚙→xxfoil" garble (the classic flexbox-overlap artifact). */}
-				<box paddingLeft={1} flexShrink={0} maxWidth={24}>
+			{/* Engine chip — stays visible down to ~105 cols; clickable to cycle engine */}
+			<Show when={showEngineChip()}>
+				<box
+					paddingLeft={1}
+					flexShrink={0}
+					maxWidth={showFullHints() ? 24 : 16}
+					onMouseDown={handleEngineClick}
+				>
 					<text
-						fg={state.currentResult?.source === "analytical" ? "#ffaa00" : "#22dd77"}
+						fg={
+							state.currentResult?.source === "analytical"
+								? palette().warning
+								: palette().success
+						}
 						truncate
 					>
 						⚙ {state.analysisSettings.engine}
@@ -217,7 +285,7 @@ export function StatusBar(props: StatusBarProps) {
 				</box>
 			</Show>
 
-			{/* Batch progress — live bar + done/total + elapsed. */}
+			{/* Batch progress — live bar + done/total + elapsed */}
 			<Show when={batchState.batchProgress}>
 				<box paddingLeft={1} flexShrink={0}>
 					<OperationTimer
@@ -226,63 +294,69 @@ export function StatusBar(props: StatusBarProps) {
 						startedAt={() => batchState.batchStartedAt}
 						done={() => batchState.batchProgress?.current}
 						total={() => batchState.batchProgress?.total}
-						color="#ff8800"
+						color={palette().warning}
 					/>
 				</box>
 			</Show>
 
-			{/* Loading — spinner + elapsed timer. */}
+			{/* Loading — spinner + elapsed timer */}
 			<Show when={state.loading && !batchState.batchProgress}>
 				<box paddingLeft={1} flexShrink={0}>
 					<OperationTimer
 						active={() => state.loading && !batchState.batchProgress}
 						label={() => "Working"}
 						startedAt={() => state.loadingStartedAt}
-						color="#ffff00"
+						color={palette().accent}
 					/>
 				</box>
 			</Show>
 
-			{/* Keycast — the keys you're pressing, in order */}
-			<Show when={dimensions().width >= 180 && recentKeys().length > 0 && !message()}>
+			{/* Keycast — shown on wide terminals only */}
+			<Show when={showKeycast() && recentKeys().length > 0 && !message()}>
 				<box
 					paddingLeft={1}
 					paddingRight={1}
-					backgroundColor="#16213e"
+					backgroundColor={palette().highlight}
 					flexDirection="row"
 					flexShrink={0}
 					maxWidth={28}
 				>
-					<text fg="#445588">⌨ </text>
-					<text fg="#00ffaa" attributes={TextAttributes.BOLD} truncate>
+					<text fg={palette().dim}>⌨ </text>
+					<text fg={palette().primary} attributes={TextAttributes.BOLD} truncate>
 						{recentKeys().slice(-4).join(" ")}
 					</text>
 				</box>
 			</Show>
 
-			{/* Custom message, or hints with the key highlighted (so ':' reads as a
-			    key → command, not '::command'). */}
+			{/* Custom status message or clickable key hints */}
 			<box flexGrow={1} flexBasis={0} minWidth={0} overflow="hidden" flexDirection="row" paddingLeft={1}>
-				{/* Prefer an explicit prop, else the global status message (transient,
-				    auto-clears after 5 s → reverts to hints). Without this, setStatus
-				    Message feedback was invisible on tabs that don't render it
-				    themselves — e.g. the CFD tab's "saved to vault". */}
 				<Show
 					when={!message()}
 					fallback={
-						<text width="100%" height={1} truncate fg={state.error ? "#ff4444" : "#888888"}>{message()}</text>
+						<text
+							width="100%"
+							height={1}
+							truncate
+							fg={state.error ? palette().error : palette().muted}
+						>
+							{message()}
+						</text>
 					}
 				>
 					<For each={hintPairs()}>
 						{(pair, i) => (
-							<box flexDirection="row" flexShrink={0}>
+							<box
+								flexDirection="row"
+								flexShrink={0}
+								onMouseDown={() => handleHintClick(pair[0])}
+							>
 								<Show when={i() > 0}>
-									<text fg="#3a3a55"> · </text>
+									<text fg={palette().border}> · </text>
 								</Show>
-								<text fg="#00d0ff" attributes={TextAttributes.BOLD}>
+								<text fg={palette().secondary} attributes={TextAttributes.BOLD}>
 									{pair[0]}
 								</text>
-								<text fg="#666666"> {pair[1]}</text>
+								<text fg={palette().dim}> {pair[1]}</text>
 							</box>
 						)}
 					</For>
@@ -297,11 +371,12 @@ export function StatusBar(props: StatusBarProps) {
 // =============================================================================
 
 export function MinimalStatus() {
+	const palette = () => getPalette();
 	return (
-		<box flexDirection="row" width="100%" backgroundColor="#0a0a1a">
-			<text fg="#666666">
-				j/k:nav | h/l:panel | 1-8:tab | i:guide | Ctrl+p:cmd | ?:help | q:quit
-			</text>
+		<box flexDirection="row" width="100%" height={1} backgroundColor={palette().surface} paddingLeft={1}>
+			<text fg={palette().muted}>AeroTUI</text>
+			<box flexGrow={1} />
+			<text fg={palette().dim}>Press ? for help | q to quit</text>
 		</box>
 	);
 }

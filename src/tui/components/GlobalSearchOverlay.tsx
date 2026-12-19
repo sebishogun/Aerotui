@@ -1,5 +1,6 @@
 import { useKeyboard } from "@opentui/solid";
 import { For, type JSX, Show, createMemo, createSignal } from "solid-js";
+import { getPalette } from "../../config/theme";
 import type { Airfoil, TabId } from "../../core/types";
 import { selectAirfoil, setActiveTab } from "../stores/appStore";
 import { getLoadedAirfoils } from "./AirfoilBrowser";
@@ -90,6 +91,7 @@ export function GlobalSearchOverlay(props: { onClose: () => void }): JSX.Element
 		}
 	});
 
+	const palette = () => getPalette();
 	return (
 		<box
 			position="absolute"
@@ -98,15 +100,15 @@ export function GlobalSearchOverlay(props: { onClose: () => void }): JSX.Element
 			width="60%"
 			zIndex={250}
 			border
-			borderColor="#7c3aed"
-			backgroundColor="#0f0f1f"
+			borderColor={palette().borderFocused}
+			backgroundColor={palette().bg ?? palette().surface}
 			flexDirection="column"
 			padding={1}
 			title=" Search — airfoils & tabs "
 			titleAlignment="center"
 		>
 			<box height={1} flexDirection="row">
-				<text fg="#7c3aed">{"❯ "}</text>
+				<text fg={palette().secondary}>{"❯ "}</text>
 				<input
 					focused
 					placeholder="type to search..."
@@ -115,7 +117,7 @@ export function GlobalSearchOverlay(props: { onClose: () => void }): JSX.Element
 						setQuery(value);
 						setSelected(0);
 					}}
-					cursorColor="#7c3aed"
+					cursorColor={palette().primary}
 				/>
 			</box>
 
@@ -127,27 +129,27 @@ export function GlobalSearchOverlay(props: { onClose: () => void }): JSX.Element
 						<box
 							height={1}
 							paddingLeft={1}
-							backgroundColor={i() === selected() ? "#3730a3" : "transparent"}
+							backgroundColor={i() === selected() ? palette().highlight : "transparent"}
 							flexDirection="row"
 							justifyContent="space-between"
 						>
-							<text fg={i() === selected() ? "#ffffff" : "#cccccc"}>
+							<text fg={i() === selected() ? palette().text : palette().muted}>
 								{r.label}
 							</text>
-							<text fg="#666666">{r.sublabel}</text>
+							<text fg={palette().dim}>{r.sublabel}</text>
 						</box>
 					)}
 				</For>
 				<Show when={results().length === 0}>
 					<box paddingLeft={1}>
-						<text fg="#666666">no matches</text>
+						<text fg={palette().dim}>no matches</text>
 					</box>
 				</Show>
 			</box>
 
 			<box height={1} />
 			<box paddingLeft={1}>
-				<text fg="#555555">↑/↓ or Ctrl+j/k · Enter to jump · Esc to close</text>
+				<text fg={palette().dim}>↑/↓ or Ctrl+j/k · Enter to jump · Esc to close</text>
 			</box>
 		</box>
 	);

@@ -495,6 +495,7 @@ src/__tests__/tui/status-bar-layout.test.tsx	5	pending
 src/__tests__/tui/tab-bar-layout.test.tsx	5	pending
 src/__tests__/tui/tab-order.test.ts	8	pending
 src/__tests__/tui/terminal-background.test.ts	8	pending
+src/__tests__/tui/theme-ergonomics-zen.test.tsx	7	reviewed-clean
 src/__tests__/tui/tutorial-list.test.tsx	8	pending
 src/__tests__/tui/vault-load-export.test.tsx	5	pending
 src/__tests__/tui/vault-note-editor-interaction.test.tsx	5	pending
@@ -843,6 +844,7 @@ src/tui/components/mcp/MCPToolCallBubble.tsx	8	pending
 src/tui/components/mcp/MCPToolDetail.tsx	8	pending
 src/tui/components/mcp/MCPToolsList.tsx	8	pending
 src/tui/components/mcp/index.ts	8	pending
+src/tui/components/ui.tsx	7	reviewed-clean
 src/tui/components/vim-editor-core.ts	8	pending
 src/tui/components/vim-input-layout.ts	8	pending
 src/tui/design-actions.ts	5	pending
@@ -867,6 +869,7 @@ src/tui/stores/cfdViewerStore.ts	3	pending
 src/tui/stores/vspStore.ts	8	pending
 src/tui/student-exercises.ts	6	pending
 src/tui/tabs/AirfoilsTab.tsx	8	pending
+src/tui/tabs/AnalysisTab.tsx	7	reviewed-clean
 src/tui/tabs/CfdTab.tsx	8	pending
 src/tui/tabs/ChatTab.tsx	8	pending
 src/tui/tabs/DesignTab.tsx	8	pending

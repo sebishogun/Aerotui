@@ -1,13 +1,16 @@
 /**
- * Main 3-panel layout component (lazygit-style)
+ * Main 3-panel layout component (lazygit-style) with reactive theme support,
+ * context-aware panel titles per tab, and Zen / Maximize viewport mode (`z`).
  */
 
 import { useTerminalDimensions } from "@opentui/solid";
 import { type JSX, Show } from "solid-js";
+import type { TabId } from "../../core/types";
+import { getPalette } from "../../config/theme";
 import { state, engagePanelFromMouse } from "../stores/appStore";
 
 // =============================================================================
-// Types
+// Types & Context-Aware Panel Titles
 // =============================================================================
 
 export interface LayoutProps {
@@ -24,6 +27,24 @@ export interface LayoutProps {
 	/** Overlay content (command palette, help) */
 	overlay?: JSX.Element;
 }
+
+export interface TabPanelTitles {
+	readonly browser: string;
+	readonly main: string;
+	readonly results: string;
+}
+
+/** Domain-specific panel titles per tab (replaces generic Browser / Main / Results). */
+export const TAB_PANEL_TITLES: Record<TabId, TabPanelTitles> = {
+	airfoils: { browser: "Airfoils", main: "Preview", results: "Quick Metrics" },
+	analysis: { browser: "Conditions", main: "Polar Plots", results: "Polar Summary" },
+	design: { browser: "Parameters", main: "Airfoil Geometry", results: "Design Metrics" },
+	vsp: { browser: "OpenVSP", main: "3D Model", results: "Aerodynamics" },
+	cfd: { browser: "Conditions", main: "Mesh & Field", results: "CFD Results" },
+	vault: { browser: "Saved Polars", main: "Polar Details", results: "Vault Actions" },
+	chat: { browser: "Providers", main: "Conversation", results: "Workspace" },
+	git: { browser: "Repository", main: "Diff & Files", results: "History" },
+};
 
 // =============================================================================
 // Panel Component
@@ -46,6 +67,7 @@ interface PanelProps {
 
 function Panel(props: PanelProps) {
 	const term = useTerminalDimensions();
+	const palette = () => getPalette();
 	// Resolve the width to a COLUMN COUNT: max(percent-of-terminal, minCols).
 	// Doing the clamp in cells (not mixing a % maxWidth with a cols minWidth,
 	// which let maxWidth cap BELOW the floor and re-introduce the wrap/overlap)
@@ -55,9 +77,13 @@ function Panel(props: PanelProps) {
 		const pctCols = Math.round((term().width * props.widthPercent) / 100);
 		return Math.max(props.minCols ?? 0, pctCols);
 	};
-	// Three states: selected (green, locked) > focused (blue) > free (grey).
+	// Three states: selected (primary, locked) > focused (secondary) > free (border).
 	const borderColor = () =>
-		props.selected ? "#00ff88" : props.focused ? "#00aaff" : "#444444";
+		props.selected
+			? palette().borderSelected
+			: props.focused
+				? palette().borderFocused
+				: palette().border;
 	// Title carries the state so it's legible without colour: ● locked, › focused.
 	const title = () =>
 		props.selected
@@ -70,7 +96,7 @@ function Panel(props: PanelProps) {
 			border
 			title={title()}
 			borderColor={borderColor()}
-			backgroundColor="#0a0a1a"
+			backgroundColor={palette().bg}
 			titleAlignment="center"
 			flexGrow={props.flexGrow ?? 1}
 			width={widthCols()}
@@ -93,11 +119,7 @@ function Panel(props: PanelProps) {
 /** Per-tab browser width (%) — center panel absorbs the rest via flexGrow.
  * The paired minimum (cells) keeps slider/condition lists readable on narrow
  * windows, where a bare percent would clip. */
-const BROWSER_WIDTH: Partial<Record<import("../../core/types").TabId, number>> = {
-	// analysis was 16% — too narrow for the settings FORM (engine list,
-	// Reynolds, alpha range, Mach…): the rows wrapped and overlapped into
-	// unreadable garble ("Ne[x]lXFOIL"). 22% fits the form; the plot still
-	// gets ~78%.
+const BROWSER_WIDTH: Partial<Record<TabId, number>> = {
 	analysis: 22,
 	design: 18,
 	cfd: 20,
@@ -105,9 +127,7 @@ const BROWSER_WIDTH: Partial<Record<import("../../core/types").TabId, number>> =
 	vault: 22,
 	chat: 22,
 };
-const BROWSER_MIN_COLS: Partial<Record<import("../../core/types").TabId, number>> = {
-	// Floors sized to the widest UNBREAKABLE row in each tab's browser so the
-	// content never wraps/overlaps on a narrow window.
+const BROWSER_MIN_COLS: Partial<Record<TabId, number>> = {
 	analysis: 32,
 	design: 34,
 	cfd: 30,
@@ -117,6 +137,8 @@ const BROWSER_MIN_COLS: Partial<Record<import("../../core/types").TabId, number>
 };
 
 export function Layout(props: LayoutProps) {
+	const palette = () => getPalette();
+	const titles = () => TAB_PANEL_TITLES[state.activeTab];
 	const isBrowserFocused = () => state.focusedPanel === "browser";
 	const isMainFocused = () => state.focusedPanel === "main";
 	const isResultsFocused = () => state.focusedPanel === "results";
@@ -125,32 +147,31 @@ export function Layout(props: LayoutProps) {
 	const isResultsSelected = () => state.selectedPanel === "results";
 
 	return (
-		<box flexDirection="column" height="100%" width="100%" backgroundColor="#0a0a1a">
+		<box flexDirection="column" height="100%" width="100%" backgroundColor={palette().bg}>
 			{/* Tab Bar */}
 			<Show when={props.tabBar}>
-				<box height={3} backgroundColor="#0a0a1a">{props.tabBar}</box>
+				<box height={3} backgroundColor={palette().bg}>{props.tabBar}</box>
 			</Show>
 
 			{/* Main Content Area */}
-			<box flexDirection="row" flexGrow={1} backgroundColor="#0a0a1a">
-				{/* Left Panel (Browser). Width is per-tab: content-centric tabs give
-				    the center the space — at fullscreen a 25% browser is mostly empty
-				    for slider/condition lists (user feedback, twice). The airfoils and
-				    git tabs keep 25% (their browser IS the primary list). */}
-				<Panel
-					title="Browser"
-					focused={isBrowserFocused()}
-					selected={isBrowserSelected()}
-					widthPercent={BROWSER_WIDTH[state.activeTab] ?? 25}
-					minCols={BROWSER_MIN_COLS[state.activeTab] ?? 24}
-					onMouseDown={() => engagePanelFromMouse("browser")}
-				>
-					{props.leftPanel}
-				</Panel>
+			<box flexDirection="row" flexGrow={1} backgroundColor={palette().bg}>
+				{/* Left Panel (Browser) — hidden in Zen maximize mode */}
+				<Show when={!state.zenMode}>
+					<Panel
+						title={titles().browser}
+						focused={isBrowserFocused()}
+						selected={isBrowserSelected()}
+						widthPercent={BROWSER_WIDTH[state.activeTab] ?? 25}
+						minCols={BROWSER_MIN_COLS[state.activeTab] ?? 24}
+						onMouseDown={() => engagePanelFromMouse("browser")}
+					>
+						{props.leftPanel}
+					</Panel>
+				</Show>
 
-				{/* Center Panel (Main) - 50% width */}
+				{/* Center Panel (Main) — fills 100% width when Zen mode is active */}
 				<Panel
-					title="Main"
+					title={state.zenMode ? `${titles().main} · ZEN [z]` : titles().main}
 					focused={isMainFocused()}
 					selected={isMainSelected()}
 					flexGrow={2}
@@ -159,22 +180,24 @@ export function Layout(props: LayoutProps) {
 					{props.centerPanel}
 				</Panel>
 
-				{/* Right Panel (Results) - 25% width */}
-				<Panel
-					title="Results"
-					focused={isResultsFocused()}
-					selected={isResultsSelected()}
-					widthPercent={25}
-					minCols={20}
-					onMouseDown={() => engagePanelFromMouse("results")}
-				>
-					{props.rightPanel}
-				</Panel>
+				{/* Right Panel (Results) — hidden in Zen maximize mode */}
+				<Show when={!state.zenMode}>
+					<Panel
+						title={titles().results}
+						focused={isResultsFocused()}
+						selected={isResultsSelected()}
+						widthPercent={25}
+						minCols={20}
+						onMouseDown={() => engagePanelFromMouse("results")}
+					>
+						{props.rightPanel}
+					</Panel>
+				</Show>
 			</box>
 
 			{/* Status Bar */}
 			<Show when={props.statusBar}>
-				<box height={1} backgroundColor="#1a1a2e">
+				<box height={1} backgroundColor={palette().surface}>
 					{props.statusBar}
 				</box>
 			</Show>
@@ -197,24 +220,31 @@ export interface TwoPanelLayoutProps {
 }
 
 export function TwoPanelLayout(props: TwoPanelLayoutProps) {
+	const palette = () => getPalette();
 	return (
-		<box flexDirection="column" height="100%" width="100%" backgroundColor="#0a0a1a">
-			<box flexDirection="row" flexGrow={1} backgroundColor="#0a0a1a">
+		<box flexDirection="column" height="100%" width="100%" backgroundColor={palette().bg}>
+			<box flexDirection="row" flexGrow={1} backgroundColor={palette().bg}>
 				<box
 					border
-					borderColor="#444444"
-					backgroundColor="#0a0a1a"
+					borderColor={palette().border}
+					backgroundColor={palette().bg}
 					width={`${props.leftWidthPercent ?? 30}%` as `${number}%`}
 					flexDirection="column"
 				>
 					{props.leftPanel}
 				</box>
-				<box border borderColor="#00aaff" backgroundColor="#0a0a1a" flexGrow={1} flexDirection="column">
+				<box
+					border
+					borderColor={palette().borderFocused}
+					backgroundColor={palette().bg}
+					flexGrow={1}
+					flexDirection="column"
+				>
 					{props.rightPanel}
 				</box>
 			</box>
 			<Show when={props.statusBar}>
-				<box height={1} backgroundColor="#0a0a1a">{props.statusBar}</box>
+				<box height={1} backgroundColor={palette().surface}>{props.statusBar}</box>
 			</Show>
 		</box>
 	);

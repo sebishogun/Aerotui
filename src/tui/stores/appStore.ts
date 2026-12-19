@@ -10,7 +10,7 @@ import { logError } from "../logger";
 import { XfoilWrapper } from "../../analysis/xfoil/wrapper";
 import { exportAirfoilDat } from "../../core/airfoil";
 import { distributeAlphas } from "../../core/alpha-distribution";
-import { isAutoEngine, isCfdEngine } from "../../core/engines";
+import { SELECTABLE_ENGINES, isAutoEngine, isCfdEngine } from "../../core/engines";
 import type {
 	AeroResult,
 	Airfoil,
@@ -341,6 +341,7 @@ const initialState: AppState = {
 	activeTab: "airfoils",
 	focusedPanel: "browser",
 	selectedPanel: null,
+	zenMode: false,
 	selectedAirfoil: null,
 	currentResult: null,
 	currentPolar: null,
@@ -682,6 +683,43 @@ export function engagePanelFromMouse(panel: PanelId): void {
 /** Leave the locked panel, returning to free panel navigation. */
 export function deselectPanel(): void {
 	setState("selectedPanel", null);
+}
+
+/** Enable or disable Zen / Maximize mode (hides Browser + Results so Main fills 100% width). */
+export function setZenMode(enabled: boolean): void {
+	if (state.zenMode === enabled) return;
+	batch(() => {
+		setState("zenMode", enabled);
+		if (enabled) {
+			setState("focusedPanel", "main");
+			if (state.selectedPanel && state.selectedPanel !== "main") {
+				setState("selectedPanel", "main");
+			}
+		}
+	});
+	bumpLayoutEpoch();
+	setStatusMessage(
+		enabled
+			? "Zen mode ON — Main maximized (press z or Esc to restore)"
+			: "Zen mode OFF — 3-panel layout restored",
+	);
+}
+
+/** Toggle Zen / Maximize viewport mode (`z` / `:zen`). */
+export function toggleZenMode(): boolean {
+	const next = !state.zenMode;
+	setZenMode(next);
+	return next;
+}
+
+/** Cycle to the next selectable analysis engine (used by clickable StatusBar chip). */
+export function cycleEngine(): EngineType {
+	const list = SELECTABLE_ENGINES;
+	const idx = list.findIndex((e) => e.value === state.analysisSettings.engine);
+	const next = list[(Math.max(0, idx) + 1) % list.length]!;
+	setState("analysisSettings", "engine", next.value);
+	setStatusMessage(`Engine = ${next.value} (${next.blurb})`);
+	return next.value;
 }
 
 /**

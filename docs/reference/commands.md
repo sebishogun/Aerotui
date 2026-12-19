@@ -98,6 +98,8 @@ Parameters are configured using `:set <param> <value>` (or `:s <param> <value>`)
 | Command | Aliases | Usage | Description |
 |---------|---------|-------|-------------|
 | `:display` | `:view`, `:mode` | `:display [mode]` | Set or cycle display rendering mode (`cycle`, `braille`, `line`, `halfblock`, `points`, `graphics`, `webgpu`, `block`) |
+| `:theme` | `:palette` | `:theme [name]` | Switch color theme (`aero-dark`, `terminal-native`, `catppuccin-mocha`, `tokyo-night`, `gruvbox-dark`, `light`) or cycle (also `Ctrl+t`) |
+| `:zen` | `:zoom`, `:maximize` | `:zen [on\|off]` | Toggle Zen maximize mode to expand the center Main viewport to full terminal width (also `z`) |
 | `:ppar` | `:panels`, `:paneling` | `:ppar` | Open XFOIL panel parameter controls ($N/P/T/R$) with live preview |
 | `:settings` | `:config`, `:options` | `:settings` | Open the settings overlay panel (also `Ctrl+s`) |
 | `:start` | `:exercises` | `:start` | Choose a student exercise. Read its offline preview, open the workspace or inspect one relevant setup feature. `Esc` goes back or explores without optional setup. |
