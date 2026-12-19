@@ -8,9 +8,9 @@ export const CFD_DEFAULT_OWNED_MACH = 0.15;
 /** Product scope is separate from detected installation and reviewed qualification. */
 export const CFD_PRODUCT_PRESETS: Readonly<Record<CfdPresetId, { readonly name: string; readonly disabledReason?: string }>> = Object.freeze({
 	"low-speed-steady": { name: "Low-speed steady RANS" },
-	"low-re-transition": { name: "Low-Re transition", disabledReason: "A qualified transition-model workflow has not been implemented." },
-	"compressible-steady": { name: "Compressible steady RANS", disabledReason: "A qualified compressible-flow workflow has not been implemented." },
-	"unsteady-separated": { name: "Unsteady separated-flow RANS", disabledReason: "A qualified time-dependent workflow has not been implemented." },
+	"low-re-transition": { name: "Low-Re transition (Langtry-Menter)" },
+	"compressible-steady": { name: "Compressible steady RANS" },
+	"unsteady-separated": { name: "Unsteady separated URANS" },
 	"scale-resolving-3d": { name: "Scale-resolving 3D", disabledReason: "Disabled until a validated 3D mesh workflow exists." },
 });
 

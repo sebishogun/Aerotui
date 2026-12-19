@@ -40,7 +40,7 @@ export function updateOpenFoamResiduals(tracker: OpenFoamResidualTracker, line: 
 	if (/^U(?:x|y|z)?$/i.test(rawField)) {
 		const previous = tracker.residuals.U;
 		tracker.residuals.U = previous === undefined ? value : Math.max(previous, value);
-	} else if (["p", "nuTilda", "k", "omega", "h", "e"].includes(rawField)) {
+	} else if (["p", "nuTilda", "k", "omega", "h", "e", "rho", "gammaInt", "ReThetat"].includes(rawField)) {
 		const previous = tracker.residuals[rawField];
 		tracker.residuals[rawField] = previous === undefined ? value : Math.max(previous, value);
 	}

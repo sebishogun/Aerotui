@@ -73,11 +73,16 @@ export function createMcpCfdHandlers(overrides: Partial<McpCfdDependencies> = {}
 				if (!!options.airfoil === !!options.componentId) throw new Error("cfd_run needs exactly one of 'airfoil' or 'componentId'.");
 				if (options.station !== undefined && !options.componentId) throw new Error("station requires componentId.");
 				const tutorial = options.backend === undefined && options.preset === undefined;
-				const mach = options.Mach ?? (tutorial ? 0 : CFD_DEFAULT_OWNED_MACH), mesh = options.mesh ?? "medium";
+				const preset = options.preset ?? "low-speed-steady";
+				const defaultMach = tutorial ? 0 : preset === "compressible-steady" ? 0.7 : CFD_DEFAULT_OWNED_MACH;
+				const mach = options.Mach ?? defaultMach, mesh = options.mesh ?? "medium";
 				const chord = options.chord ?? 1, iterations = options.iterations ?? (tutorial ? DEFAULT_TUTORIAL_ITERATIONS : 2000);
 				if (tutorial) {
 					if (mach !== 0) throw new Error("Mach must be 0 for the OpenFOAM tutorial diagnostic. Select an owned backend/preset for other conditions.");
 					if (mesh !== "medium" || chord !== 1 || iterations < 100) throw new Error("The tutorial requires medium mesh, unit chord and at least 100 iterations.");
+					if (options.physicalTimeSeconds !== undefined || options.ncrit !== undefined) {
+						throw new Error("The tutorial does not accept physicalTimeSeconds or ncrit.");
+					}
 				}
 				const airfoil = options.componentId ? await dependencies.extract(options.componentId, options.station ?? 0, signal) : createAirfoil(options.airfoil!);
 				signal.throwIfAborted();
@@ -85,7 +90,9 @@ export function createMcpCfdHandlers(overrides: Partial<McpCfdDependencies> = {}
 				if (!coordinates) throw new Error(`No coordinates are available for ${airfoil.name}`);
 				const input: CfdRequestInput = {
 					geometry: { name: airfoil.name, ...coordinates }, alpha: options.alpha, reynolds: options.Re, mach, chord, mesh, iterations,
-					backend: options.backend ?? (tutorial ? "openfoam" : "auto"), preset: options.preset ?? "low-speed-steady", signal,
+					backend: options.backend ?? (tutorial ? "openfoam" : "auto"), preset, signal,
+					...(options.physicalTimeSeconds !== undefined ? { physicalTimeSeconds: options.physicalTimeSeconds } : {}),
+					...(options.ncrit !== undefined ? { transition: { ncrit: options.ncrit } } : {}),
 					...(tutorial ? { reference: { area: 1 }, convergence: OPENFOAM_TUTORIAL_CONVERGENCE_POLICY } : {}),
 				};
 				createCfdRequest(input); // Reject invalid geometry/physics before capability probing.

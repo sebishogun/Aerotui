@@ -156,7 +156,7 @@ export async function detectOpenFOAMInstallationAsync(signal?: AbortSignal): Pro
 const ENVIRONMENT_SCRIPT = `
 source "$1" >/dev/null 2>&1 || exit 127
 printf '%s\n' "$WM_PROJECT" "$WM_PROJECT_DIR" "$WM_PROJECT_VERSION" "$FOAM_TUTORIALS"
-for command in foamRun simpleFoam potentialFoam gmsh gmshToFoam checkMesh foamPostProcess foamToVTK paraview paraFoam; do
+for command in foamRun simpleFoam rhoSimpleFoam pimpleFoam potentialFoam gmsh gmshToFoam checkMesh foamPostProcess foamToVTK paraview paraFoam; do
   path="$(command -v "$command" || true)"
   printf '%s\n' "$path"
 done
@@ -172,6 +172,8 @@ function parseEnvironment(activationScript: string, stdout: string): OpenFOAMEnv
 	const names = [
 		"foamRun",
 		"simpleFoam",
+		"rhoSimpleFoam",
+		"pimpleFoam",
 		"potentialFoam",
 		"gmsh",
 		"gmshToFoam",

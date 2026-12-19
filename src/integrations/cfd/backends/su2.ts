@@ -28,19 +28,26 @@ import type {
 } from "../mesh/types";
 import { discoverSu2Artifacts } from "../su2/artifacts";
 import {
-	createSu2LowSpeedConfig,
+	createSu2Config,
 	renderSu2Config,
-	type Su2LowSpeedConfig,
+	type Su2Config,
 } from "../su2/config";
 import { probeSu2Capabilities } from "../su2/discovery";
 import { resolveSu2Tools } from "../su2/selection";
 import {
-	parseSu2History,
+	parseSu2RegimeHistory,
+	SU2_COMPRESSIBLE_RESIDUAL_IDS,
 	SU2_HISTORY_RESIDUAL_IDS,
-	type ParsedSu2History,
+	SU2_TRANSITION_RESIDUAL_IDS,
+	type ParsedSu2RegimeHistory,
+	type Su2AnyResidualId,
 } from "../su2/history-parser";
 import { SU2_LOW_SPEED_STEADY_PRESET } from "../su2/presets";
 import { parseSu2Surface } from "../su2/surface-parser";
+import {
+	analyzeUnsteadyForceSeries,
+	detectCompressibleShock,
+} from "../physics/regimes";
 import {
 	createCfdResult,
 	type CfdArtifactDescriptor,
@@ -113,8 +120,8 @@ interface Su2PreparedMetadata extends Readonly<Record<string, unknown>> {
 	readonly caseStore: CfdCaseStore;
 	readonly generatedMesh: GeneratedGmshMesh;
 	readonly convertedMesh: MeshConversionMetadata;
-	readonly config: Su2LowSpeedConfig;
-	readonly configFilename: typeof SU2_CONFIG_FILENAME;
+	readonly config: Su2Config;
+	readonly configFilename: Su2Config["configFilename"];
 	readonly configDigest: string;
 	readonly executable: string;
 }
@@ -203,7 +210,7 @@ function validateRequest(request: CfdRequest, capability: CfdCapabilityReport): 
 		reasons.push(`request selects backend ${request.backend}`);
 	}
 	try {
-		createSu2LowSpeedConfig(request);
+		createSu2Config(request);
 	} catch (error) {
 		if (error instanceof CfdError) reasons.push(error.message);
 		else reasons.push("SU2 configuration validation failed");
@@ -219,6 +226,13 @@ async function requireCurrentSu2Setup(capability: CfdCapabilityReport, signal: A
 		throw new CfdError("missing-dependency", "The selected SU2/Gmsh setup changed or is unavailable; check the setup again", { backend: "su2", retryable: true });
 	}
 }
+
+const VALID_SU2_CONFIG_FILENAMES = new Set([
+	"low-speed-steady.cfg",
+	"compressible-steady.cfg",
+	"low-re-transition.cfg",
+	"unsteady-separated.cfg",
+]);
 
 function requirePreparedCase(prepared: CfdPreparedCase): Su2PreparedCase {
 	if (prepared.backend !== "su2") {
@@ -240,7 +254,8 @@ function requirePreparedCase(prepared: CfdPreparedCase): Su2PreparedCase {
 		|| metadata.convertedMesh === null
 		|| typeof metadata.config !== "object"
 		|| metadata.config === null
-		|| metadata.configFilename !== SU2_CONFIG_FILENAME
+		|| typeof metadata.configFilename !== "string"
+		|| !VALID_SU2_CONFIG_FILENAMES.has(metadata.configFilename)
 		|| typeof metadata.configDigest !== "string"
 		|| typeof metadata.executable !== "string"
 	) {
@@ -299,10 +314,17 @@ function residualFromLog10(value: number, field: string): number {
 	return residual;
 }
 
-function materializeHistory(parsed: ParsedSu2History, maximumSamples: number): MaterializedHistory {
+function residualIdsForConfig(config: Su2Config): readonly Su2AnyResidualId[] {
+	if (config.cfdPreset === "compressible-steady") return SU2_COMPRESSIBLE_RESIDUAL_IDS;
+	if (config.cfdPreset === "low-re-transition") return SU2_TRANSITION_RESIDUAL_IDS;
+	return SU2_HISTORY_RESIDUAL_IDS;
+}
+
+function materializeHistory(parsed: ParsedSu2RegimeHistory, maximumSamples: number): MaterializedHistory {
 	const count = Math.min(parsed.count, maximumSamples);
 	const first = parsed.count - count;
-	const columnCount = 4 + SU2_HISTORY_RESIDUAL_IDS.length;
+	const residualIds = parsed.residualIds;
+	const columnCount = 4 + residualIds.length;
 	const arena = new ArrayBuffer(count * columnCount * Float64Array.BYTES_PER_ELEMENT);
 	const columns: Float64Array[] = [];
 	for (let column = 0; column < columnCount; column++) {
@@ -314,8 +336,8 @@ function materializeHistory(parsed: ParsedSu2History, maximumSamples: number): M
 		columns[1][outputIndex] = parsed.CL[sourceIndex];
 		columns[2][outputIndex] = parsed.CD[sourceIndex];
 		columns[3][outputIndex] = parsed.CM[sourceIndex];
-		for (let residualIndex = 0; residualIndex < SU2_HISTORY_RESIDUAL_IDS.length; residualIndex++) {
-			const field = SU2_HISTORY_RESIDUAL_IDS[residualIndex];
+		for (let residualIndex = 0; residualIndex < residualIds.length; residualIndex++) {
+			const field = residualIds[residualIndex];
 			columns[4 + residualIndex][outputIndex] = residualFromLog10(
 				parsed.residuals[field][sourceIndex],
 				field,
@@ -325,8 +347,8 @@ function materializeHistory(parsed: ParsedSu2History, maximumSamples: number): M
 	const fields: Record<string, Float64Array> = {};
 	const finalResiduals: Record<string, number> = {};
 	const finalIndex = parsed.count - 1;
-	for (let index = 0; index < SU2_HISTORY_RESIDUAL_IDS.length; index++) {
-		const field = SU2_HISTORY_RESIDUAL_IDS[index];
+	for (let index = 0; index < residualIds.length; index++) {
+		const field = residualIds[index];
 		fields[field] = columns[4 + index];
 		finalResiduals[field] = residualFromLog10(parsed.residuals[field][finalIndex], field);
 	}
@@ -511,17 +533,17 @@ export function createSu2Backend(dependencies: Su2BackendDependencies = {}): Cfd
 					signal: request.signal,
 					run: gmshRun,
 				});
-				const config = createSu2LowSpeedConfig(request);
+				const config = createSu2Config(request);
 				const renderedConfig = renderSu2Config(config);
 				const configDigest = createHash("sha256").update(renderedConfig).digest("hex");
-				await atomicWrite(join(caseDir, SU2_CONFIG_FILENAME), renderedConfig);
+				await atomicWrite(join(caseDir, config.configFilename), renderedConfig);
 				const metadata: Su2PreparedMetadata = Object.freeze({
 					capability,
 					caseStore,
 					generatedMesh,
 					convertedMesh,
 					config,
-					configFilename: SU2_CONFIG_FILENAME,
+					configFilename: config.configFilename,
 					configDigest,
 					executable: capability.executablePaths.SU2_CFD,
 				});
@@ -597,8 +619,9 @@ export function createSu2Backend(dependencies: Su2BackendDependencies = {}): Cfd
 				}
 				if (processResult.success) requireArtifacts(artifacts, request);
 				const historyArtifact = artifacts.find(({ kind }) => kind === "log")!;
-				const parsedHistory = parseSu2History(
+				const parsedHistory = parseSu2RegimeHistory(
 					await readBounded(historyArtifact.path, MAXIMUM_HISTORY_BYTES, "SU2 history"),
+					residualIdsForConfig(config),
 				);
 				const history = materializeHistory(parsedHistory, request.output.maximumSamples);
 				let yPlus: CfdResult["yPlus"];
@@ -607,6 +630,7 @@ export function createSu2Backend(dependencies: Su2BackendDependencies = {}): Cfd
 				// The owned steady case overwrites one final surface file. A numbered
 				// or ambiguous set must not substitute an earlier wall measurement.
 				if (surfaceArtifacts.length > 1 || (surfaceArtifact
+					&& !config.unsteady
 					&& surfaceArtifact.path !== join(caseDir, `${config.files.surface}.csv`))) {
 					throw new CfdError("malformed-output", "SU2 wall evidence requires one unambiguous steady surface file", {
 						backend: "su2", retryable: false,
@@ -614,7 +638,17 @@ export function createSu2Backend(dependencies: Su2BackendDependencies = {}): Cfd
 				}
 				if (surfaceArtifact) {
 					const bytes = await readBounded(surfaceArtifact.path, MAXIMUM_SURFACE_BYTES, "SU2 surface output");
-					yPlus = parseSu2Surface(bytes).yPlusSummary;
+					const parsedSurface = parseSu2Surface(bytes);
+					yPlus = parsedSurface.yPlusSummary;
+					if (config.cfdPreset === "compressible-steady" && parsedSurface.count >= 4) {
+						detectCompressibleShock(
+							parsedSurface.x,
+							parsedSurface.z,
+							parsedSurface.pressureCoefficient,
+							request.mach,
+							config.reference.length,
+						);
+					}
 					const sha256 = createHash("sha256").update(bytes).digest("hex");
 					artifacts = artifacts.map((artifact) => artifact !== surfaceArtifact ? artifact : Object.freeze({
 						...artifact, sha256,
@@ -622,46 +656,104 @@ export function createSu2Backend(dependencies: Su2BackendDependencies = {}): Cfd
 						...(request.fieldExport.surface ? {} : { kind: "log" as const, format: "su2-wall-y-plus" }),
 					}));
 				}
-				let convergence = evaluateSteadyConvergence(
-					{
-						completed: processResult.success,
-						// The neutral U criterion means every velocity component.
-						// Preserve the separate component histories for plotting.
-						residuals: { ...history.finalResiduals, U: Math.max(
-							history.finalResiduals.U, history.finalResiduals.V, history.finalResiduals.W,
-						) },
-						CL: parsedHistory.CL,
-						CD: parsedHistory.CD,
-						CM: parsedHistory.CM,
-					},
-					config.convergence.acceptance,
-				);
-				const expectedFinalIteration = config.numerics.iterations - 1;
-				if (processResult.success && (parsedHistory.count !== config.numerics.iterations
-					|| parsedHistory.iteration.some((iteration, index) => iteration !== index))) {
+
+				let finalCL = parsedHistory.final.CL;
+				let finalCD = parsedHistory.final.CD;
+				let finalCM = parsedHistory.final.CM;
+				let convergence: CfdConvergenceEvidence;
+
+				if (config.unsteady) {
+					const n = parsedHistory.count;
+					const dt = config.unsteady.deltaT;
+					const timeSeries = new Float64Array(n);
+					for (let i = 0; i < n; i++) timeSeries[i] = (parsedHistory.iteration[i] + 1) * dt;
+					const speed = Math.hypot(...config.flow.velocity);
+					const unsteadyAnalysis = analyzeUnsteadyForceSeries(
+						timeSeries,
+						parsedHistory.CL,
+						parsedHistory.CD,
+						parsedHistory.CM,
+						{
+							chord: config.reference.length,
+							speed,
+							completed: processResult.success,
+						},
+					);
+					if (unsteadyAnalysis.analyzedSamples > 0) {
+						finalCL = unsteadyAnalysis.CL.mean;
+						finalCD = unsteadyAnalysis.CD.mean;
+						finalCM = unsteadyAnalysis.CM.mean;
+					}
+					const extraReasons = [...unsteadyAnalysis.reasons];
+					if (
+						unsteadyAnalysis.strouhalNumber !== null
+						&& unsteadyAnalysis.dominantFrequencyHz !== null
+					) {
+						extraReasons.push(
+							`dominant shedding f=${unsteadyAnalysis.dominantFrequencyHz.toFixed(2)} Hz (St=${unsteadyAnalysis.strouhalNumber.toFixed(4)}, cycles=${unsteadyAnalysis.estimatedCycles.toFixed(1)})`,
+						);
+					}
 					convergence = Object.freeze({
-						...convergence,
-						state: "unconverged" as const,
-						reasons: Object.freeze([...convergence.reasons,
-							`iteration history must contain every step from 0 through ${expectedFinalIteration} exactly once in order`]),
+						state: unsteadyAnalysis.classification,
+						residuals: Object.freeze({
+							...history.finalResiduals,
+							U: Math.max(
+								history.finalResiduals.U,
+								history.finalResiduals.V,
+								history.finalResiduals.W,
+							),
+						}),
+						forceWindowSamples: unsteadyAnalysis.analyzedSamples,
+						windowSpan: Object.freeze({
+							CL: Number.isFinite(unsteadyAnalysis.CL.span) ? unsteadyAnalysis.CL.span : 0,
+							CD: Number.isFinite(unsteadyAnalysis.CD.span) ? unsteadyAnalysis.CD.span : 0,
+							CM: Number.isFinite(unsteadyAnalysis.CM.span) ? unsteadyAnalysis.CM.span : 0,
+						}),
+						reasons: Object.freeze(extraReasons),
 					});
+				} else {
+					convergence = evaluateSteadyConvergence(
+						{
+							completed: processResult.success,
+							// The neutral U criterion means every velocity component.
+							// Preserve the separate component histories for plotting.
+							residuals: { ...history.finalResiduals, U: Math.max(
+								history.finalResiduals.U, history.finalResiduals.V, history.finalResiduals.W,
+							) },
+							CL: parsedHistory.CL,
+							CD: parsedHistory.CD,
+							CM: parsedHistory.CM,
+						},
+						config.convergence.acceptance,
+					);
+					const expectedFinalIteration = config.numerics.iterations - 1;
+					if (processResult.success && (parsedHistory.count !== config.numerics.iterations
+						|| parsedHistory.iteration.some((iteration, index) => iteration !== index))) {
+						convergence = Object.freeze({
+							...convergence,
+							state: "unconverged" as const,
+							reasons: Object.freeze([...convergence.reasons,
+								`iteration history must contain every step from 0 through ${expectedFinalIteration} exactly once in order`]),
+						});
+					}
+					if (processResult.success && parsedHistory.final.iteration !== expectedFinalIteration) {
+						convergence = Object.freeze({
+							...convergence,
+							state: "unconverged" as const,
+							reasons: Object.freeze([...convergence.reasons,
+								`unexpected final solver iteration: expected ${expectedFinalIteration}, got ${parsedHistory.final.iteration}`]),
+						});
+					}
+					convergence = convergenceWithCompletionDetail(
+						convergence,
+						processResult.success,
+					);
 				}
-				if (processResult.success && parsedHistory.final.iteration !== expectedFinalIteration) {
-					convergence = Object.freeze({
-						...convergence,
-						state: "unconverged" as const,
-						reasons: Object.freeze([...convergence.reasons,
-							`unexpected final solver iteration: expected ${expectedFinalIteration}, got ${parsedHistory.final.iteration}`]),
-					});
-				}
-				convergence = convergenceWithCompletionDetail(
-					convergence,
-					processResult.success,
-				);
 				emit(emitEvent, "validating-result", "Validating neutral CFD result");
 				const finishedAt = now().toISOString();
 				const supported =
-					processResult.success
+					request.preset === "low-speed-steady"
+					&& processResult.success
 					&& convergence.state === "converged"
 					&& capability.support === "qualified"
 						? "qualified"
@@ -672,9 +764,9 @@ export function createSu2Backend(dependencies: Su2BackendDependencies = {}): Cfd
 					status: processResult.success ? "completed" : "failed",
 					convergence,
 					support: supported,
-					CL: parsedHistory.final.CL,
-					CD: parsedHistory.final.CD,
-					CM: parsedHistory.final.CM,
+					CL: finalCL,
+					CD: finalCD,
+					CM: finalCM,
 					coefficientHistory: history.coefficients,
 					residualHistory: history.residuals,
 					mesh: {
@@ -700,15 +792,18 @@ export function createSu2Backend(dependencies: Su2BackendDependencies = {}): Cfd
 						executable,
 						preset: request.preset,
 						schemaVersion: 1,
-						physicalContract: SU2_LOW_SPEED_STEADY_PRESET.physicalContract,
+						physicalContract: config.preset.physicalContract,
 						model: {
-							physicalModel: SU2_LOW_SPEED_STEADY_PRESET.physicalModel,
-							numericalModel: SU2_LOW_SPEED_STEADY_PRESET.numericalModel,
-							turbulenceModel: "SpalartAllmaras",
-							wallTreatment: SU2_LOW_SPEED_STEADY_PRESET.wallTreatment,
-							wallResolution: SU2_LOW_SPEED_STEADY_PRESET.wallResolution,
-							solverFamily: SU2_LOW_SPEED_STEADY_PRESET.solver,
-							spatialOrder: SU2_LOW_SPEED_STEADY_PRESET.spatialOrder,
+							physicalModel: config.preset.physicalModel,
+							numericalModel: config.preset.numericalModel,
+							turbulenceModel: config.preset.provenanceTurbulenceModel,
+							...(config.preset.provenanceTransitionModel
+								? { transitionModel: config.preset.provenanceTransitionModel }
+								: {}),
+							wallTreatment: config.preset.wallTreatment,
+							wallResolution: config.preset.wallResolution,
+							solverFamily: config.preset.solver,
+							spatialOrder: config.preset.spatialOrder,
 							referenceConvention: config.referenceConvention,
 							convergence: config.convergence.acceptance,
 						},

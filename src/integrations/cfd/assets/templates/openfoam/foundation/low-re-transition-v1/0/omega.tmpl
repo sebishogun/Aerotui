@@ -1,0 +1,16 @@
+FoamFile
+{
+    format      ascii;
+    class       volScalarField;
+    location    "0";
+    object      omega;
+}
+dimensions      [0 0 -1 0 0 0 0];
+internalField   uniform {{FREESTREAM_OMEGA}};
+boundaryField
+{
+    farfield { type freestream; freestreamValue uniform {{FREESTREAM_OMEGA}}; }
+    airfoil-wall { type omegaWallFunction; value uniform {{FREESTREAM_OMEGA}}; }
+    front { type empty; }
+    back { type empty; }
+}

@@ -1,0 +1,16 @@
+FoamFile
+{
+    format      ascii;
+    class       volScalarField;
+    location    "0";
+    object      ReThetat;
+}
+dimensions      [0 0 0 0 0 0 0];
+internalField   uniform {{FREESTREAM_RE_THETAT}};
+boundaryField
+{
+    farfield { type freestream; freestreamValue uniform {{FREESTREAM_RE_THETAT}}; }
+    airfoil-wall { type zeroGradient; }
+    front { type empty; }
+    back { type empty; }
+}

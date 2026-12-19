@@ -289,8 +289,15 @@ describe("shared CFD CLI command", () => {
 		expect(catalog[0].backends[0].support).toBe("diagnostic-only");
 		expect(catalog[0].backends[0].selectable).toBe(true);
 		expect(catalog[0].backends[1].selectable).toBe(false);
-		expect(catalog.slice(1).every(preset => preset.backends.every(backend => !backend.selectable))).toBe(true);
-		expect(catalog.find(p => p.id === "scale-resolving-3d")!.backends[0].reasons.join(" ")).toContain("3D mesh");
+		for (const id of ["low-re-transition", "compressible-steady", "unsteady-separated"] as const) {
+			const entry = catalog.find(p => p.id === id)!;
+			expect(entry.backends[0].support).toBe("diagnostic-only");
+			expect(entry.backends[0].selectable).toBe(true);
+			expect(entry.backends[1].selectable).toBe(false);
+		}
+		const scale3d = catalog.find(p => p.id === "scale-resolving-3d")!;
+		expect(scale3d.backends.every(backend => !backend.selectable && backend.support === "unsupported")).toBe(true);
+		expect(scale3d.backends[0].reasons.join(" ")).toContain("3D mesh");
 		const scoped = createDependencyReport({ platform: report.platform, observations: [
 			...Object.values(detected.dependencies).filter(observation => observation.id !== "openfoam"),
 			{ ...detected.dependencies.openfoam, qualification: { preset: "low-speed-steady", status: "qualified", manifestRevision: "test", reasons: [] } },
@@ -298,7 +305,9 @@ describe("shared CFD CLI command", () => {
 		const qualified = createCfdProductCatalog(scoped);
 		expect(qualified[0].backends[0].support).toBe("qualified");
 		expect(qualified[0].backends[0].selectable).toBe(true);
-		expect(qualified.slice(1).every(preset => !preset.backends[0].selectable)).toBe(true);
+		// Qualification for low-speed-steady never leaks into the other regimes.
+		expect(qualified.slice(1).every(preset => preset.backends[0].support !== "qualified")).toBe(true);
+		expect(qualified.find(p => p.id === "scale-resolving-3d")!.backends[0].selectable).toBe(false);
 	});
 
 	test.each([generateBashCompletion, generateZshCompletion, generateFishCompletion, generatePowerShellCompletion])("completion choices share stable catalog values (%p)", generator => {

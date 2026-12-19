@@ -1,0 +1,16 @@
+FoamFile
+{
+    format      ascii;
+    class       volScalarField;
+    location    "0";
+    object      p;
+}
+dimensions      [1 -1 -2 0 0 0 0];
+internalField   uniform {{FREESTREAM_PRESSURE}};
+boundaryField
+{
+    farfield { type freestreamPressure; freestreamValue uniform {{FREESTREAM_PRESSURE}}; }
+    airfoil-wall { type zeroGradient; }
+    front { type empty; }
+    back { type empty; }
+}

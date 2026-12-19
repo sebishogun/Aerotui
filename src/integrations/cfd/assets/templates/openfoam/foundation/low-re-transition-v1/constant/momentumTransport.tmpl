@@ -1,0 +1,14 @@
+FoamFile
+{
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      momentumTransport;
+}
+simulationType  RAS;
+RAS
+{
+    model       kOmegaSSTLM;
+    turbulence  on;
+    printCoeffs on;
+}
