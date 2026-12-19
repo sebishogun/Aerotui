@@ -105,24 +105,26 @@ export async function run(
 	});
 }
 
-interface Download { url: string; sha256: string; size: number }
+interface Download { url: string; fallbackUrls?: readonly string[]; sha256: string; size: number }
 export async function verifiedDownload(spec: Download, directory: string, signal?: AbortSignal): Promise<string> {
 	await mkdir(directory, { recursive: true });
 	const path = join(directory, spec.sha256);
 	try { if ((await lstat(path)).isFile() && await fileHash(path) === spec.sha256) return path; }
 	catch (error) { if (!missing(error)) throw error; }
-	const maxAttempts = 3;
+	const urls = [spec.url, ...(spec.fallbackUrls ?? [])];
+	const maxAttempts = Math.max(3, urls.length);
 	let lastError: unknown;
 	for (let attempt = 1; attempt <= maxAttempts; attempt++) {
 		signal?.throwIfAborted();
+		const targetUrl = urls[(attempt - 1) % urls.length];
 		const temporary = join(directory, `${spec.sha256}.${crypto.randomUUID()}.tmp`);
 		let writer: ReturnType<ReturnType<typeof Bun.file>["writer"]> | undefined;
 		let retryable = false;
 		try {
-			const response = await fetch(spec.url, { signal: AbortSignal.any([AbortSignal.timeout(90_000), ...(signal ? [signal] : [])]) });
+			const response = await fetch(targetUrl, { signal: AbortSignal.any([AbortSignal.timeout(180_000), ...(signal ? [signal] : [])]) });
 			if (!response.ok || !response.body) {
 				retryable = response.status === 429 || response.status >= 500;
-				throw new Error(`Native download failed: HTTP ${response.status} ${spec.url}`);
+				throw new Error(`Native download failed: HTTP ${response.status} ${targetUrl}`);
 			}
 			writer = Bun.file(temporary).writer();
 			let size = 0;
@@ -132,16 +134,18 @@ export async function verifiedDownload(spec: Download, directory: string, signal
 				writer.write(part);
 			}
 			await writer.end();
-			if (size !== spec.size || await fileHash(temporary) !== spec.sha256) throw new Error(`Native archive checksum/size mismatch: ${spec.url}`);
+			if (size !== spec.size || await fileHash(temporary) !== spec.sha256) throw new Error(`Native archive checksum/size mismatch: ${targetUrl}`);
 			await rename(temporary, path);
 			return path;
 		} catch (error) {
 			lastError = error;
 			const message = error instanceof Error ? error.message : String(error);
-			const isIntegrityFailure = message.includes("exceeds pinned size") || message.includes("checksum/size mismatch") || (!retryable && message.startsWith("Native download failed: HTTP "));
-			if (signal?.aborted || isIntegrityFailure || attempt === maxAttempts) throw error;
-			console.warn(`[native] download attempt ${attempt}/${maxAttempts} failed for ${spec.url} (${message}); retrying...`);
-			await Bun.sleep(attempt * 2000);
+			const isIntegrityFailure = message.includes("exceeds pinned size") || message.includes("checksum/size mismatch");
+			const isPermanentSingleHostHttp = !retryable && urls.length === 1 && message.startsWith("Native download failed: HTTP ");
+			if (signal?.aborted || isIntegrityFailure || isPermanentSingleHostHttp || attempt === maxAttempts) throw error;
+			const nextUrl = urls[attempt % urls.length];
+			console.warn(`[native] download attempt ${attempt}/${maxAttempts} failed for ${targetUrl} (${message}); retrying...`);
+			await Bun.sleep(nextUrl !== targetUrl ? 200 : attempt * 2000);
 		} finally {
 			if (writer) {
 				try { await writer.end(); } catch {}
@@ -235,10 +239,24 @@ export async function prepareNative(target: ReleaseTarget, signal?: AbortSignal)
 
 	signal?.throwIfAborted();
 	const extension = process.platform === "win32" ? "zip" : "tar.xz";
+	const zigFile = `zig-${host.name}-${ZIG_VERSION}.${extension}`;
 	const downloadsDir = join(cache, "downloads");
 	const [sourceArchive, zigArchive] = await Promise.all([
 		verifiedDownload(SOURCE, downloadsDir, signal),
-		verifiedDownload({ ...host, url: `https://ziglang.org/download/${ZIG_VERSION}/zig-${host.name}-${ZIG_VERSION}.${extension}` }, downloadsDir, signal),
+		// Prefer official Zig community mirrors (https://ziglang.org/download/community-mirrors.txt)
+		// before falling back to ziglang.org; every byte is strictly verified against the pinned SHA-256 and size.
+		verifiedDownload(
+			{
+				...host,
+				url: `https://zig.squirl.dev/${zigFile}`,
+				fallbackUrls: [
+					`https://pkg.hexops.org/zig/${zigFile}`,
+					`https://ziglang.org/download/${ZIG_VERSION}/${zigFile}`,
+				],
+			},
+			downloadsDir,
+			signal,
+		),
 	]);
 	const totalJobs = Math.max(4, Math.min(12, availableParallelism()));
 
