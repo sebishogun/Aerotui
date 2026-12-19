@@ -81,11 +81,16 @@ if ($VerifyOnly) {
     return
 }
 
-$script:userSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-$script:trustedSids = @($script:userSid, 'S-1-5-18', 'S-1-5-32-544')
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+try {
+    $script:userSid = $identity.User.Value
+    $script:trustedSids = @($script:userSid, 'S-1-5-18', 'S-1-5-32-544')
+    $script:ownerSid = if ($null -ne $identity.Owner -and $script:trustedSids -contains $identity.Owner.Value) { $identity.Owner.Value } else { $script:userSid }
+    $script:allowedOwners = @($script:userSid, $script:ownerSid)
+} finally { $identity.Dispose() }
 function Assert-DirectoryAcl([string]$LiteralPath, [bool]$Private) {
     $acl = Get-Acl -LiteralPath $LiteralPath
-    if ($Private -and $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $script:userSid) { throw "Directory must belong to this user: $LiteralPath" }
+    if ($Private -and $script:allowedOwners -notcontains $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value) { throw "Directory must belong to this user: $LiteralPath" }
     $dangerous = [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [Security.AccessControl.FileSystemRights]::ChangePermissions -bor [Security.AccessControl.FileSystemRights]::TakeOwnership
     if ($Private) {
         $dangerous = $dangerous -bor [Security.AccessControl.FileSystemRights]::WriteData -bor [Security.AccessControl.FileSystemRights]::AppendData -bor [Security.AccessControl.FileSystemRights]::WriteAttributes -bor [Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor [Security.AccessControl.FileSystemRights]::Delete
@@ -102,7 +107,7 @@ function Assert-DestinationPath([string]$LiteralPath) {
     while ($null -ne $current) {
         if (Test-Path -LiteralPath $current.FullName) {
             $item = Get-Item -LiteralPath $current.FullName -Force
-            if (-not $item -isnot [IO.FileInfo] -or $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "Linked or non-directory destination is refused: $($current.FullName)" }
+            if (($item -isnot [IO.DirectoryInfo]) -or (-not $item.PSIsContainer) -or (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) { throw "Linked or non-directory destination is refused: $($current.FullName)" }
             Assert-DirectoryAcl $current.FullName $false
         }
         $current = $current.Parent
@@ -121,7 +126,7 @@ function Assert-ManagedFile([string]$LiteralPath, [long]$Maximum) {
     $resolved = Assert-RegularFile $LiteralPath $Maximum
     Assert-DirectoryAcl ([IO.Path]::GetDirectoryName($resolved)) $true
     $acl = Get-Acl -LiteralPath $resolved
-    if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $script:userSid) { throw "Managed file must belong to this user: $resolved" }
+    if ($script:allowedOwners -notcontains $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value) { throw "Managed file must belong to this user: $resolved" }
     $dangerous = [Security.AccessControl.FileSystemRights]::Write -bor [Security.AccessControl.FileSystemRights]::Delete -bor [Security.AccessControl.FileSystemRights]::ChangePermissions -bor [Security.AccessControl.FileSystemRights]::TakeOwnership
     foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
         if ($rule.AccessControlType -eq [Security.AccessControl.AccessControlType]::Allow -and $script:trustedSids -notcontains $rule.IdentityReference.Value -and ($rule.FileSystemRights -band $dangerous) -ne 0) { throw "Another user/group can change a managed file: $resolved" }

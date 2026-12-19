@@ -3,6 +3,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const script = readFileSync(join(process.cwd(), "scripts", "install.sh"), "utf8");
+const windowsInstaller = readFileSync(join(process.cwd(), "scripts", "install.ps1"), "utf8");
+const windowsInstallerTemplate = readFileSync(
+	join(process.cwd(), "scripts", "release", "windows-installer", "install.ps1.tmpl"),
+	"utf8",
+);
 
 describe("install.sh safety contract", () => {
 	test("does not suppress native package-manager confirmation", () => {
@@ -35,5 +40,24 @@ describe("install.sh safety contract", () => {
 		expect(script).not.toMatch(/\beval\s|\btar\s+[^\n]*-x/);
 		expect(script).toContain('mv -Tf -- "$stage/next" "$runtime/current"');
 		expect(script).toContain('trap cleanup EXIT');
+	});
+});
+
+describe("install.ps1 safety contract", () => {
+	test("Assert-DestinationPath requires a real non-reparse directory instead of inverted FileInfo checks", () => {
+		for (const source of [windowsInstaller, windowsInstallerTemplate]) {
+			expect(source).not.toContain("-not $item -isnot [IO.FileInfo]");
+			expect(source).toContain(
+				"if (($item -isnot [IO.DirectoryInfo]) -or (-not $item.PSIsContainer) -or (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0))",
+			);
+		}
+	});
+
+	test("private directory and managed file ownership checks handle elevated trusted TokenOwner safely", () => {
+		for (const source of [windowsInstaller, windowsInstallerTemplate]) {
+			expect(source).toContain("$identity.Owner");
+			expect(source).toContain("$script:trustedSids -contains $identity.Owner.Value");
+			expect(source).toContain("$script:allowedOwners -notcontains $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value");
+		}
 	});
 });
