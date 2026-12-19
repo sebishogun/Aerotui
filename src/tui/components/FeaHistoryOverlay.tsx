@@ -26,6 +26,7 @@ import {
 	listFeaRuns,
 } from "../../core/fea-history";
 import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
+import { isInlineGraphicsProtocol } from "../../visualization/terminal-graphics-detect";
 import { decodePNG } from "../../visualization/png-decoder";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import {
@@ -149,10 +150,7 @@ export function FeaHistoryOverlay() {
 		}
 	});
 
-	const graphicsOk = (): boolean => {
-		const p = getProtocol();
-		return p === "kitty" || p === "sixel";
-	};
+	const graphicsOk = (): boolean => isInlineGraphicsProtocol(getProtocol());
 
 	const stamp = (ms: number): string =>
 		new Date(ms).toLocaleString(undefined, {

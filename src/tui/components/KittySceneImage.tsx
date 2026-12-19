@@ -17,24 +17,29 @@
  */
 import { useRenderer } from "@opentui/solid";
 import { createEffect, onCleanup } from "solid-js";
+import { getTheme } from "../../config/theme";
 import type { Bounds, GpuMesh } from "../../visualization/gpu-renderer";
 import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
-import {
-	deleteKittyImage,
-	rgbaToPositionedKitty,
-} from "../../visualization/kitty-airfoil-renderer";
+import { deleteKittyImage } from "../../visualization/kitty-airfoil-renderer";
 import {
 	type LineLayer,
 	type RasterLayer,
 	rasterizeScene,
 } from "../../visualization/mesh-raster";
-import { rgbaToPositionedSixel } from "../../visualization/sixel-airfoil-renderer";
+import { rgbaToPositionedGraphics } from "../../visualization/sixel-airfoil-renderer";
+import { isInlineGraphicsProtocol } from "../../visualization/terminal-graphics-detect";
 import {
 	displayState,
 	isAnyOverlayOpen,
 	layoutEpoch,
 } from "../stores/appStore";
-import { computePreviewPlacement } from "../utils/preview-placement";
+import {
+	type KittyPlacement,
+	cellGridPaintDelayMs,
+	clearCellGridImage,
+	computePreviewPlacement,
+	samePlacement,
+} from "../utils/preview-placement";
 
 /** One scene layer: a mesh, optionally a solid colour when it has no scalars. */
 export interface SceneLayer {
@@ -84,6 +89,8 @@ interface KittySceneImageProps {
 export function KittySceneImage(props: KittySceneImageProps): null {
 	const renderer = useRenderer();
 	let activeImageId: number | null = null;
+	let activeCellRect: KittyPlacement | null = null;
+	let lastThemeId: string | null = null;
 	let retryTimer: ReturnType<typeof setTimeout> | undefined;
 	let settleTimer: ReturnType<typeof setTimeout> | undefined;
 	let throttleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -101,6 +108,12 @@ export function KittySceneImage(props: KittySceneImageProps): null {
 			writeTerminalRaw(renderer, deleteKittyImage(activeImageId));
 			activeImageId = null;
 		}
+		if (activeCellRect !== null) {
+			clearCellGridImage(renderer, activeCellRect, (d) =>
+				writeTerminalRaw(renderer, d),
+			);
+			activeCellRect = null;
+		}
 	};
 
 	// Measure → rasterise at `ss`× supersampling → write to the terminal NOW.
@@ -113,7 +126,7 @@ export function KittySceneImage(props: KittySceneImageProps): null {
 		const drawable =
 			props.active() &&
 			mode === "graphics" &&
-			(protocol === "kitty" || protocol === "sixel") &&
+			isInlineGraphicsProtocol(protocol) &&
 			layers.length > 0 &&
 			layers[0].mesh.positions.length > 0 &&
 			(props.paintOverOverlay || !isAnyOverlayOpen());
@@ -127,7 +140,15 @@ export function KittySceneImage(props: KittySceneImageProps): null {
 		if (!placement || placement.rows < 4 || placement.cols < 4) return "not-laid-out";
 		retries = 0;
 
-		// Output ≈ the box's pixel size (kitty rescales via c/r; sixel paints 1:1).
+		if (protocol !== "kitty" && activeCellRect !== null && !samePlacement(activeCellRect, placement)) {
+			clearCellGridImage(renderer, activeCellRect, (d) =>
+				writeTerminalRaw(renderer, d),
+			);
+			activeCellRect = null;
+			return "not-laid-out";
+		}
+
+		// Output ≈ the box's pixel size (kitty/iip rescale via cell spans; sixel paints 1:1).
 		const W = Math.max(120, Math.round(placement.cols * 9));
 		const H = Math.max(90, Math.round(placement.rows * 18));
 		const rasterLayers: RasterLayer[] = layers.map((layer, idx) => ({
@@ -149,19 +170,16 @@ export function KittySceneImage(props: KittySceneImageProps): null {
 			supersample: ss,
 		});
 		const img = { data, width: W, height: H };
-		if (protocol === "sixel") {
-			writeTerminalRaw(renderer, rgbaToPositionedSixel(img, placement.row, placement.col));
-			activeImageId = null; // sixel isn't id-addressable
-		} else {
-			const overlay = rgbaToPositionedKitty(img, placement.row, placement.col, {
-				cols: placement.cols,
-				rows: placement.rows,
-				zIndex: 10,
-				imageId: props.imageId,
-			});
-			writeTerminalRaw(renderer, deleteKittyImage(props.imageId) + overlay);
-			activeImageId = props.imageId;
-		}
+		const overlay = rgbaToPositionedGraphics(img, protocol, placement.row, placement.col, {
+			cols: placement.cols,
+			rows: placement.rows,
+			zIndex: 10,
+			imageId: props.imageId,
+		});
+		const preDelete = protocol === "kitty" ? deleteKittyImage(props.imageId) : "";
+		writeTerminalRaw(renderer, preDelete + overlay);
+		activeImageId = protocol === "kitty" ? props.imageId : null;
+		activeCellRect = protocol !== "kitty" ? placement : null;
 		lastPaintAt = Date.now();
 		return "painted";
 	};
@@ -188,7 +206,15 @@ export function KittySceneImage(props: KittySceneImageProps): null {
 	// frames at ~25 fps while the input keeps coming, with a trailing paint so the
 	// final orientation is never dropped.
 	const PAINT_MIN_INTERVAL = 40;
-	const requestPaint = (): void => {
+	const requestPaint = (deferMs = 0): void => {
+		if (deferMs > 0) {
+			if (throttleTimer) clearTimeout(throttleTimer);
+			throttleTimer = setTimeout(() => {
+				throttleTimer = undefined;
+				paintFastThenSettle();
+			}, deferMs);
+			return;
+		}
 		const since = Date.now() - lastPaintAt;
 		if (since >= PAINT_MIN_INTERVAL) {
 			if (throttleTimer) {
@@ -208,6 +234,9 @@ export function KittySceneImage(props: KittySceneImageProps): null {
 		// Track reactive deps so the paint re-runs when any change.
 		props.layoutTick?.();
 		void layoutEpoch(); // re-measure + re-paint after a window resize settles
+		const themeId = getTheme().name;
+		const themeChanged = lastThemeId !== null && lastThemeId !== themeId;
+		lastThemeId = themeId;
 		props.layers();
 		props.yaw();
 		props.pitch();
@@ -226,7 +255,18 @@ export function KittySceneImage(props: KittySceneImageProps): null {
 			retryTimer = undefined;
 		}
 		retries = 0;
-		requestPaint();
+		const isActive = props.active();
+		const overlayBlocks = props.paintOverOverlay ? false : isAnyOverlayOpen();
+		if (!isActive || overlayBlocks || displayState.mode !== "graphics") {
+			clear();
+			return;
+		}
+		const protocol = getProtocol();
+		const isCellGrid = protocol === "sixel" || protocol === "iterm";
+		const needsDefer =
+			isCellGrid &&
+			(activeCellRect === null || themeChanged || cellGridPaintDelayMs() > 0);
+		requestPaint(needsDefer ? Math.max(45, cellGridPaintDelayMs()) : 0);
 	});
 
 	onCleanup(clear);

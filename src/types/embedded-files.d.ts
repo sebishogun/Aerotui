@@ -6,3 +6,4 @@ declare module "*.gz" { const path: string; export default path; }
 declare module "@xterm/xterm/lib/xterm.js" { const path: string; export default path; }
 declare module "@xterm/xterm/css/xterm.css" { const path: string; export default path; }
 declare module "@xterm/addon-fit/lib/addon-fit.js" { const path: string; export default path; }
+declare module "@xterm/addon-image/lib/addon-image.js" { const path: string; export default path; }

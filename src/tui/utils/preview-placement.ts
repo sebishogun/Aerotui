@@ -55,3 +55,72 @@ export function placementBounds(p: KittyPlacement): {
 	const top = p.row - 1;
 	return { left, top, right: left + p.cols - 1, bottom: top + p.rows - 1 };
 }
+
+/** True when two placements cover the exact same cell rectangle. */
+export function samePlacement(
+	a: KittyPlacement | null,
+	b: KittyPlacement | null,
+): boolean {
+	return (
+		a !== null &&
+		b !== null &&
+		a.row === b.row &&
+		a.col === b.col &&
+		a.cols === b.cols &&
+		a.rows === b.rows
+	);
+}
+
+/**
+ * Overwrite a previously painted cell-grid image rectangle (Sixel / iTerm2 IIP)
+ * with blank spaces so terminals like xterm.js (`@xterm/addon-image`) strip
+ * extended image tile attributes from every cell in that region.
+ */
+export function eraseTerminalCellRect(p: KittyPlacement): string {
+	if (p.cols <= 0 || p.rows <= 0) return "";
+	const blank = " ".repeat(p.cols);
+	let out = "\x1b[s\x1b[0m";
+	for (let r = 0; r < p.rows; r++) {
+		out += `\x1b[${p.row + r};${p.col}H${blank}`;
+	}
+	return `${out}\x1b[u`;
+}
+
+// Timestamp of the latest full-screen OpenTUI repaint triggered after clearing
+// a cell-grid image (Sixel/IIP). Incoming cell-grid painters defer until that
+// frame commits (~45 ms) so OpenTUI's full repaint does not erase a freshly
+// drawn graphic on the destination tab/overlay.
+let lastCellGridRepaintAt = 0;
+const CELL_GRID_REPAINT_SETTLE_MS = 45;
+
+/**
+ * Remaining delay (ms) before a cell-grid painter should transmit so any
+ * recently requested full OpenTUI repaint finishes committing first.
+ */
+export function cellGridPaintDelayMs(): number {
+	const elapsed = Date.now() - lastCellGridRepaintAt;
+	return elapsed < CELL_GRID_REPAINT_SETTLE_MS
+		? CELL_GRID_REPAINT_SETTLE_MS - elapsed
+		: 0;
+}
+
+/**
+ * Erase a previously painted cell-grid image rectangle (Sixel / iTerm2 IIP)
+ * and trigger a full OpenTUI repaint so overlapping UI (modals, newly active
+ * tabs, braille fallbacks, or borders) renders cleanly without ghost tiles.
+ */
+export function clearCellGridImage(
+	renderer: unknown,
+	rect: KittyPlacement,
+	writeRaw: (data: string) => void,
+): void {
+	const seq = eraseTerminalCellRect(rect);
+	if (seq) writeRaw(seq);
+	const r = renderer as {
+		forceFullRepaintRequested?: boolean;
+		requestRender?: () => void;
+	};
+	r.forceFullRepaintRequested = true;
+	r.requestRender?.();
+	lastCellGridRepaintAt = Date.now();
+}

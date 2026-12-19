@@ -13,6 +13,16 @@
 
 export type GraphicsProtocol = "sixel" | "kitty" | "iterm" | "none";
 
+/** Graphics protocols capable of rendering positioned inline pixel images. */
+export type InlineGraphicsProtocol = "kitty" | "sixel" | "iterm";
+
+/** True when `protocol` supports positioned inline pixel graphics (Kitty, Sixel, or iTerm2 IIP). */
+export function isInlineGraphicsProtocol(
+	protocol: GraphicsProtocol,
+): protocol is InlineGraphicsProtocol {
+	return protocol === "kitty" || protocol === "sixel" || protocol === "iterm";
+}
+
 interface DetectionResult {
 	protocol: GraphicsProtocol;
 	terminal: string | null;
@@ -40,10 +50,11 @@ function detectFromEnvironment(): DetectionResult | null {
 	const konsole = process.env.KONSOLE_VERSION;
 	const termProgramLower = process.env.TERM_PROGRAM?.toLowerCase() || "";
 
-	// Built-in browser PTY bridge (xterm.js) — use crisp Braille/ASCII text plots
-	// immediately instead of probing or emitting Kitty/Sixel escapes.
+	// Built-in browser PTY bridge (`aerotui --web`, xterm.js + @xterm/addon-image) —
+	// use iTerm2 Inline Image Protocol (OSC 1337 PNG) for full 24-bit color and
+	// exact cell-grid scaling (`width=cols;height=rows;preserveAspectRatio=0`).
 	if (process.env.AEROTUI_WEB === "1" || termProgramLower === "aerotui-web") {
-		return { protocol: "none", terminal: "aerotui-web", method: "env" };
+		return { protocol: "iterm", terminal: "aerotui-web", method: "env" };
 	}
 
 	const vscode = termProgramLower === "vscode";

@@ -9,10 +9,15 @@
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { detectFromEnvSync, type GraphicsProtocol } from "../../visualization/terminal-graphics-detect";
+import {
+	detectFromEnvSync,
+	isInlineGraphicsProtocol,
+	type GraphicsProtocol,
+} from "../../visualization/terminal-graphics-detect";
 import { rgbaToPositionedKitty } from "../../visualization/kitty-airfoil-renderer";
 import {
 	rgbaToPositionedGraphics,
+	rgbaToPositionedIterm,
 	rgbaToPositionedSixel,
 } from "../../visualization/sixel-airfoil-renderer";
 import { osc52 } from "../../learn/clipboard";
@@ -26,6 +31,7 @@ const ENV_KEYS = [
 	"KITTY_WINDOW_ID",
 	"ITERM_SESSION_ID",
 	"KONSOLE_VERSION",
+	"AEROTUI_WEB",
 ];
 const saved = new Map<string, string | undefined>(ENV_KEYS.map((k) => [k, process.env[k]]));
 
@@ -52,6 +58,8 @@ describe("terminal detection matrix (env)", () => {
 		[{ KONSOLE_VERSION: "230800" }, "sixel"],
 		[{ TERM_PROGRAM: "vscode" }, "none"], // VS Code xterm.js: no graphics protocol
 		[{ TERM: "mlterm" }, "sixel"],
+		[{ AEROTUI_WEB: "1" }, "iterm"], // Built-in browser PTY (xterm.js + @xterm/addon-image)
+		[{ TERM_PROGRAM: "aerotui-web" }, "iterm"],
 	];
 	for (const [env, expected] of CASES) {
 		test(`${JSON.stringify(env)} → ${expected}`, () => {
@@ -63,6 +71,13 @@ describe("terminal detection matrix (env)", () => {
 	test("kitty outranks sixel hints when both present", () => {
 		setEnv({ KITTY_WINDOW_ID: "1", WT_SESSION: "guid" });
 		expect(detectFromEnvSync()).toBe("kitty");
+	});
+
+	test("isInlineGraphicsProtocol accepts kitty, sixel, and iterm only", () => {
+		expect(isInlineGraphicsProtocol("kitty")).toBe(true);
+		expect(isInlineGraphicsProtocol("sixel")).toBe(true);
+		expect(isInlineGraphicsProtocol("iterm")).toBe(true);
+		expect(isInlineGraphicsProtocol("none")).toBe(false);
 	});
 });
 
@@ -94,10 +109,31 @@ describe("positioned graphics encoders", () => {
 		expect(s.endsWith("\x1b[u")).toBe(true);
 	});
 
+	test("iterm: OSC 1337 PNG envelope with size, cell bounds, and cursor save/restore", () => {
+		const s = rgbaToPositionedIterm(redBuffer(8, 4), 4, 9, { cols: 40, rows: 12 });
+		expect(s).toContain("\x1b[s\x1b[4;9H");
+		expect(s).toContain("\x1b]1337;File=inline=1;size=");
+		expect(s).toContain(";width=40;height=12;preserveAspectRatio=0:");
+		expect(s.endsWith("\x07\x1b[u")).toBe(true);
+
+		// Verify embedded base64 decodes to a valid PNG matching declared size=
+		const payload = s.slice(s.indexOf("size="), s.lastIndexOf("\x07"));
+		const match = payload.match(/^size=(\d+);[^:]*:([A-Za-z0-9+/=]+)$/);
+		expect(match).not.toBeNull();
+		const declaredSize = Number(match![1]);
+		const pngBytes = Buffer.from(match![2], "base64");
+		expect(pngBytes.length).toBe(declaredSize);
+		// PNG magic header: 89 50 4E 47 0D 0A 1A 0A
+		expect([...pngBytes.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+	});
+
 	test("rgbaToPositionedGraphics routes by protocol from one buffer", () => {
 		const buf = redBuffer();
 		expect(rgbaToPositionedGraphics(buf, "kitty", 1, 1)).toContain("\x1b_G");
 		expect(rgbaToPositionedGraphics(buf, "sixel", 1, 1)).toContain("\x1bP");
+		expect(rgbaToPositionedGraphics(buf, "iterm", 1, 1, { cols: 20, rows: 8 })).toContain(
+			"\x1b]1337;File=inline=1;",
+		);
 	});
 });
 

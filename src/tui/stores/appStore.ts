@@ -59,7 +59,10 @@ import { getDefaultVaultDir } from "../../core/paths";
 import type { WingDefinition } from "../../integrations/openvsp/wing-builder";
 import type { StoredPolar } from "../../core/workspace";
 import type { RenderMode } from "../../visualization/airfoil-renderer";
-import { detectFromEnvSync } from "../../visualization/terminal-graphics-detect";
+import {
+	detectFromEnvSync,
+	isInlineGraphicsProtocol,
+} from "../../visualization/terminal-graphics-detect";
 import { handleTutorialEvent } from "../../tutorials/store";
 import { cfdPointFailure, cfdPolarFailure } from "../../core/cfd-status";
 import { cancelCfdRun, invalidateCfdResult } from "./cfdViewerStore";
@@ -110,13 +113,12 @@ interface DisplayState {
 	mode: DisplayMode;
 }
 
-// Default to image graphics when the terminal supports them (kitty OR sixel —
-// sixel is the default on Windows Terminal 1.22+), otherwise braille.
+// Default to image graphics when the terminal supports them (kitty, sixel, or
+// iTerm2 IIP such as `aerotui --web`), otherwise braille.
 const detectedProtocol = detectFromEnvSync();
-const defaultDisplayMode: DisplayMode =
-	detectedProtocol === "kitty" || detectedProtocol === "sixel"
-		? "graphics"
-		: "braille";
+const defaultDisplayMode: DisplayMode = isInlineGraphicsProtocol(detectedProtocol)
+	? "graphics"
+	: "braille";
 
 const [displayState, setDisplayState] = createStore<DisplayState>({
 	mode: defaultDisplayMode,

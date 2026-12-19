@@ -10,6 +10,7 @@
  */
 import { useRenderer } from "@opentui/solid";
 import { createEffect, onCleanup } from "solid-js";
+import { getTheme } from "../../config/theme";
 import type { AirfoilCoordinates } from "../../core/types";
 import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
 import {
@@ -17,8 +18,15 @@ import {
 	renderPlotToBuffer,
 } from "../../visualization/kitty-airfoil-renderer";
 import { rgbaToPositionedGraphics } from "../../visualization/sixel-airfoil-renderer";
+import { isInlineGraphicsProtocol } from "../../visualization/terminal-graphics-detect";
 import type { PlotSpec } from "../../visualization/plot-adapters";
-import { computePreviewPlacement } from "../utils/preview-placement";
+import {
+	type KittyPlacement,
+	cellGridPaintDelayMs,
+	clearCellGridImage,
+	computePreviewPlacement,
+	samePlacement,
+} from "../utils/preview-placement";
 import {
 	displayState,
 	isAnyOverlayOpen,
@@ -80,6 +88,8 @@ interface KittyPlotImageProps {
 export function KittyPlotImage(props: KittyPlotImageProps): null {
 	const renderer = useRenderer();
 	let activeImageId: number | null = null;
+	let activeCellRect: KittyPlacement | null = null;
+	let lastThemeId: string | null = null;
 	let throttleTimer: ReturnType<typeof setTimeout> | undefined;
 	let retryTimer: ReturnType<typeof setTimeout> | undefined;
 	let lastPaintAt = 0;
@@ -94,12 +104,17 @@ export function KittyPlotImage(props: KittyPlotImageProps): null {
 			writeTerminalRaw(renderer, deleteKittyImage(activeImageId));
 			activeImageId = null;
 		}
+		if (activeCellRect !== null) {
+			clearCellGridImage(renderer, activeCellRect, (d) =>
+				writeTerminalRaw(renderer, d),
+			);
+			activeCellRect = null;
+		}
 	};
 
-	// Measure host box → render plot to one buffer → paint via kitty OR sixel NOW, so
-	// the plot shows identically on Windows/sixel terminals and kitty. The host box
-	// can be 1×1 on the first tick (mounted by a <Show>), so the caller retries until
-	// it's laid out.
+	// Measure host box → render plot to one buffer → paint via kitty, sixel, OR
+	// iTerm2 IIP (`aerotui --web`) NOW. The host box can be 1×1 on the first tick
+	// (mounted by a <Show>), so the caller retries until it's laid out.
 	const paintNow = (): "painted" | "cleared" | "not-laid-out" => {
 		const spec = props.spec();
 		const mode = displayState.mode;
@@ -108,7 +123,7 @@ export function KittyPlotImage(props: KittyPlotImageProps): null {
 		const draw =
 			props.active() &&
 			mode === "graphics" &&
-			(protocol === "kitty" || protocol === "sixel") &&
+			isInlineGraphicsProtocol(protocol) &&
 			(!!spec || !!props.renderBuffer) &&
 			!overlayBlocks;
 		if (!draw) {
@@ -121,24 +136,34 @@ export function KittyPlotImage(props: KittyPlotImageProps): null {
 		if (!placement || placement.rows < 4 || placement.cols < 4) return "not-laid-out";
 		retries = 0;
 
+		const proto = protocol;
+		if (proto !== "kitty" && activeCellRect !== null && !samePlacement(activeCellRect, placement)) {
+			clearCellGridImage(renderer, activeCellRect, (d) =>
+				writeTerminalRaw(renderer, d),
+			);
+			activeCellRect = null;
+			return "not-laid-out";
+		}
+
 		// Supersample so axis labels anti-alias when the protocol scales down; an
 		// interactive text-free view can lower it (props.supersample) for speed.
-		// Sixel prints the buffer 1:1 (no c=/r= rescale like kitty), so supersampling
-		// there just blows the image up past its host box — size it to the cell grid
-		// directly. Kitty keeps the supersample since it scales the buffer down to fit.
-		const ss = protocol === "sixel" ? 1 : (props.supersample?.() ?? 1.5);
+		// Sixel prints the buffer 1:1 (no rescale), whereas both Kitty (c=/r=) and
+		// iTerm2 IIP (width/height in cells) cleanly downscale supersampled buffers.
+		const ss = proto === "sixel" ? 1 : (props.supersample?.() ?? 1.5);
 		const width = Math.max(120, Math.round(placement.cols * 10 * ss));
 		const height = Math.max(72, Math.round(placement.rows * 20 * ss));
+		const theme = getTheme();
+		const backgroundColor =
+			theme.mode === "dark" ? (theme.palette.bg ?? "#0a0a1a") : "#0a0a1a";
 		const buf = props.renderBuffer
 			? props.renderBuffer(width, height)
 			: renderPlotToBuffer((spec as PlotSpec).series, {
 					width,
 					height,
-					backgroundColor: "#0a0a1a",
+					backgroundColor,
 					...(spec as PlotSpec).opts,
 					airfoil: props.airfoil?.(),
 				});
-		const proto = protocol as "kitty" | "sixel";
 		const overlay = rgbaToPositionedGraphics(
 			buf,
 			proto,
@@ -151,6 +176,7 @@ export function KittyPlotImage(props: KittyPlotImageProps): null {
 		if ((!props.paintOverOverlay && isAnyOverlayOpen()) || !props.active()) return "cleared";
 		writeTerminalRaw(renderer, preDelete + overlay);
 		activeImageId = proto === "kitty" ? props.imageId : null;
+		activeCellRect = proto !== "kitty" ? placement : null;
 		lastPaintAt = Date.now();
 		return "painted";
 	};
@@ -167,7 +193,15 @@ export function KittyPlotImage(props: KittyPlotImageProps): null {
 			retryTimer = setTimeout(run, 50);
 		}
 	};
-	const requestPaint = (): void => {
+	const requestPaint = (deferMs = 0): void => {
+		if (deferMs > 0) {
+			if (throttleTimer) clearTimeout(throttleTimer);
+			throttleTimer = setTimeout(() => {
+				throttleTimer = undefined;
+				run();
+			}, deferMs);
+			return;
+		}
 		const since = Date.now() - lastPaintAt;
 		if (since >= PAINT_MIN_INTERVAL) {
 			if (throttleTimer) {
@@ -187,6 +221,9 @@ export function KittyPlotImage(props: KittyPlotImageProps): null {
 		// Track reactive deps so the paint re-runs when any change.
 		props.layoutTick?.();
 		void layoutEpoch(); // re-measure + re-paint after a window resize settles
+		const themeId = getTheme().name;
+		const themeChanged = lastThemeId !== null && lastThemeId !== themeId;
+		lastThemeId = themeId;
 		props.spec();
 		props.active();
 		props.airfoil?.();
@@ -194,7 +231,20 @@ export function KittyPlotImage(props: KittyPlotImageProps): null {
 		void displayState.mode;
 		retries = 0;
 		if (retryTimer) clearTimeout(retryTimer);
-		requestPaint();
+		const isActive = props.active();
+		const overlayBlocks = props.paintOverOverlay ? false : isAnyOverlayOpen();
+		if (!isActive || overlayBlocks || displayState.mode !== "graphics") {
+			clear();
+			return;
+		}
+		const protocol = getProtocol();
+		const isCellGrid = protocol === "sixel" || protocol === "iterm";
+		// Cell-grid images are overwritten when OpenTUI commits a new screen/tab/theme;
+		// defer the initial or post-clear paint slightly so it lands AFTER OpenTUI's frame.
+		const needsDefer =
+			isCellGrid &&
+			(activeCellRect === null || themeChanged || cellGridPaintDelayMs() > 0);
+		requestPaint(needsDefer ? Math.max(45, cellGridPaintDelayMs()) : 0);
 	});
 
 	onCleanup(clear);

@@ -2015,7 +2015,7 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 	const { renderKitty } = await import(
 		"../visualization/kitty-airfoil-renderer"
 	);
-	const { renderSixel } = await import(
+	const { renderIterm, renderSixel } = await import(
 		"../visualization/sixel-airfoil-renderer"
 	);
 
@@ -2023,10 +2023,10 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 		const airfoilObj = createAirfoil(airfoilName);
 
 		// Detect or use specified protocol
-		let protocol = values.protocol as "kitty" | "sixel" | "auto" | undefined;
+		let protocol = values.protocol as "kitty" | "sixel" | "iterm" | "auto" | undefined;
 		if (!protocol || protocol === "auto") {
 			const detection = await detectGraphicsProtocol();
-			protocol = detection.protocol as "kitty" | "sixel";
+			protocol = detection.protocol as "kitty" | "sixel" | "iterm";
 		}
 
 		const width = parseNumber(values.width, 600);
@@ -2049,6 +2049,18 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 			process.stdout.write("\n");
 		} else if (protocol === "sixel") {
 			const output = renderSixel(airfoilObj.coordinates!, {
+				width,
+				height,
+				showChord,
+				lineColor: "#00ff88",
+				backgroundColor: "#0a0a1a",
+				lineWidth: 3,
+			});
+			process.stdout.write(`\x1b[1;36m${airfoilObj.name}\x1b[0m\n\n`);
+			process.stdout.write(output);
+			process.stdout.write("\n");
+		} else if (protocol === "iterm") {
+			const output = renderIterm(airfoilObj.coordinates!, {
 				width,
 				height,
 				showChord,

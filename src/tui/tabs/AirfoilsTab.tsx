@@ -12,6 +12,7 @@ import {
 	createSignal,
 	onCleanup,
 } from "solid-js";
+import { getTheme } from "../../config/theme";
 import { isTutorialActive, tutorialState } from "../../tutorials/store";
 import { renderAirfoil } from "../../visualization/airfoil-renderer";
 import { renderCpChart } from "../../visualization/ascii-charts";
@@ -33,14 +34,22 @@ import {
 } from "../../visualization/plot-adapters";
 import { spawnImageWindow } from "../../visualization/plot-window";
 import {
+	renderIterm,
 	renderSixel,
 	rgbaToPositionedGraphics,
 } from "../../visualization/sixel-airfoil-renderer";
+import { isInlineGraphicsProtocol } from "../../visualization/terminal-graphics-detect";
 import { AirfoilBrowser } from "../components/AirfoilBrowser";
 import { BLAnalysisPanel } from "../components/BLAnalysisPanel";
 import { OperationTimer } from "../components/OperationTimer";
 import { themedScrollbarOptions } from "../components/ui";
-import { computePreviewPlacement } from "../utils/preview-placement";
+import {
+	type KittyPlacement,
+	cellGridPaintDelayMs,
+	clearCellGridImage,
+	computePreviewPlacement,
+	samePlacement,
+} from "../utils/preview-placement";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { savePlotWithStatus } from "../save-plot";
 import {
@@ -123,7 +132,26 @@ function AirfoilPreview() {
 		height: 10,
 	});
 	let activeKittyPreviewImageId: number | null = null;
+	let activeCellRect: KittyPlacement | null = null;
+	let lastThemeId: string | null = null;
 	let kittyWriteTimer: ReturnType<typeof setTimeout> | undefined;
+
+	const clearPreviewGraphics = (): void => {
+		if (kittyWriteTimer) {
+			clearTimeout(kittyWriteTimer);
+			kittyWriteTimer = undefined;
+		}
+		if (activeKittyPreviewImageId !== null) {
+			writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
+			activeKittyPreviewImageId = null;
+		}
+		if (activeCellRect !== null) {
+			clearCellGridImage(renderer, activeCellRect, (d) =>
+				writeTerminalRaw(renderer, d),
+			);
+			activeCellRect = null;
+		}
+	};
 
 	// Cyclable main preview: index 0 is the airfoil (with the Cp overlay when a Cp
 	// distribution is loaded); indices 1.. are graph-paper plot views built from
@@ -179,6 +207,9 @@ function AirfoilPreview() {
 	createEffect(() => {
 		previewLayoutTick();
 		void layoutEpoch(); // re-paint at the new box position after a resize settles
+		const theme = getTheme();
+		const themeChanged = lastThemeId !== null && lastThemeId !== theme.name;
+		lastThemeId = theme.name;
 		const a = airfoil();
 		const mode = displayState.mode;
 		const protocol = mode === "graphics" ? getProtocol() : "none";
@@ -186,19 +217,12 @@ function AirfoilPreview() {
 		const shouldUseKittyOverlay =
 			state.activeTab === "airfoils" &&
 			mode === "graphics" &&
-			(protocol === "kitty" || protocol === "sixel") &&
+			isInlineGraphicsProtocol(protocol) &&
 			!!coords &&
 			!isAnyOverlayOpen();
 
 		if (!shouldUseKittyOverlay) {
-			if (kittyWriteTimer) {
-				clearTimeout(kittyWriteTimer);
-				kittyWriteTimer = undefined;
-			}
-			if (activeKittyPreviewImageId !== null) {
-				writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
-				activeKittyPreviewImageId = null;
-			}
+			clearPreviewGraphics();
 			return;
 		}
 
@@ -208,14 +232,7 @@ function AirfoilPreview() {
 
 		const previewBox = renderer.root.findDescendantById("airfoil-preview-box");
 		if (!previewBox) {
-			if (kittyWriteTimer) {
-				clearTimeout(kittyWriteTimer);
-				kittyWriteTimer = undefined;
-			}
-			if (activeKittyPreviewImageId !== null) {
-				writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
-				activeKittyPreviewImageId = null;
-			}
+			clearPreviewGraphics();
 			return;
 		}
 
@@ -242,34 +259,52 @@ function AirfoilPreview() {
 		// Too little room left above the banner to draw a sensible airfoil — clear
 		// the image rather than squash it into a sliver.
 		if (contentHeightCells < 4) {
-			if (kittyWriteTimer) {
-				clearTimeout(kittyWriteTimer);
-				kittyWriteTimer = undefined;
-			}
-			if (activeKittyPreviewImageId !== null) {
-				writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
-				activeKittyPreviewImageId = null;
-			}
+			clearPreviewGraphics();
 			return;
 		}
 
-		// Pixel buffer keeps a ~2:1 cell aspect; kitty c=/r= then scales it to the
-		// box, so the fill is independent of (unreliable) cell-pixel detection.
-		// The labelled Cp plot renders at 1.5x so its axis text anti-aliases when
-		// kitty scales the (denser) image back down to the same cells.
+		const effectivePlacement: KittyPlacement = {
+			row: contentRow,
+			col: contentCol,
+			cols: contentWidthCells,
+			rows: contentHeightCells,
+		};
+
+		const proto = protocol;
+		const rectChanged =
+			proto !== "kitty" &&
+			activeCellRect !== null &&
+			!samePlacement(activeCellRect, effectivePlacement);
+		if (rectChanged && activeCellRect !== null) {
+			clearCellGridImage(renderer, activeCellRect, (d) =>
+				writeTerminalRaw(renderer, d),
+			);
+			activeCellRect = null;
+		}
+
+		// Pixel buffer keeps a ~2:1 cell aspect; kitty c=/r= and iTerm2 IIP
+		// width=/height= then scale it cleanly to the exact box cells.
+		// Labelled plots render at 1.5x so axis text anti-aliases cleanly.
 		const specs = plotViews();
 		const viewIdx = Math.min(previewIndex(), specs.length);
-		const sup = state.currentCp || viewIdx > 0 ? 1.5 : 1;
+		const sup =
+			proto === "sixel"
+				? 1
+				: state.currentCp || viewIdx > 0
+					? 1.5
+					: 1;
 		const imageWidthPx = Math.max(120, Math.round(contentWidthCells * 10 * sup));
 		const imageHeightPx = Math.max(72, Math.round(contentHeightCells * 20 * sup));
 
 		// View 0 = airfoil (Cp overlaid when present); 1.. = standalone plot views.
-		// Render to ONE opaque buffer then emit kitty OR sixel via the shared
-		// dispatcher, so the preview shows identically on Windows/sixel and kitty.
+		// Render to ONE opaque buffer then emit kitty, sixel, OR iTerm2 IIP via the
+		// shared dispatcher so previews match across desktop terminals and --web.
+		const backgroundColor =
+			theme.mode === "dark" ? (theme.palette.bg ?? "#0a0a1a") : "#0a0a1a";
 		const geom = {
 			width: imageWidthPx,
 			height: imageHeightPx,
-			backgroundColor: "#0a0a1a",
+			backgroundColor,
 		};
 		const buf =
 			viewIdx === 0
@@ -292,7 +327,6 @@ function AirfoilPreview() {
 							// Show the section under each plot too, like the Analysis tab.
 							airfoil: coords,
 						});
-		const proto = protocol as "kitty" | "sixel";
 		const overlay = rgbaToPositionedGraphics(
 			buf,
 			proto,
@@ -311,26 +345,28 @@ function AirfoilPreview() {
 		if (kittyWriteTimer) {
 			clearTimeout(kittyWriteTimer);
 		}
+		const delayMs =
+			proto === "kitty"
+				? 16
+				: Math.max(
+						activeCellRect === null || themeChanged || rectChanged ? 45 : 16,
+						cellGridPaintDelayMs(),
+					);
 		kittyWriteTimer = setTimeout(() => {
 			if (isAnyOverlayOpen() || state.activeTab !== "airfoils") {
 				return;
 			}
 			writeTerminalRaw(renderer, preDelete + overlay);
-		}, 16);
+			if (proto !== "kitty") {
+				activeCellRect = effectivePlacement;
+			}
+		}, delayMs);
 
 		activeKittyPreviewImageId =
 			proto === "kitty" ? AIRFOIL_PREVIEW_IMAGE_ID : null;
 	});
 
-	onCleanup(() => {
-		if (kittyWriteTimer) {
-			clearTimeout(kittyWriteTimer);
-		}
-		if (activeKittyPreviewImageId !== null) {
-			writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
-			activeKittyPreviewImageId = null;
-		}
-	});
+	onCleanup(clearPreviewGraphics);
 
 	// =========================================================================
 	// Fullscreen Graphics Preview (Kitty + Sixel)
@@ -350,8 +386,8 @@ function AirfoilPreview() {
 			setStatusMessage("No polar yet — press p first, then F for the figures");
 			return;
 		}
-		if (protocol !== "kitty" && protocol !== "sixel") {
-			setStatusMessage("Figure board needs kitty or sixel graphics");
+		if (!isInlineGraphicsProtocol(protocol)) {
+			setStatusMessage("Figure board needs kitty, sixel, or iTerm2 graphics");
 			return;
 		}
 		const { renderFigureBoard } = await import("../../visualization/figure-board");
@@ -359,7 +395,11 @@ function AirfoilPreview() {
 		const rows = process.stdout.rows ?? 35;
 		// ~8×16 px per cell; leave margin rows for the header/footer text
 		const board = renderFigureBoard(polar, Math.min(1800, cols * 8), Math.min(1400, (rows - 5) * 16));
-		const img = rgbaToPositionedGraphics(board, protocol, 3, 1, { imageId: 77 });
+		const img = rgbaToPositionedGraphics(board, protocol, 3, 1, {
+			cols: Math.max(20, cols - 2),
+			rows: Math.max(8, rows - 4),
+			imageId: 77,
+		});
 
 		renderer.suspend();
 		process.stdout.write("\x1b[2J\x1b[H");
@@ -411,8 +451,17 @@ function AirfoilPreview() {
 				backgroundColor: "#0a0a1a",
 				lineWidth: 3,
 			});
+		} else if (protocol === "iterm") {
+			graphicsOutput = renderIterm(a.coordinates, {
+				width: 600,
+				height: 200,
+				showChord: true,
+				lineColor: "#00ff88",
+				chordColor: "#444444",
+				backgroundColor: "#0a0a1a",
+				lineWidth: 3,
+			});
 		} else {
-			// Unknown protocol (e.g., "iterm")
 			return;
 		}
 
@@ -457,7 +506,7 @@ function AirfoilPreview() {
 		// box). Any other protocol falls back to braille text.
 		if (mode === "graphics") {
 			const proto = getProtocol();
-			if (proto === "kitty" || proto === "sixel") {
+			if (isInlineGraphicsProtocol(proto)) {
 				return Array.from({ length: textSize.height }, () => " ");
 			}
 

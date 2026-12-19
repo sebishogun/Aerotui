@@ -11,13 +11,14 @@
  *   constant time (`timingSafeEqual`).
  * - Enforces same-origin `Origin` checks on WebSocket upgrades to block
  *   cross-site WebSocket hijacking from other browser tabs.
- * - Zero external CDN dependencies — `@xterm/xterm` and `@xterm/addon-fit`
- *   are bundled as static assets via `with { type: "file" }`.
+ * - Zero external CDN dependencies — `@xterm/xterm`, `@xterm/addon-fit`, and
+ *   `@xterm/addon-image` are bundled as static assets via `with { type: "file" }`.
  */
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { resolve } from "node:path";
 import xtermFitJsPath from "@xterm/addon-fit/lib/addon-fit.js" with { type: "file" };
+import xtermImageJsPath from "@xterm/addon-image/lib/addon-image.js" with { type: "file" };
 import xtermCssPath from "@xterm/xterm/css/xterm.css" with { type: "file" };
 import xtermJsPath from "@xterm/xterm/lib/xterm.js" with { type: "file" };
 import { AEROTUI_VERSION_LABEL } from "../version";
@@ -70,7 +71,7 @@ const SECURITY_HEADERS: Record<string, string> = {
 	"X-Frame-Options": "SAMEORIGIN",
 	"Referrer-Policy": "no-referrer",
 	"Content-Security-Policy":
-		"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:; img-src 'self' data:; font-src 'self' data:;",
+		"default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:; img-src 'self' data: blob:; font-src 'self' data:;",
 };
 
 const STRIPPED_TERMINAL_ENV_KEYS = [
@@ -319,6 +320,16 @@ export function startWebServer(options: WebServerOptions = {}): WebServerHandle 
 
 			if (url.pathname === "/assets/addon-fit.js") {
 				return new Response(Bun.file(xtermFitJsPath), {
+					headers: {
+						...SECURITY_HEADERS,
+						"Content-Type": "application/javascript; charset=utf-8",
+						"Cache-Control": "public, max-age=3600",
+					},
+				});
+			}
+
+			if (url.pathname === "/assets/addon-image.js") {
+				return new Response(Bun.file(xtermImageJsPath), {
 					headers: {
 						...SECURITY_HEADERS,
 						"Content-Type": "application/javascript; charset=utf-8",

@@ -93,12 +93,18 @@ import {
 } from "../../visualization/xfoil-graphics";
 import { renderAirfoil } from "../../visualization/airfoil-renderer";
 import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
-import { computePreviewPlacement } from "../utils/preview-placement";
+import {
+	type KittyPlacement,
+	cellGridPaintDelayMs,
+	clearCellGridImage,
+	computePreviewPlacement,
+} from "../utils/preview-placement";
 import {
 	deleteKittyImage,
 	renderAirfoilToBuffer,
 } from "../../visualization/kitty-airfoil-renderer";
 import { rgbaToPositionedGraphics } from "../../visualization/sixel-airfoil-renderer";
+import { isInlineGraphicsProtocol } from "../../visualization/terminal-graphics-detect";
 import {
 	ensureDatabaseInitialized,
 	getAirfoilDatabase,
@@ -2219,7 +2225,25 @@ export function CommandMode(props: CommandModeProps) {
 		height: 12,
 	});
 	let activeKittyPreviewImageId: number | null = null;
+	let activeCellRect: KittyPlacement | null = null;
 	let kittyWriteTimer: ReturnType<typeof setTimeout> | undefined;
+
+	const clearCommandPreviewGraphics = (): void => {
+		if (kittyWriteTimer) {
+			clearTimeout(kittyWriteTimer);
+			kittyWriteTimer = undefined;
+		}
+		if (activeKittyPreviewImageId !== null) {
+			writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
+			activeKittyPreviewImageId = null;
+		}
+		if (activeCellRect !== null) {
+			clearCellGridImage(renderer, activeCellRect, (d) =>
+				writeTerminalRaw(renderer, d),
+			);
+			activeCellRect = null;
+		}
+	};
 
 	const showPreviewPanel = createMemo(() => {
 		const dims = terminalDimensions();
@@ -2261,18 +2285,11 @@ export function CommandMode(props: CommandModeProps) {
 			showPreviewPanel() &&
 			state.commandModeOpen &&
 			mode === "graphics" &&
-			(protocol === "kitty" || protocol === "sixel") &&
+			isInlineGraphicsProtocol(protocol) &&
 			!!coords;
 
 		if (!shouldUseKittyOverlay) {
-			if (kittyWriteTimer) {
-				clearTimeout(kittyWriteTimer);
-				kittyWriteTimer = undefined;
-			}
-			if (activeKittyPreviewImageId !== null) {
-				writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
-				activeKittyPreviewImageId = null;
-			}
+			clearCommandPreviewGraphics();
 			return;
 		}
 
@@ -2282,6 +2299,8 @@ export function CommandMode(props: CommandModeProps) {
 		}
 
 		const previousImageId = activeKittyPreviewImageId;
+		const delayMs =
+			protocol === "kitty" ? 32 : Math.max(50, cellGridPaintDelayMs());
 		kittyWriteTimer = setTimeout(() => {
 			const latestMode = displayState.mode;
 			const latestProtocol = latestMode === "graphics" ? getProtocol() : "none";
@@ -2290,7 +2309,7 @@ export function CommandMode(props: CommandModeProps) {
 				showPreviewPanel() &&
 				state.commandModeOpen &&
 				latestMode === "graphics" &&
-				(latestProtocol === "kitty" || latestProtocol === "sixel") &&
+				isInlineGraphicsProtocol(latestProtocol) &&
 				!!latestCoords;
 
 			if (!stillValid) {
@@ -2298,6 +2317,12 @@ export function CommandMode(props: CommandModeProps) {
 					writeTerminalRaw(renderer, deleteKittyImage(previousImageId));
 				}
 				activeKittyPreviewImageId = null;
+				if (activeCellRect !== null) {
+					clearCellGridImage(renderer, activeCellRect, (d) =>
+						writeTerminalRaw(renderer, d),
+					);
+					activeCellRect = null;
+				}
 				return;
 			}
 
@@ -2318,7 +2343,7 @@ export function CommandMode(props: CommandModeProps) {
 			const imageWidthPx = Math.max(120, placement.cols * 10);
 			const imageHeightPx = Math.max(72, placement.rows * 20);
 
-			const proto = latestProtocol as "kitty" | "sixel";
+			const proto = latestProtocol;
 			const buf = renderAirfoilToBuffer(latestCoords, {
 				width: imageWidthPx,
 				height: imageHeightPx,
@@ -2347,18 +2372,11 @@ export function CommandMode(props: CommandModeProps) {
 			writeTerminalRaw(renderer, preDelete + overlay);
 			activeKittyPreviewImageId =
 				proto === "kitty" ? COMMAND_PREVIEW_IMAGE_ID : null;
-		}, 32);
+			activeCellRect = proto !== "kitty" ? placement : null;
+		}, delayMs);
 	});
 
-	onCleanup(() => {
-		if (kittyWriteTimer) {
-			clearTimeout(kittyWriteTimer);
-		}
-		if (activeKittyPreviewImageId !== null) {
-			writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
-			activeKittyPreviewImageId = null;
-		}
-	});
+	onCleanup(clearCommandPreviewGraphics);
 
 	const previewLines = createMemo(() => {
 		if (!showPreviewPanel()) return [];
@@ -2373,7 +2391,7 @@ export function CommandMode(props: CommandModeProps) {
 
 		if (mode === "graphics") {
 			const proto = previewProtocol();
-			if (proto === "kitty" || proto === "sixel") {
+			if (isInlineGraphicsProtocol(proto)) {
 				// Box left blank; painted by the centered image overlay above.
 				return Array.from({ length: size.height }, () => " ");
 			}
@@ -2402,15 +2420,15 @@ export function CommandMode(props: CommandModeProps) {
 		const protocol = previewProtocol();
 		if (protocol === "kitty") return "graphics (kitty)";
 		if (protocol === "sixel") return "graphics (sixel)";
-		if (protocol === "iterm") return "graphics (iterm -> braille fallback)";
+		if (protocol === "iterm") return "graphics (iterm)";
 		return "graphics (text fallback)";
 	});
 
 	const previewModeColor = createMemo(() => {
 		if (displayState.mode !== "graphics") return "#6b7280";
 		const protocol = previewProtocol();
-		if (protocol === "kitty") return "#22d3ee";
-		if (protocol === "sixel" || protocol === "iterm") return "#f59e0b";
+		if (protocol === "kitty" || protocol === "iterm") return "#22d3ee";
+		if (protocol === "sixel") return "#f59e0b";
 		return "#9ca3af";
 	});
 

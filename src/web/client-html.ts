@@ -157,6 +157,9 @@ export function renderWebClientHtml(options: WebClientOptions): string {
   .xterm-viewport {
     overflow-y: hidden !important;
   }
+  .xterm .xterm-image-layer {
+    pointer-events: none;
+  }
   .overlay-banner {
     position: absolute;
     inset: 0;
@@ -231,6 +234,7 @@ export function renderWebClientHtml(options: WebClientOptions): string {
 
 <script src="/assets/xterm.js"></script>
 <script src="/assets/addon-fit.js"></script>
+<script src="/assets/addon-image.js"></script>
 <script>
 (function () {
   const TOKEN = ${tokenJson};
@@ -275,12 +279,24 @@ export function renderWebClientHtml(options: WebClientOptions): string {
 
   const fitAddon = new window.FitAddon.FitAddon();
   term.loadAddon(fitAddon);
+  const imageAddon = new window.ImageAddon.ImageAddon({
+    enableSizeReports: true,
+    sixelSupport: true,
+    sixelScrolling: true,
+    iipSupport: true,
+    showPlaceholder: false,
+    pixelLimit: 16777216,
+    storageLimit: 64,
+  });
+  term.loadAddon(imageAddon);
   term.open(termHost);
   fitAddon.fit();
 
   // Expose minimal inspection hook on window for automated checks (read-only)
   window.__aerotuiWeb = {
     getSize: () => ({ cols: term.cols, rows: term.rows }),
+    hasImageCanvas: () => Boolean(document.querySelector(".xterm-image-layer")),
+    imageStorageUsage: () => imageAddon.storageUsage,
     readScreenText: () => {
       const buf = term.buffer.active;
       const lines = [];

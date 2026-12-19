@@ -34,6 +34,7 @@ import {
 } from "../../design-snapshots";
 import { designTreeLines, filterFamily } from "../../design-tree";
 import { getProtocol } from "../../../visualization/graphics-airfoil-renderer";
+import { isInlineGraphicsProtocol } from "../../../visualization/terminal-graphics-detect";
 import { renderAirfoilToBuffer } from "../../../visualization/kitty-airfoil-renderer";
 import { KittyPlotImage } from "../../components/KittyPlotImage";
 import { SnapshotNoteEditor } from "./SnapshotNoteEditor";
@@ -277,10 +278,7 @@ export function SnapshotGallery() {
 		}
 	});
 
-	const graphicsOk = () => {
-		const p = getProtocol();
-		return p === "kitty" || p === "sixel";
-	};
+	const graphicsOk = () => isInlineGraphicsProtocol(getProtocol());
 	const [layoutTick, setLayoutTick] = createSignal(0);
 	/** Selected node's geometry as a kitty/sixel render — the default preview
 	 * everywhere; braille only as the no-graphics fallback. One host box id

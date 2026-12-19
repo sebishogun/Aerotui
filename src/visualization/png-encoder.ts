@@ -24,21 +24,16 @@ function crc32(buf: Uint8Array): number {
 
 /** Build a PNG chunk: length + type + data + CRC(type+data). */
 function chunk(type: string, data: Uint8Array): Uint8Array {
-	const typeBytes = new Uint8Array([
-		type.charCodeAt(0),
-		type.charCodeAt(1),
-		type.charCodeAt(2),
-		type.charCodeAt(3),
-	]);
 	const out = new Uint8Array(12 + data.length);
 	const dv = new DataView(out.buffer);
 	dv.setUint32(0, data.length);
-	out.set(typeBytes, 4);
+	out[4] = type.charCodeAt(0);
+	out[5] = type.charCodeAt(1);
+	out[6] = type.charCodeAt(2);
+	out[7] = type.charCodeAt(3);
 	out.set(data, 8);
-	const crcInput = new Uint8Array(4 + data.length);
-	crcInput.set(typeBytes, 0);
-	crcInput.set(data, 4);
-	dv.setUint32(8 + data.length, crc32(crcInput));
+	// CRC covers [type, data] which are already contiguous at out[4 .. 8+data.length]
+	dv.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
 	return out;
 }
 
