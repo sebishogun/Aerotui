@@ -1,20 +1,20 @@
 # AeroTUI Release Roadmap
 
 - **Updated:** 2026-12-19
-- **Current Release:** [`v1.1.0`](https://github.com/sebishogun/Aerotui/releases/tag/v1.1.0) (five-target verified native builds across Linux x64/arm64, macOS arm64/x64, and Windows x64, with deterministic SPDX 2.3 SBOMs and rendered package-manager feeds)
+- **Current Release:** [`v1.2.0`](https://github.com/sebishogun/Aerotui/releases/tag/v1.2.0) (OpenTUI `0.9.19` / Zig `0.17.1`, reactive theme engine with `terminal-native`, Zen maximize, live NeuralFoil-vs-XFOIL validation, offline HTML+SVG report export, sizing-to-OpenVSP handoff, five-target native builds & SPDX 2.3 SBOMs)
 - **Website:** https://sebishogun.github.io/Aerotui/
-- **Status:** Active work in progress — `v1.1.0` shipped; tracking post-`v1.1` user acceptance, scientific CFD qualification, and `v2.0` signed releases
+- **Status:** Active work in progress — `v1.2.0` ready; tracking external user acceptance, scientific CFD qualification, and `v2.0` signed releases
 - **Historical evidence:** [RELEASE_EXECUTION.md](RELEASE_EXECUTION.md) (Sep 2026 integration ledger), [v12-openfoam14-study-2026-12.md](../cfd/v12-openfoam14-study-2026-12.md) (Dec 2026 OpenFOAM 14 3-grid & TVD SA study), [ROADMAP.md](ROADMAP.md) (initial phases), [audit-2026-09.md](../security/audit-2026-09.md) (security ledger), and [oss-publication-checklist.md](../security/oss-publication-checklist.md) (public-repo gate).
 
 ---
 
-## Product Boundary (Current `v1.1.0`)
+## Product Boundary (Current `v1.2.0`)
 
 AeroTUI ships as **one standalone executable** (`aerotui`) that runs the full Terminal UI, headless CLI, and 63-tool MCP server with zero Bun or source checkout required on the user's machine.
 
 ### Tier 1 — Stable
 - **Airfoils:** 1,500+ UIUC airfoils in SQLite with fuzzy search, NACA 4/5-digit generator, Kitty/Sixel/ASCII preview with explicit scale labelling (`1:1` or vertical exaggeration badge).
-- **2D Analysis & Conceptual Sizing:** Built-in analytical estimator out of the box, one-command managed **NeuralFoil** Python ML bridge (`aerotui neuralfoil install`), and **XFOIL** (polars, Cp, boundary layer, forced transition, inverse design, clean process-tree cancellation), plus **Mission Airfoil Screener** (`aerotui screen`), **3D Prandtl Lifting-Line Finite-Wing + ISO 2533 ISA Flight Loads** (`aerotui wing`), **Breguet Mission Performance & Climb/Ceiling Sizing** (`aerotui mission`), and **Longitudinal Static Stability & Trim** (`aerotui stability`).
+- **2D Analysis, Validation & Conceptual Sizing:** Built-in analytical estimator out of the box, managed **NeuralFoil** ML bridge (`aerotui neuralfoil install`), **XFOIL** (polars, Cp, boundary layer, forced transition, inverse design, clean process-tree cancellation), live **NeuralFoil vs. XFOIL cross-validation** (`Shift+V` / `:validate`), offline **HTML+SVG / Markdown engineering reports** (`:report` / `aerotui report`), plus **Mission Airfoil Screener** (`aerotui screen`), **3D Prandtl Lifting-Line Finite-Wing + ISO 2533 ISA Flight Loads** (`aerotui wing`), **Breguet Mission Performance & Climb/Ceiling Sizing** (`aerotui mission`), **Longitudinal Static Stability & Trim** (`aerotui stability`), and closed-loop **`v` push → OpenVSP 3D wing handoff**.
 - **Design:** GDES-like sliders, git-versioned snapshots, lineage tree, side-by-side comparison, Figure Studio, and exports (`.dat`, `.csv`, `.plr`, `.xlsx`, `.py`, `.png`).
 - **Chat:** Multi-provider LLM (Anthropic, OpenAI, Gemini, Ollama, llama.cpp, LM Studio, vLLM) and AI CLI chat tab with full workspace context, `/context`, `/model`, `/tools`, `/export`, `/clear` slash commands, and native in-process tool calling with interactive tool-call approval.
 - **Vault, Learn & Git:** Persistent polar vault, 21-module offline aerodynamics curriculum (`Shift+L`), and native in-terminal Git diff viewer (plus optional `hunk`).

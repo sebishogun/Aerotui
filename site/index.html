@@ -62,8 +62,8 @@
         <div class="wip-banner" role="note">
           <span class="status-dot status-amber" aria-hidden="true"></span>
           <span>
-            <strong>Active work in progress (v1.1.0).</strong>
-            2D airfoil analysis (NeuralFoil &amp; XFOIL), mission screening, 3D wing LLT &amp; ISA loads, Breguet performance, longitudinal stability &amp; trim, geometry design, OpenVSP 3D, AI Chat, CLI, Learn course, and 63 MCP tools are usable today; OpenFOAM/SU2 CFD remains experimental (<code>diagnostic-only</code>).
+            <strong>Active work in progress (v1.2.0).</strong>
+            Powered by OpenTUI 0.9.19 with 6 live themes (including transparent <code>terminal-native</code>), Zen zoom, live NeuralFoil-vs-XFOIL validation, offline HTML+SVG engineering reports, conceptual sizing &rarr; OpenVSP 3D wing handoff, AI Chat, Learn course, CLI, and 63 MCP tools; OpenFOAM/SU2 CFD remains experimental (<code>diagnostic-only</code>).
           </span>
         </div>
 
@@ -277,15 +277,15 @@ bun run dev          # launch TUI (or `bun run build` for standalone ./aerotui)<
 
         <div class="feature-grid">
           <article class="feature-card">
-            <div class="card-tag">TUI &middot; OpenTUI + SolidJS</div>
-            <h3>Keyboard-first, zero clutter</h3>
-            <p>8 tabs, vim motions (<code>j/k/h/l</code>, <code>/</code>, <code>:</code>, <code>?</code>), three-state panel focus, persistent session state, and Kitty/Sixel graphics with automatic ASCII/braille fallback.</p>
+            <div class="card-tag">TUI &middot; OpenTUI 0.9 + SolidJS</div>
+            <h3>Keyboard-first, themes &amp; Zen mode</h3>
+            <p>8 clickable tabs, 6 live themes (including transparent <code>terminal-native</code> for Ghostty/Omarchy), <code>z</code> Zen maximize, vim motions, persistent sessions, and Kitty/Sixel graphics with ASCII/braille fallback.</p>
           </article>
 
           <article class="feature-card">
             <div class="card-tag">2D Solvers &middot; Multi-Fidelity</div>
-            <h3>NeuralFoil, XFOIL &amp; fallback</h3>
-            <p>Start immediately with the zero-dependency analytical estimator, add the managed NeuralFoil ML bridge (~0.9ms/point), or validate viscous drag, C<sub>p</sub>, and boundary layers with real XFOIL.</p>
+            <h3>NeuralFoil, XFOIL &amp; live validation</h3>
+            <p>Start immediately with the built-in analytical estimator, add the managed NeuralFoil ML bridge (~0.9ms/point), validate drag counts side-by-side against XFOIL (<code>:validate</code>), and export offline HTML+SVG reports (<code>:report</code>).</p>
           </article>
 
           <article class="feature-card">
