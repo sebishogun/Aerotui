@@ -102,7 +102,11 @@ def compare_records(left, right, targets):
         raise ValueError("Both builds must contain exactly the requested targets")
     for target in targets:
         if left[target] != right[target]:
-            raise ValueError(f"Builds are not byte-identical: {target}")
+            raise ValueError(
+                f"Builds are not byte-identical: {target}\n"
+                f"  left:  {json.dumps(left[target], sort_keys=True)}\n"
+                f"  right: {json.dumps(right[target], sort_keys=True)}"
+            )
 
 
 def candidate_records(directory, cache, targets):

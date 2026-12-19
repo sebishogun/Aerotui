@@ -34,7 +34,8 @@ version=$4 digest=$5
 previous_manifest=$(resolve_path "${6:-$2}")
 previous_archive=$(resolve_path "${7:-$3}")
 previous_version=${8:-$4} previous_digest=${9:-$5}
-root=$(mktemp -d)
+# Canonicalize mktemp root so macOS /var -> /private/var does not trigger install.sh's symlink guard.
+root=$(resolve_path "$(mktemp -d)")
 trap 'rm -rf -- "$root"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM

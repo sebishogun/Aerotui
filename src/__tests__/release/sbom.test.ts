@@ -53,4 +53,46 @@ describe("compiled-input SPDX evidence", () => {
 		if (name === "dangling edge") data.relationships[0].relatedSpdxElement = "SPDXRef-missing";
 		expect(() => normalizeSpdx(data, inventory, context)).toThrow();
 	});
+
+	test("normalizes Windows Syft scan-root and backslash paths without leaking private directories", () => {
+		const winScanRoot = "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\aerotui-sbom-rJrTsv\\input";
+		const winInventory: BuildInputs = {
+			...inventory,
+			target: "bun-windows-x64",
+		};
+		const winContext = {
+			...context,
+			target: "bun-windows-x64" as const,
+			archive: assetFor("0.7.2", "aerotui-0.7.2-windows-x64.zip", Buffer.from("archive fixture")),
+			scanRoot: winScanRoot,
+		};
+		const data = scan();
+		Object.assign(data.packages[1], {
+			sourceInfo: `acquired package info from installed node module manifest file: ${winScanRoot}\\node_modules\\example\\package.json`,
+		});
+		data.files = [
+			{ SPDXID: "SPDXRef-root", fileName: winScanRoot, checksums: [{ algorithm: "SHA1", checksumValue: "0".repeat(40) }] },
+			{ SPDXID: "SPDXRef-dir", fileName: `${winScanRoot}\\node_modules\\example`, checksums: [{ algorithm: "SHA1", checksumValue: "0".repeat(40) }] },
+			{ SPDXID: "SPDXRef-executable", fileName: `${winScanRoot}\\aerotui.exe`, checksums: [{ algorithm: "SHA256", checksumValue: inventory.binarySha256 }] },
+			{ SPDXID: "SPDXRef-manifest", fileName: "node_modules\\example\\package.json", checksums: [{ algorithm: "SHA256", checksumValue: "c".repeat(64) }] },
+		];
+		const out = normalizeSpdx(data, winInventory, winContext);
+		const text = out.toString("utf8");
+		expect(text.toLowerCase()).not.toContain("runneradmin");
+		expect(text.toLowerCase()).not.toContain("aerotui-sbom-");
+		const parsed = JSON.parse(text);
+		expect(parsed.files.map((file: { fileName: string }) => file.fileName).sort()).toEqual([
+			"aerotui.exe",
+			"node_modules/example/package.json",
+		]);
+		expect(parsed.packages.find((pkg: { name: string }) => pkg.name === "example").sourceInfo).toBe(
+			"acquired package info from installed node module manifest file: /node_modules/example/package.json",
+		);
+		expect(() => validateSpdxDocument(parsed)).not.toThrow();
+
+		// Files outside scanRoot must still fail closed.
+		const outside = scan();
+		outside.files[0] = { SPDXID: "SPDXRef-evil", fileName: "C:\\Windows\\win.ini", checksums: [{ algorithm: "SHA1", checksumValue: "0".repeat(40) }] };
+		expect(() => normalizeSpdx(outside, winInventory, winContext)).toThrow("Unexpected scanner file");
+	});
 });
