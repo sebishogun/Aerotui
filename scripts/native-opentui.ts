@@ -298,7 +298,7 @@ export async function prepareNative(target: ReleaseTarget, signal?: AbortSignal)
 			await run([tar, "-xzf", join(native, "src/vendor/zig-deps.tar.gz"), "-C", join(native, "zig-deps")], staging, signal, 60_000);
 			const zig = join(compiler, process.platform === "win32" ? "zig.exe" : "zig");
 			await run(
-				[zig, "build", "-Doptimize=ReleaseFast", `-Dlibrary-target=${NATIVE_TARGETS[nativeTarget].zig}`, `-j${totalJobs}`, "--summary", "all", ...(sdk ? [`-Dmacos-sdk=${sdk.path}`] : [])],
+				[zig, "build", "-Doptimize=ReleaseFast", "-Dvideo=false", `-Dlibrary-target=${NATIVE_TARGETS[nativeTarget].zig}`, `-j${totalJobs}`, "--summary", "all", ...(sdk ? [`-Dmacos-sdk=${sdk.path}`] : [])],
 				native,
 				signal,
 				600_000,
@@ -325,8 +325,15 @@ export async function prepareNative(target: ReleaseTarget, signal?: AbortSignal)
 
 export async function installHost(artifacts: NativeArtifact[], root = ROOT): Promise<void> {
 	const modules = await realpath(join(root, "node_modules"));
+	let installed = 0;
 	for (const artifact of artifacts) {
-		const directory = await realpath(join(modules, "@opentui", artifact.target));
+		let directory: string;
+		try {
+			directory = await realpath(join(modules, "@opentui", artifact.target));
+		} catch (error) {
+			if (missing(error)) continue;
+			throw error;
+		}
 		if (!directory.startsWith(`${modules}${sep}`)) throw new Error(`Native package is outside this checkout: ${directory}`);
 		const pkg = await Bun.file(join(directory, "package.json")).json();
 		if (pkg.name !== `@opentui/${artifact.target}` || pkg.version !== OPENTUI_VERSION) throw new Error(`Installed native package version mismatch: ${artifact.target}`);
@@ -334,7 +341,9 @@ export async function installHost(artifacts: NativeArtifact[], root = ROOT): Pro
 		if (await fileHash(artifact.library) !== artifact.sha256) throw new Error(`Native artifact changed before installation: ${artifact.target}`);
 		if (await fileHash(destination) !== artifact.sha256) await atomicCopy(artifact.library, destination);
 		console.log(`[native] installed ${artifact.target} ${artifact.sha256}`);
+		installed++;
 	}
+	if (installed === 0) throw new Error(`No matching host @opentui native package installed in ${modules}`);
 }
 
 export function nativeBuildPlugin(artifacts: NativeArtifact[]): { plugin: Bun.BunPlugin; verify: () => void } {

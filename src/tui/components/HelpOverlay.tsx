@@ -403,25 +403,12 @@ export function HelpOverlay() {
 	createEffect(() => {
 		const section = activeSection();
 		dimensions();
-		if (contentScroll) contentScroll.scrollTop = 0;
+		if (contentScroll) contentScroll.scrollTo(0);
 		if (navScrollTimer) clearTimeout(navScrollTimer);
 		navScrollTimer = setTimeout(() => {
-			const sb = renderer.root.findDescendantById("help-nav-scroll") as unknown as {
-				y: number;
-				height: number;
-				scrollTop: number;
-			} | null;
-			const item = renderer.root.findDescendantById(`help-nav-item-${section}`) as unknown as {
-				y: number;
-				height: number;
-			} | null;
-			if (!sb || !item) return;
-			const contentY = item.y - sb.y + sb.scrollTop;
-			const itemH = item.height || 2;
-			if (contentY < sb.scrollTop || contentY + itemH > sb.scrollTop + sb.height) {
-				// The scrollTop setter clamps to the content bounds.
-				sb.scrollTop = Math.max(0, Math.round(contentY - sb.height / 2));
-			}
+			const sb = renderer.root.findDescendantById("help-nav-scroll") as ScrollBoxRenderable | null;
+			if (!sb) return;
+			sb.scrollChildIntoView(`help-nav-item-${section}`, { align: "nearest" });
 		}, 0);
 	});
 

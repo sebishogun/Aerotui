@@ -32,9 +32,8 @@ packaging/winget/AeroTUI.AeroTUI.installer.yaml.tmpl	8	pending
 packaging/winget/AeroTUI.AeroTUI.locale.en-US.yaml.tmpl	8	pending
 packaging/winget/AeroTUI.AeroTUI.yaml.tmpl	8	pending
 patches/bun-ffi-structs@0.3.1.patch	2	pending
-patches/opentui/0.5.9-combining-input.patch	2	pending
-patches/opentui/0.5.9-release-strip.patch	2	pending
-patches/opentui/0.5.9-terminal-negotiation.patch	2	pending
+patches/opentui/0.9.19-release-strip.patch	2	pending
+patches/opentui/0.9.19-terminal-negotiation.patch	2	pending
 scripts/benchmark_bridge.ts	3	pending
 scripts/benchmark_neuralfoil.py	3	pending
 scripts/benchmarks/su2-history-parser.ts	3	pending

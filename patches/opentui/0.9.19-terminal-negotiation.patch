@@ -1,0 +1,54 @@
+diff --git a/packages/native/src/terminal.zig b/packages/native/src/terminal.zig
+--- a/packages/native/src/terminal.zig
++++ b/packages/native/src/terminal.zig
+@@ -359,13 +359,10 @@
+         try self.setColorSchemeUpdates(tty, false);
+     }
+ 
+-    // The DECRPM reply describes the terminal before setup. Put a mode it can change (not 3 or 4,
+-    // permanent) back as it was: set for 1, reset otherwise.
+-    const before = self.mode_2027 == 1;
+-    if ((self.mode_2027 orelse 0) < 3 and self.state.unicode != before) {
+-        try tty.writeAll(if (before) ansi.ANSI.unicodeSet else ansi.ANSI.unicodeReset);
++    if (self.state.unicode) {
++        try tty.writeAll(ansi.ANSI.unicodeReset);
++        self.state.unicode = false;
+     }
+-    self.state.unicode = false;
+ 
+     try ansi.ANSI.setTerminalTitleOutput(tty, "");
+ 
+@@ -449,19 +446,18 @@
+     if (self.consoleTruecolor()) self.caps.rgb = true;
+     self.checkEnvironmentOverrides();
+ 
+-    if (!self.state.modify_other_keys and !self.state.kitty_keyboard) {
+-        try self.setModifyOtherKeys(tty, true);
+-    }
+-
+     if (self.caps.kitty_keyboard and use_kitty_keyboard) {
+         if (self.state.modify_other_keys) {
+             try self.setModifyOtherKeys(tty, false);
+         }
+         try self.setKittyKeyboard(tty, true, self.opts.kitty_keyboard_flags);
++    } else if (self.sync_reply_settled and !self.state.modify_other_keys and !self.state.kitty_keyboard) {
++        try self.setModifyOtherKeys(tty, true);
+     }
+ 
+-    // A reply can arrive after setup enabled mode 2027 and switch the width method away from it.
+-    const unicode = (self.caps.unicode == .unicode or self.caps.unicode == .unicode_wide) and !self.caps.explicit_width;
++    // Only enable mode 2027 when the terminal initially reported state 2 (supported, reset)
++    // and never touch unsupported, already-enabled, permanent, or silent terminals.
++    const unicode = self.mode_2027 == 2 and (self.caps.unicode == .unicode or self.caps.unicode == .unicode_wide) and !self.caps.explicit_width;
+     if (unicode != self.state.unicode) {
+         try tty.writeAll(if (unicode) ansi.ANSI.unicodeSet else ansi.ANSI.unicodeReset);
+         self.state.unicode = unicode;
+@@ -1384,7 +1380,7 @@
+     }
+     if (std.mem.find(u8, response, "?2027;")) |start| {
+         const reply = response[start + "?2027;".len ..];
+-        if (reply.len >= 3 and reply[0] >= '0' and reply[0] <= '4' and std.mem.eql(u8, reply[1..3], "$y")) self.mode_2027 = reply[0] - '0';
++        if (self.mode_2027 == null and reply.len >= 3 and reply[0] >= '0' and reply[0] <= '4' and std.mem.eql(u8, reply[1..3], "$y")) self.mode_2027 = reply[0] - '0';
+     }
+     if (std.mem.find(u8, response, "2031;1$y") != null or std.mem.find(u8, response, "2031;2$y") != null) {
+         self.caps.color_scheme_updates = true;

@@ -1,9 +1,10 @@
 # OpenTUI native corrections (#412/#413)
 
-`0.5.9-terminal-negotiation.patch` corrects the native terminal mode lifecycle.
-`0.5.9-combining-input.patch` preserves graphemes across consecutive typing events.
-`0.5.9-release-strip.patch` omits native debug information from packaged libraries
-(#414), reducing download size and removing temporary build paths.
+`0.9.19-terminal-negotiation.patch` enforces strict mode 2027 ownership and DA1 keyboard-fallback fencing.
+`0.9.19-release-strip.patch` omits native debug information from packaged libraries
+(#414) and skips unused static archives, reducing download size and build time.
+Upstream OpenTUI **0.9.19** already incorporates `#413` (`joinSegmentCallback`
+grapheme-boundary preservation across rope chunks).
 `bun install` now builds and installs both corrections through its root
 `postinstall` hook. Ordinary development launches use that corrected dependency;
 `bun run build` independently verifies/prepares the target libraries and embeds
@@ -11,14 +12,14 @@ them through a Bun build plugin. Local Linux x64 installation, compiled startup
 and terminal/input acceptance pass. **#412/#413 remain open for the other native
 platforms and full release delivery.**
 
-The patch applies to OpenTUI **0.5.9**, commit
-`df2fc1594bb7a1274fc490155305e3d9f61f1b01`. That commit matches the installed npm
+The patch applies to OpenTUI **0.9.19**, commit
+`56d37916b2f37f72271c2b557e18b9221ef5dabd`. That commit matches the installed npm
 package's `gitHead`. Its complete source archive, including the upstream bundled
 Zig dependencies, is:
 
-- [Pinned upstream source archive](https://codeload.github.com/anomalyco/opentui/tar.gz/df2fc1594bb7a1274fc490155305e3d9f61f1b01)
-- SHA-256: `6bf9488d0e2837ee2c2e9a04979cf288ed3e348c4c1d509051c416893a431799`
-- Toolchain: Zig **0.16.0**, Bun **1.3.14**.
+- [Pinned upstream source archive](https://codeload.github.com/anomalyco/opentui/tar.gz/56d37916b2f37f72271c2b557e18b9221ef5dabd)
+- SHA-256: `6adee6f3303ed61a967eef9e1774d6227c91fcbe9fe994c85f0236d4b5e16162`
+- Toolchain: Zig **0.17.1**, Bun **1.3.14**.
 
 Verify the archive hash before extracting it into an isolated directory. Apply
 all three patches from that source root with `patch -p1`, then use the upstream commands
@@ -94,8 +95,8 @@ Evidence: `.worktrees/release-evidence/combining-input-20260907/`.
 
 ## Automatic installation and builds
 
-- `scripts/native-opentui-manifest.ts` pins OpenTUI core/Solid **0.5.9**, the
-  source archive, the three patch hashes, each Zig **0.16.0** host archive and all
+- `scripts/native-opentui-manifest.ts` pins OpenTUI core/Solid **0.9.19**, the
+  source archive, the two patch hashes, each Zig **0.17.1** host archive and all
   seven native variants reached by the five release targets. Compiler hashes
   come from the [official Zig download index](https://ziglang.org/download/index.json).
 - `scripts/native-opentui.ts` checks matching project/installed versions and

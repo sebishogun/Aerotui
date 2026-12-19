@@ -191,24 +191,27 @@ type ChatMode = "llm" | AICliTool;
 // Chat Message Component
 // =============================================================================
 
-// One shared syntax style for markdown code highlighting. Created lazily (it needs
-// the render lib up) and cached; `false` means it failed → fall back to plain text.
-let _mdStyle: SyntaxStyle | false | null = null;
-function mdStyle(): SyntaxStyle | undefined {
-	if (_mdStyle === null) {
+// One shared syntax style per renderer for markdown code highlighting. Created lazily
+// (it needs the active renderer's native context) and cached; `false` means it failed → plain text.
+const _mdStyles = new WeakMap<object, SyntaxStyle | false>();
+function mdStyle(renderer: ReturnType<typeof useRenderer>): SyntaxStyle | undefined {
+	let cached = _mdStyles.get(renderer);
+	if (cached === undefined) {
 		try {
-			_mdStyle = SyntaxStyle.create();
+			cached = SyntaxStyle.create(renderer.nativeScene);
 		} catch {
-			_mdStyle = false;
+			cached = false;
 		}
+		_mdStyles.set(renderer, cached);
 	}
-	return _mdStyle || undefined;
+	return cached || undefined;
 }
 
 /** Render a string as markdown (bold, headings, tables, code), or plain text if
  *  the markdown renderer isn't available. */
 function MarkdownText(props: { content: string; streaming?: boolean }) {
-	const style = mdStyle();
+	const renderer = useRenderer();
+	const style = mdStyle(renderer);
 	return (
 		<Show when={style} fallback={<text>{props.content}</text>}>
 			<markdown

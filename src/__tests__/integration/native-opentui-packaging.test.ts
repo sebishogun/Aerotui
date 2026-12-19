@@ -3,7 +3,7 @@ import { link, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { atomicCopy, fileHash, nativeBuildPlugin, readArtifact, readPatches, recordEmbeddedLibraries, releaseTarget, run, sha256, tarExecutable, verifiedDownload, verifyVersions, type NativeArtifact } from "../../../scripts/native-opentui";
-import { NATIVE_TARGETS, PATCHES, RELEASE_TARGETS } from "../../../scripts/native-opentui-manifest";
+import { NATIVE_TARGETS, OPENTUI_VERSION, PATCHES, RELEASE_TARGETS } from "../../../scripts/native-opentui-manifest";
 
 const roots: string[] = [];
 async function temporary(): Promise<string> {
@@ -40,8 +40,8 @@ describe("native dependency delivery", () => {
 	test("rejects a matching installed version when the project allows an unreviewed upgrade", async () => {
 		const root = await temporary();
 		await mkdir(join(root, "node_modules/@opentui/core"), { recursive: true });
-		await writeFile(join(root, "package.json"), JSON.stringify({ dependencies: { "@opentui/core": "^0.5.9" } }));
-		await writeFile(join(root, "node_modules/@opentui/core/package.json"), JSON.stringify({ version: "0.5.9" }));
+		await writeFile(join(root, "package.json"), JSON.stringify({ dependencies: { "@opentui/core": `^${OPENTUI_VERSION}` } }));
+		await writeFile(join(root, "node_modules/@opentui/core/package.json"), JSON.stringify({ version: OPENTUI_VERSION }));
 		await expect(verifyVersions(root, ["core-linux-x64"])).rejects.toThrow("require pinned");
 	});
 

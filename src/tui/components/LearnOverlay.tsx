@@ -236,7 +236,7 @@ export function LearnOverlay(props: { decodeImage?: typeof decodeAsset } = {}) {
 		if (progressPersistTimer) clearTimeout(progressPersistTimer);
 		progressPersistTimer = setTimeout(() => void persistProgress(progress()), 400);
 	});
-	// Keep the selected section centered in the nav (the list follows the cursor).
+	// Keep the selected section visible in the nav (native ScrollBox re-applies after layout).
 	createEffect(() => {
 		void cursor();
 		void dimensions();
@@ -244,16 +244,9 @@ export function LearnOverlay(props: { decodeImage?: typeof decodeAsset } = {}) {
 		if (!state.learnOpen || searching()) return;
 		if (navScrollTimer) clearTimeout(navScrollTimer);
 		navScrollTimer = setTimeout(() => {
-			const sb = renderer.root.findDescendantById("learn-nav-scroll") as unknown as
-				| { y: number; height: number; scrollTop: number }
-				| null;
-			const row = renderer.root.findDescendantById("learn-nav-cursor") as unknown as
-				| { y: number }
-				| null;
-			if (!sb || !row) return;
-			// Row's offset within the scroll content, then center it in the viewport.
-			const contentY = row.y - sb.y + sb.scrollTop;
-			sb.scrollTop = Math.max(0, Math.round(contentY - sb.height / 2)); // setter clamps to content
+			const sb = renderer.root.findDescendantById("learn-nav-scroll") as ScrollBoxRenderable | null;
+			if (!sb) return;
+			sb.scrollChildIntoView("learn-nav-cursor", { align: "nearest" });
 		}, 0);
 	});
 	// Figures viewable in the fullscreen `d` viewer: procedural diagrams (ascii
@@ -350,12 +343,8 @@ export function LearnOverlay(props: { decodeImage?: typeof decodeAsset } = {}) {
 
 	// Adjust the content scrollbox's scrollTop directly (px ~ rows). Used for the
 	// Tab-focused code block and the block cursor scroll-into-view, and page keys.
-	const contentScrollBox = (): { y: number; height: number; scrollTop: number } | null =>
-		renderer.root.findDescendantById("learn-content-scroll") as unknown as {
-			y: number;
-			height: number;
-			scrollTop: number;
-		} | null;
+	const contentScrollBox = (): ScrollBoxRenderable | null =>
+		renderer.root.findDescendantById("learn-content-scroll") as ScrollBoxRenderable | null;
 
 	// All section changes (keys, module/search jumps and cross-references) start
 	// at the new heading. Wait for the replacement content to finish its layout.
@@ -363,7 +352,7 @@ export function LearnOverlay(props: { decodeImage?: typeof decodeAsset } = {}) {
 		void entry();
 		const timer = setTimeout(() => {
 			const sb = contentScrollBox();
-			if (sb) sb.scrollTop = 0;
+			if (sb) sb.scrollTo(0);
 		}, 0);
 		onCleanup(() => clearTimeout(timer));
 	});
@@ -371,12 +360,8 @@ export function LearnOverlay(props: { decodeImage?: typeof decodeAsset } = {}) {
 	const scrollIdIntoView = (id: string): void => {
 		setTimeout(() => {
 			const sb = contentScrollBox();
-			const row = renderer.root.findDescendantById(id) as unknown as { y: number; height: number } | null;
-			if (!sb || !row) return;
-			const contentY = row.y - sb.y + sb.scrollTop;
-			const rowH = row.height || 3;
-			if (contentY < sb.scrollTop || contentY + rowH > sb.scrollTop + sb.height)
-				sb.scrollTop = Math.max(0, Math.round(contentY - sb.height / 2)); // setter clamps to content
+			if (!sb) return;
+			sb.scrollChildIntoView(id, { align: "nearest" });
 		}, 0);
 	};
 
