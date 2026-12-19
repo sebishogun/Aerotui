@@ -27,8 +27,14 @@ $archivePath = (Resolve-Path -LiteralPath $Archive).Path
 $shellExe = (Get-Process -Id $PID).Path
 
 function Invoke-Installer([string[]]$InstallerArgs) {
-    & $shellExe -NoProfile -ExecutionPolicy Bypass -File $installerPath @InstallerArgs
-    return $LASTEXITCODE
+    $previousEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $shellExe -NoProfile -ExecutionPolicy Bypass -File $installerPath @InstallerArgs | Out-Host
+        return [int]$LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousEap
+    }
 }
 
 # Keep prefix short so Windows legacy path bounds (<140 chars) are respected cleanly.
@@ -62,7 +68,7 @@ try {
     if ($code -ne 0) { throw "Installer repeat install failed with exit code $code" }
     Assert-Sha256 -Path $entry -Expected $ExpectedSha256
 
-    $versionOutput = (& $entry --version).Trim()
+    $versionOutput = (& $entry --version | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or $versionOutput -ne "AeroTUI v$Version") {
         throw "Installed binary --version mismatch: got '$versionOutput' (exit $LASTEXITCODE)"
     }
