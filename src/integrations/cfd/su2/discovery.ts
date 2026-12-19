@@ -1,4 +1,5 @@
-import { realpath } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
+import { setupFileMetadata } from "../../deps/setup-files";
 import { resolveSu2Tools, type Su2ToolSelection } from "./selection";
 import {
 	runCommandTreeArgv,
@@ -38,6 +39,16 @@ async function canonicalPath(path: string): Promise<string> {
 		return await realpath(path);
 	} catch {
 		return path;
+	}
+}
+
+async function fileMetadataFingerprint(path: string | undefined): Promise<string> {
+	if (!path) return "absent";
+	try {
+		const [resolved, info] = await Promise.all([canonicalPath(path), stat(path, { bigint: true })]);
+		return `${resolved}\0${setupFileMetadata(info)}`;
+	} catch {
+		return "missing";
 	}
 }
 
@@ -102,6 +113,10 @@ export async function probeSu2Capabilities(
 		return unsupportedReport(selected?.solver.reason ?? "SU2_CFD executable was not found", platform, architecture);
 	}
 	const executable = selected ? located : await (hooks.canonicalizePath ?? canonicalPath)(located);
+	const [beforeExecutableFingerprint, beforeGmshFingerprint] = await Promise.all([
+		fileMetadataFingerprint(executable),
+		fileMetadataFingerprint(selected?.gmsh.path),
+	]);
 	const result = await (hooks.run ?? runCommandTreeArgv)({
 		// Official SU2 8.5.0 prints its version in help; --version is rejected.
 		args: [executable, "--help"],
@@ -150,14 +165,34 @@ export async function probeSu2Capabilities(
 		return unsupportedReport("SU2 discovery was cancelled", platform, architecture, executable, true);
 	}
 	// Manifest resolution is cheap; never reuse qualification from another
-	// platform, architecture, resolver or revision at the same executable.
+	// platform, architecture, resolver, revision, or replaced binary at the same path.
 	if (selected) {
 		const current = await select(signal);
 		if (current.revision !== selected.revision || current.solver.path !== selected.solver.path || current.gmsh.path !== selected.gmsh.path || signal?.aborted) {
 			return unsupportedReport("SU2 setup changed during discovery; check again", platform, architecture, executable, true);
 		}
 	}
-	const cacheKey = JSON.stringify([executable, version, platform, architecture, support, selected?.revision, selected?.gmsh.path]);
+	const [afterExecutableFingerprint, afterGmshFingerprint] = await Promise.all([
+		fileMetadataFingerprint(executable),
+		fileMetadataFingerprint(selected?.gmsh.path),
+	]);
+	if (
+		beforeExecutableFingerprint !== afterExecutableFingerprint
+		|| beforeGmshFingerprint !== afterGmshFingerprint
+	) {
+		return unsupportedReport("SU2 executable changed during discovery; check again", platform, architecture, executable, true);
+	}
+	const cacheKey = JSON.stringify([
+		executable,
+		beforeExecutableFingerprint,
+		version,
+		platform,
+		architecture,
+		support,
+		selected?.revision,
+		selected?.gmsh.path,
+		beforeGmshFingerprint,
+	]);
 	const cached = reportCache.get(cacheKey);
 	if (cached) return cached;
 	const report: CfdCapabilityReport = Object.freeze({

@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type {
 	RunCommandTreeArgvOptions,
 	RunCommandTreeResult,
@@ -245,5 +248,83 @@ describe("SU2 discovery", () => {
 		const report = await probeSu2Capabilities(probeHooks);
 		expect(report.support).toBe("unsupported");
 		expect(report.supportManifestRevision).toBe("current");
+	});
+
+	test("replacing a same-version SU2_CFD file in place invalidates the cached report", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "aerotui-su2-disc-"));
+		try {
+			const binary = join(dir, "SU2_CFD");
+			await writeFile(binary, "#!/bin/sh\necho 'SU2 v8.5.0'\n", { mode: 0o755 });
+			const probeHooks: Su2DiscoveryHooks = {
+				findExecutable: () => binary,
+				run: async () => commandResult("SU2 v8.5.0\n"),
+				resolveSupport: async () => ({
+					support: "diagnostic-only",
+					testedVersionRange: null,
+					manifestRevision: "manifest",
+					reasons: [],
+				}),
+				platform: "linux",
+				architecture: "x64",
+			};
+
+			const first = await probeSu2Capabilities(probeHooks);
+			const second = await probeSu2Capabilities(probeHooks);
+			expect(second).toBe(first);
+
+			// Replace the binary at the same path while reporting the same version string.
+			await writeFile(binary, "#!/bin/sh\necho 'SU2 v8.5.0 rebuilt artifact with extra bytes'\n", { mode: 0o755 });
+			const third = await probeSu2Capabilities(probeHooks);
+			expect(third.available).toBe(true);
+			expect(third.version).toBe("8.5.0");
+			expect(third).not.toBe(first);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("rejects in-place SU2_CFD or gmsh replacement during discovery", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "aerotui-su2-race-"));
+		try {
+			const solver = join(dir, "SU2_CFD");
+			const gmsh = join(dir, "gmsh");
+			await writeFile(solver, "su2-original", { mode: 0o755 });
+			await writeFile(gmsh, "gmsh-original", { mode: 0o755 });
+
+			const solverRace = await probeSu2Capabilities({
+				selectTools: async () => ({
+					revision: "absent",
+					solver: { state: "found", path: solver },
+					gmsh: { state: "found", path: gmsh },
+				}),
+				run: async () => {
+					await writeFile(solver, "su2-mutated-during-probe", { mode: 0o755 });
+					return commandResult("SU2 v8.5.0\n");
+				},
+				platform: "linux",
+				architecture: "x64",
+			});
+			expect(solverRace.available).toBe(false);
+			expect(solverRace.unsupportedReasons.join(" ")).toMatch(/changed during discovery/i);
+
+			const gmshRace = await probeSu2Capabilities({
+				selectTools: async () => ({
+					revision: "absent",
+					solver: { state: "found", path: solver },
+					gmsh: { state: "found", path: gmsh },
+				}),
+				run: async () => commandResult("SU2 v8.5.0\n"),
+				resolveSupport: async () => {
+					await writeFile(gmsh, "gmsh-mutated-during-support-check", { mode: 0o755 });
+					return { support: "diagnostic-only", testedVersionRange: null, manifestRevision: "fixture", reasons: [] };
+				},
+				platform: "linux",
+				architecture: "x64",
+			});
+			expect(gmshRace.available).toBe(false);
+			expect(gmshRace.unsupportedReasons.join(" ")).toMatch(/changed during discovery/i);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
 	});
 });
