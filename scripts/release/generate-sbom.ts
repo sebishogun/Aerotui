@@ -47,7 +47,16 @@ export interface SbomContext {
 function asScanRoots(scanRoot?: string | readonly string[]): string[] {
 	if (!scanRoot) return [];
 	const list = typeof scanRoot === "string" ? [scanRoot] : [...scanRoot];
-	return list.map((entry) => entry.replaceAll("\\", "/").replace(/\/+$/, "")).filter(Boolean);
+	const roots: string[] = [];
+	for (const entry of list) {
+		const posix = entry.replaceAll("\\", "/").replace(/\/+$/, "");
+		if (!posix) continue;
+		roots.push(posix);
+		if (/^[a-zA-Z]:\//.test(posix)) {
+			roots.push(`/${posix[0].toLowerCase()}${posix.slice(2)}`);
+		}
+	}
+	return [...new Set(roots)];
 }
 
 function normalizeScannerFileName(fileName: string, scanRoot?: string | readonly string[]): string {
@@ -105,7 +114,10 @@ export function normalizeSpdx(raw: unknown, inventory: BuildInputs, context: Sbo
 			if ((normalizedName === "" || [...expectedFiles.keys()].some(path => path.startsWith(`${normalizedName}/`))) && file.checksums.length === 1 && file.checksums[0].algorithm === "SHA1" && file.checksums[0].checksumValue === "0".repeat(40)) { removed.add(file.SPDXID); return false; }
 			throw new Error(`Unexpected scanner file: ${file.fileName}`);
 		}
-		if (!file.checksums.some(sum => sum.algorithm === "SHA256" && sum.checksumValue === expectedHash)) throw new Error(`Scanner file digest mismatch: ${file.fileName}`);
+		if (!file.checksums.some(sum => sum.algorithm === "SHA256" && sum.checksumValue === expectedHash)) {
+			const seen = file.checksums.map(sum => `${sum.algorithm}:${sum.checksumValue}`).join(", ");
+			throw new Error(`Scanner file digest mismatch: ${file.fileName} (got [${seen}])`);
+		}
 		file.fileName = normalizedName;
 		if (file.fileName !== TARGETS[context.target].executable) file.comment = "Package metadata for a contributing compile input; not a loose file in the release archive.";
 		return true;
