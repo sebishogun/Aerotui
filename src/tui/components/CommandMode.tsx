@@ -39,6 +39,7 @@ import {
 	refineCurrentAirfoil,
 	smoothCurrentAirfoil,
 	runBatchPolarAnalysis,
+	runEngineValidationComparison,
 	runPolarAnalysis,
 	runQuickAnalysis,
 	selectAirfoil,
@@ -69,6 +70,7 @@ import {
 	state,
 	toggleBatchMode,
 	toggleZenMode,
+	validationReport,
 } from "../stores/appStore";
 import { saveThemePreference } from "../../config/loader";
 import {
@@ -374,6 +376,66 @@ const COMMANDS: CommandDef[] = [
 			}
 			close();
 			runPolarAnalysis();
+		},
+	},
+	{
+		name: "validate",
+		aliases: ["nfxf", "crosscheck"],
+		description: "Run live NeuralFoil vs XFOIL side-by-side validation at current conditions",
+		usage: ":validate",
+		category: "analysis",
+		action: async (_, close) => {
+			if (!state.selectedAirfoil) {
+				setStatusMessage("Select an airfoil first");
+				close();
+				return;
+			}
+			setActiveTab("analysis");
+			close();
+			await runEngineValidationComparison();
+		},
+	},
+	{
+		name: "report",
+		aliases: ["dossier"],
+		description: "Export a self-contained engineering report (HTML with inline SVG / Markdown)",
+		usage: ":report [html|md|both] [dir]",
+		category: "file",
+		hasArgs: true,
+		argHint: "html | md | both [output dir]",
+		action: async (args, close) => {
+			if (!state.selectedAirfoil) {
+				setStatusMessage("Select an airfoil first to export a report");
+				close();
+				return;
+			}
+			const rawFmt = (args[0] ?? "html").toLowerCase();
+			if (rawFmt !== "html" && rawFmt !== "md" && rawFmt !== "both") {
+				setStatusMessage("Usage: :report [html|md|both] [dir]");
+				return;
+			}
+			close();
+			try {
+				const { ensureDir, getExportDir } = await import("../../core/paths");
+				const { writeEngineeringReport } = await import("../../export/engineering-report");
+				const dir = args[1]?.trim() || getExportDir();
+				ensureDir(dir);
+				const written = await writeEngineeringReport(
+					{
+						airfoil: state.selectedAirfoil,
+						polar: state.currentPolar,
+						comparisonPolars: state.comparisonPolars,
+						validation: validationReport(),
+					},
+					dir,
+					rawFmt,
+				);
+				setStatusMessage(`Engineering report saved: ${written.join(", ")}`);
+			} catch (err) {
+				setStatusMessage(
+					`Report export failed: ${err instanceof Error ? err.message : String(err)}`,
+				);
+			}
 		},
 	},
 	{

@@ -28,6 +28,10 @@ import {
 } from "../../visualization/figure-export";
 import { polarToMatplotlibScript, polarToXlsx } from "../../visualization/dataset-export";
 import {
+	writeEngineeringReport,
+	type ReportFormat,
+} from "../../export/engineering-report";
+import {
 	closeExport,
 	exportAirfoil,
 	exportPolar,
@@ -35,22 +39,24 @@ import {
 	savePolarToVault,
 	setStatusMessage,
 	state,
+	validationReport,
 } from "../stores/appStore";
 
 // =============================================================================
 // Types
 // =============================================================================
 
-/** What gets written. "both" = polar data + figures; "airfoil" = .dat coords. */
-type Content = "both" | "data" | "figures" | "airfoil";
+/** What gets written. "both" = polar data + figures; "report" = self-contained HTML/MD dossier; "airfoil" = .dat coords. */
+type Content = "both" | "data" | "figures" | "report" | "airfoil";
 type DataFormat = "csv" | "json" | "xlsx" | "py";
 type FigFormat = "png" | "svg";
-type Field = "content" | "dataFormat" | "figFormat" | "name" | "folder" | "vault";
+type Field = "content" | "dataFormat" | "figFormat" | "reportFormat" | "name" | "folder" | "vault";
 
 const FIELDS: Field[] = [
 	"content",
 	"dataFormat",
 	"figFormat",
+	"reportFormat",
 	"name",
 	"folder",
 	"vault",
@@ -61,6 +67,7 @@ const CONTENT_HINT: Record<Content, string> = {
 	both: "polar data + 4 figures",
 	data: "polar data only",
 	figures: "4 polar figures only",
+	report: "self-contained engineering dossier (HTML+SVG / MD)",
 	airfoil: "airfoil coordinates (.dat)",
 };
 
@@ -96,6 +103,7 @@ export function ExportOverlay() {
 	);
 	const [dataFormat, setDataFormat] = createSignal<DataFormat>("csv");
 	const [figFormat, setFigFormat] = createSignal<FigFormat>("png");
+	const [reportFormat, setReportFormat] = createSignal<ReportFormat>("html");
 	const [name, setName] = createSignal(initialName);
 	const [folder, setFolder] = createSignal(getExportDir());
 	const [saveVault, setSaveVault] = createSignal(false);
@@ -104,9 +112,12 @@ export function ExportOverlay() {
 
 	const hasPolar = () => !!polar();
 	const contentOptions = (): Content[] =>
-		hasPolar() ? ["both", "data", "figures", "airfoil"] : ["airfoil"];
+		hasPolar()
+			? ["both", "report", "data", "figures", "airfoil"]
+			: ["report", "airfoil"];
 	const includesData = () => content() === "both" || content() === "data";
 	const includesFigures = () => content() === "both" || content() === "figures";
+	const includesReport = () => content() === "report";
 	const includesAirfoil = () => content() === "airfoil";
 	const isTextField = (f: Field) => f === "name" || f === "folder";
 
@@ -117,6 +128,8 @@ export function ExportOverlay() {
 				return includesData();
 			case "figFormat":
 				return includesFigures();
+			case "reportFormat":
+				return includesReport();
 			case "vault":
 				return hasPolar();
 			default:
@@ -149,6 +162,8 @@ export function ExportOverlay() {
 			);
 		} else if (f === "figFormat") {
 			setFigFormat((p) => (p === "png" ? "svg" : "png"));
+		} else if (f === "reportFormat") {
+			setReportFormat((p) => (p === "html" ? "md" : p === "md" ? "both" : "html"));
 		} else if (f === "vault" && hasPolar()) {
 			setSaveVault((p) => !p);
 		}
@@ -163,6 +178,10 @@ export function ExportOverlay() {
 			);
 		if (includesFigures() && hasPolar()) {
 			for (const id of POLAR_FIGURE_IDS) out.push(`${base}_${id}.${figFormat()}`);
+		}
+		if (includesReport() && state.selectedAirfoil) {
+			if (reportFormat() === "html" || reportFormat() === "both") out.push(`${base}_report.html`);
+			if (reportFormat() === "md" || reportFormat() === "both") out.push(`${base}_report.md`);
 		}
 		if (includesAirfoil() && state.selectedAirfoil) out.push(`${base}.dat`);
 		return out;
@@ -199,6 +218,21 @@ export function ExportOverlay() {
 			}
 			if (includesFigures() && p) {
 				written.push(...(await writePolarFigures(p, base, dir, figFormat())));
+			}
+			if (includesReport() && state.selectedAirfoil) {
+				written.push(
+					...(await writeEngineeringReport(
+						{
+							airfoil: state.selectedAirfoil,
+							polar: p,
+							comparisonPolars: state.comparisonPolars,
+							validation: validationReport(),
+						},
+						dir,
+						reportFormat(),
+						base,
+					)),
+				);
 			}
 			if (includesAirfoil() && state.selectedAirfoil) {
 				const dat = exportAirfoil("dat");
@@ -370,6 +404,13 @@ export function ExportOverlay() {
 				<text fg={labelFg("figFormat")}>{marker("figFormat")}Figure fmt </text>
 				<text fg={valueFg("figFormat")}>[ {figFormat().toUpperCase()} ]</text>
 				<text fg="#777777"> {FIGURE_NAMES} (.png / .svg)</text>
+			</box>
+
+			{/* Report format */}
+			<box flexDirection="row">
+				<text fg={labelFg("reportFormat")}>{marker("reportFormat")}Report fmt </text>
+				<text fg={valueFg("reportFormat")}>[ {reportFormat().toUpperCase()} ]</text>
+				<text fg="#777777"> HTML (inline SVG + print CSS) / Markdown / Both</text>
 			</box>
 			<box height={1} />
 

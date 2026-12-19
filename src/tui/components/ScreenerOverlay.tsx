@@ -18,7 +18,9 @@ import {
 } from "../../analysis/screener";
 import { createAirfoil } from "../../core/airfoil";
 import type { Airfoil } from "../../core/types";
+import { getPalette } from "../../config/theme";
 import { getAirfoilByIdAsync, searchAirfoilsAsync, toAirfoil } from "../../data/airfoil-database";
+import { pushConceptualWingToVsp } from "../sizing-to-vsp";
 import {
 	closeScreener,
 	selectAirfoil,
@@ -243,20 +245,25 @@ export function ScreenerOverlay(props: ScreenerOverlayProps) {
 		}
 	};
 
+	const resolveCandidateAirfoil = async (
+		candidate: ScreenedAirfoilResult,
+	): Promise<Airfoil | null> => {
+		let af: Airfoil | null =
+			props.candidates?.find((c) => c.id === candidate.id || c.name === candidate.name) ?? null;
+		if (!af) af = await getAirfoilByIdAsync(candidate.id);
+		if (!af) {
+			const hits = await searchAirfoilsAsync(candidate.name, { limit: 1 });
+			if (hits.length > 0) af = toAirfoil(hits[0]!);
+		}
+		if (!af && /^NACA\s*\d{4}$/i.test(candidate.name)) {
+			af = createAirfoil(candidate.name);
+		}
+		return af;
+	};
+
 	const loadSelectedCandidate = async (candidate: ScreenedAirfoilResult): Promise<void> => {
 		try {
-			let af: Airfoil | null =
-				props.candidates?.find((c) => c.id === candidate.id || c.name === candidate.name) ?? null;
-			if (!af) {
-				af = await getAirfoilByIdAsync(candidate.id);
-			}
-			if (!af) {
-				const hits = await searchAirfoilsAsync(candidate.name, { limit: 1 });
-				if (hits.length > 0) af = toAirfoil(hits[0]);
-			}
-			if (!af && /^NACA\s*\d{4}$/i.test(candidate.name)) {
-				af = createAirfoil(candidate.name);
-			}
+			const af = await resolveCandidateAirfoil(candidate);
 			if (!af) {
 				setErrorMsg(`Could not load airfoil "${candidate.name}"`);
 				return;
@@ -266,6 +273,29 @@ export function ScreenerOverlay(props: ScreenerOverlayProps) {
 				`Screener loaded #${candidate.rank} ${af.name} (L/Dmax=${candidate.LD_max}, CLmax=${candidate.CL_max})`,
 			);
 			closeScreener();
+		} catch (err) {
+			setErrorMsg(err instanceof Error ? err.message : String(err));
+		}
+	};
+
+	const pushSelectedCandidateToVsp = async (candidate: ScreenedAirfoilResult): Promise<void> => {
+		try {
+			const af = await resolveCandidateAirfoil(candidate);
+			if (!af) {
+				setErrorMsg(`Could not load airfoil "${candidate.name}"`);
+				return;
+			}
+			selectAirfoil(af);
+			closeScreener();
+			await pushConceptualWingToVsp({
+				name: `${af.name} Screened Wing`,
+				span: 10,
+				aspectRatio: 9,
+				taperRatio: 0.55,
+				twistDeg: -2,
+				airfoil: af,
+				sourceLabel: `Screener #${candidate.rank}`,
+			});
 		} catch (err) {
 			setErrorMsg(err instanceof Error ? err.message : String(err));
 		}
@@ -408,6 +438,11 @@ export function ScreenerOverlay(props: ScreenerOverlayProps) {
 				if (candidate) void loadSelectedCandidate(candidate);
 				return;
 			}
+			case "v": {
+				const candidate = report()?.results[resultIdx()];
+				if (candidate) void pushSelectedCandidateToVsp(candidate);
+				return;
+			}
 		}
 		if (key.sequence && /^[1-4]$/.test(key.sequence)) {
 			const preset = PRESETS[Number(key.sequence) - 1];
@@ -429,15 +464,15 @@ export function ScreenerOverlay(props: ScreenerOverlayProps) {
 			right={2}
 			bottom={1}
 			border
-			borderColor="#00d0ff"
-			backgroundColor="#0a0a1a"
+			borderColor={getPalette().borderFocused}
+			backgroundColor={getPalette().bg ?? getPalette().surface}
 			flexDirection="column"
 			padding={1}
 			zIndex={1000}
 			title=" Mission Airfoil Screener — :screen "
 		>
-			<text fg="#888888">
-				j/k move · h/l adjust · r/Enter screen · Tab results · Enter load winner · 1-4 presets · Esc close
+			<text fg={getPalette().muted}>
+				j/k move · h/l adjust · r/Enter screen · Tab results · Enter load · v push → OpenVSP · 1-4 presets · Esc close
 			</text>
 			<box height={1} />
 

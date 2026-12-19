@@ -47,10 +47,24 @@ AeroTUI is a lazygit-style terminal application for airfoil analysis and design,
   engine and settings; first run preselects NACA 2412 so `a`/`p` work
   immediately. The status bar always shows *which engine actually answered*
   (`⚙ auto→neuralfoil`, amber when the analytical fallback stepped in).
-- **Everything exports in one keystroke**: `:export xlsx` (Excel workbook),
+- **Everything exports in one keystroke**: `:report html` / `aerotui report "NACA 2412"`
+  (self-contained offline HTML5 engineering dossier with inline SVG airfoil +
+  2×2 polar charts & print CSS, or Markdown), `:export xlsx` (Excel workbook),
   `:export py` (a matplotlib script that reproduces the plots as drawn),
   `:export all` (dat + csv + xlsx + py + png figures). CLI too:
   `aerotui polar "NACA 2412" -e xfoil -o polar.xlsx`.
+- **NeuralFoil vs. XFOIL live validation** (`Shift+V` in Analysis or `:validate`):
+  runs both engines at identical $Re$/$M$/$N_{\text{crit}}$, overlays both
+  polars on every plot, and displays RMSE $C_L$, drag-count deltas, and
+  NeuralFoil confidence.
+- **Closed-loop conceptual sizing → 3D OpenVSP**: screen airfoils (`:screen`),
+  size a 3D finite wing with Prandtl LLT & ISA loads (`:wing`), or run Breguet
+  mission sizing (`:mission`), then press `v` to push the wing planform and
+  airfoil section straight into the OpenVSP 3D workspace.
+- **Reactive themes & Zen maximize**: cycle 6 curated themes live with `Ctrl+T`,
+  `:theme`, or Settings (`aero-dark`, transparent `terminal-native` for
+  Ghostty/Omarchy, `catppuccin-mocha`, `tokyo-night`, `gruvbox-dark`, `light`);
+  press `z` (or `:zen`) to maximize the center plot/3D/Chat viewport full-width.
 - **Figure Studio** (`Shift+F`): style the four headline plots with the
   keyboard — colors, labels, axis limits, dpi — watch the board update live
   in the terminal, then export exactly what you see.

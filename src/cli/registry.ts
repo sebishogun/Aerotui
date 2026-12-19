@@ -463,6 +463,16 @@ export const CLI_COMMANDS: CliCommand[] = [
 		summary: "Render an STL mesh (e.g. an OpenVSP export) as a terminal wireframe",
 		usage: ["aerotui wireframe wing.stl"],
 	},
+	{
+		name: "report",
+		display: "report <airfoil>",
+		summary: "Generate a self-contained HTML (inline SVG) or Markdown engineering report",
+		usage: [
+			"--format <html|md|both>  Output format (default: html)",
+			"aerotui report \"NACA 2412\" -r 1e6 -o naca2412_report.html",
+			"aerotui report \"NACA 0012\" --format md --validate -o report.md",
+		],
+	},
 ];
 
 /** Render the Commands: help section from the registry. */

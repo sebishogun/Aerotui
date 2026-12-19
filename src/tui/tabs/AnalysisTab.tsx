@@ -30,6 +30,7 @@ import {
 	openAlphaDist,
 	openFigureStudio,
 	removePolarFromComparison,
+	runEngineValidationComparison,
 	setAlphaRange,
 	setEngine,
 	setInputMode,
@@ -41,6 +42,10 @@ import {
 	setViscousMode,
 	state,
 	toggleShowAllPoints,
+	validationNotice,
+	validationReport,
+	validationRequestTick,
+	validationRunning,
 } from "../stores/appStore";
 
 // =============================================================================
@@ -488,8 +493,19 @@ export function AnalysisTab() {
 	const displaySettings = () => state.polarDisplaySettings;
 	const comparisonPolars = () => state.comparisonPolars;
 
-	const [viewMode, setViewMode] = createSignal<"table" | "compare">("table");
+	const [viewMode, setViewMode] = createSignal<"table" | "compare" | "validate">("table");
 	const [selectedCompareIdx, setSelectedCompareIdx] = createSignal(0);
+
+	// Switch to the validation dashboard automatically when :validate triggers a run
+	let lastSeenValidationTick = validationRequestTick();
+	createEffect(() => {
+		const tick = validationRequestTick();
+		if (tick !== lastSeenValidationTick) {
+			lastSeenValidationTick = tick;
+			setPlotIdx(0);
+			setViewMode("validate");
+		}
+	});
 
 	// Center view: 0 = data (table/compare), 1.. = polar plots drawn as graphics.
 	const [plotIdx, setPlotIdx] = createSignal(0);
@@ -621,7 +637,21 @@ export function AnalysisTab() {
 		if (state.inputMode) return;
 
 		if (key.name === "c" && !key.shift) {
-			setViewMode(viewMode() === "table" ? "compare" : "table");
+			setViewMode(viewMode() === "compare" ? "table" : "compare");
+			return;
+		}
+
+		// Shift+V — live NeuralFoil vs XFOIL side-by-side validation view
+		if ((key.name === "v" && key.shift) || key.name === "V") {
+			setPlotIdx(0);
+			if (viewMode() === "validate" && validationReport() && !validationRunning()) {
+				void runEngineValidationComparison();
+			} else {
+				setViewMode("validate");
+				if (!validationReport() && !validationRunning() && airfoil()) {
+					void runEngineValidationComparison();
+				}
+			}
 			return;
 		}
 
@@ -730,16 +760,42 @@ export function AnalysisTab() {
 				<box flexDirection="row" justifyContent="space-between">
 					<box flexDirection="row" gap={2}>
 						<text fg={palette().secondary} attributes={TextAttributes.BOLD}>
-							{viewMode() === "table" ? (compact() ? "Polar" : "Polar Analysis") : "Comparison"}
+							{viewMode() === "table"
+								? compact()
+									? "Polar"
+									: "Polar Analysis"
+								: viewMode() === "compare"
+									? "Comparison"
+									: "NF vs XFOIL Validation"}
 							{polar() && viewMode() === "table" ? ` - ${polar()?.airfoil.name}` : ""}
 						</text>
 						<Show when={comparisonPolars().length > 0}>
 							<text fg={palette().warning}>({comparisonPolars().length} comparing)</text>
 						</Show>
 					</box>
-					<text fg={palette().dim}>
-						{compact() ? "c: compare" : viewMode() === "table" ? "[c]ompare [+]add [z]en" : "[c]table [-]remove [X]clear"}
-					</text>
+					<box flexDirection="row" gap={1}>
+						<text
+							fg={viewMode() === "validate" ? palette().primary : palette().dim}
+							onMouseDown={() => {
+								setPlotIdx(0);
+								setViewMode("validate");
+								if (!validationReport() && !validationRunning() && airfoil()) {
+									void runEngineValidationComparison();
+								}
+							}}
+						>
+							[V]alidate
+						</text>
+						<text fg={palette().dim}>
+							{compact()
+								? "c:cmp"
+								: viewMode() === "table"
+									? "[c]ompare [+]add [z]en"
+									: viewMode() === "compare"
+										? "[c]table [-]rm [X]clr"
+										: "[V]re-run [c]table [.]plots"}
+						</text>
+					</box>
 				</box>
 				<box height={1} />
 
@@ -911,6 +967,102 @@ export function AnalysisTab() {
 					</Show>
 				</Show>
 
+				{/* VALIDATION VIEW (NeuralFoil vs XFOIL side-by-side) */}
+				<Show when={!loading() && plotIdx() === 0 && viewMode() === "validate"}>
+					<Show when={validationRunning()}>
+						<text fg={palette().accent}>
+							Running NeuralFoil + XFOIL sweeps for {airfoil()?.name ?? "airfoil"}…
+						</text>
+					</Show>
+
+					<Show when={!validationRunning() && validationNotice()}>
+						<text fg={palette().warning} attributes={TextAttributes.BOLD}>
+							Validation notice:
+						</text>
+						<text fg={palette().muted}>{validationNotice()}</text>
+						<box height={1} />
+						<text fg={palette().dim}>
+							Press [V] to retry · [:setup xfoil] to check XFOIL · [c] back to polar table
+						</text>
+					</Show>
+
+					<Show when={!validationRunning() && validationReport()}>
+						{(() => {
+							const rep = validationReport()!;
+							const verdictColor =
+								rep.verdict === "excellent" || rep.verdict === "good"
+									? palette().success
+									: rep.verdict === "caution"
+										? palette().warning
+										: palette().error;
+							return (
+								<box flexDirection="column" flexGrow={1}>
+									<box flexDirection="row" gap={2}>
+										<text fg={verdictColor} attributes={TextAttributes.BOLD}>
+											● {rep.verdict.toUpperCase()}
+										</text>
+										<text fg={palette().muted}>
+											{rep.airfoilName} · Re={formatReynolds(rep.Re)} · M={rep.Mach.toFixed(2)} · {rep.matchedPoints}/{rep.nfPoints} α matched
+										</text>
+									</box>
+									<box height={1} />
+									<text fg={palette().text}>
+										RMSE CL: {rep.rmseCL.toFixed(4)} (max {rep.maxAbsDeltaCL.toFixed(4)}) · Mean |ΔCD|: {rep.meanAbsDragCounts.toFixed(1)} cts (max {rep.maxAbsDragCounts.toFixed(1)} cts)
+									</text>
+									<text fg={palette().muted}>
+										ΔCL_max: {rep.deltaCLmax !== null ? `${rep.deltaCLmax >= 0 ? "+" : ""}${rep.deltaCLmax.toFixed(3)}` : "n/a"} · ΔCD_min: {rep.deltaCDminCounts !== null ? `${rep.deltaCDminCounts >= 0 ? "+" : ""}${rep.deltaCDminCounts.toFixed(1)} cts` : "n/a"} · ΔL/D_max: {rep.deltaLDmax !== null ? `${rep.deltaLDmax >= 0 ? "+" : ""}${rep.deltaLDmax.toFixed(1)}` : "n/a"}
+										{rep.meanConfidence !== null ? ` · NF conf: ${(rep.meanConfidence * 100).toFixed(0)}%` : ""}
+									</text>
+									<box height={1} />
+									<text fg={palette().dim}>
+										{"    α   CL(NF)   CL(XF)     ΔCL   CD(NF)   CD(XF)   Δcts   Conf"}
+									</text>
+									<text fg={palette().border}>
+										{"────────────────────────────────────────────────────────────────"}
+									</text>
+									<For each={rep.points.slice(0, compact() ? 10 : 18)}>
+										{(pt) => {
+											const absCts = Math.abs(pt.deltaDragCounts);
+											const rowFg =
+												Math.abs(pt.deltaCL) <= 0.04 && absCts <= 15
+													? palette().text
+													: absCts <= 35
+														? palette().warning
+														: palette().error;
+											const confStr =
+												pt.confidence !== undefined
+													? `${(pt.confidence * 100).toFixed(0)}%`.padStart(5)
+													: "  n/a";
+											return (
+												<text fg={rowFg}>
+													{`${pt.alpha.toFixed(1).padStart(5)}  ${pt.nfCL.toFixed(3).padStart(7)}  ${pt.xfCL.toFixed(3).padStart(7)}  ${(pt.deltaCL >= 0 ? "+" : "") + pt.deltaCL.toFixed(3).padStart(6)}  ${pt.nfCD.toFixed(5).padStart(7)}  ${pt.xfCD.toFixed(5).padStart(7)}  ${((pt.deltaDragCounts >= 0 ? "+" : "") + pt.deltaDragCounts.toFixed(1)).padStart(6)}  ${confStr}`}
+												</text>
+											);
+										}}
+									</For>
+									<Show when={rep.points.length > (compact() ? 10 : 18)}>
+										<text fg={palette().dim}>
+											... {rep.points.length - (compact() ? 10 : 18)} more points (press . to inspect overlaid plots or :report to export all)
+										</text>
+									</Show>
+								</box>
+							);
+						})()}
+					</Show>
+
+					<Show when={!validationRunning() && !validationReport() && !validationNotice()}>
+						<text fg={palette().muted}>NeuralFoil vs. XFOIL Cross-Validation</text>
+						<box height={1} />
+						<text fg={palette().dim}>
+							Runs both solvers at identical Re, Mach, Ncrit &amp; α range, overlays curves on all polar plots, and reports ΔCL / ΔCD (drag counts) / NF confidence.
+						</text>
+						<box height={1} />
+						<text fg={palette().secondary}>
+							Press [V] (Shift+V) or run :validate to start
+						</text>
+					</Show>
+				</Show>
+
 				{/* PLOT VIEW (center) */}
 				<Show when={!loading() && plotIdx() > 0}>
 					<box
@@ -954,9 +1106,56 @@ export function AnalysisTab() {
 		results: (
 			<box padding={1} flexDirection="column">
 				<text fg={palette().secondary} attributes={TextAttributes.BOLD}>
-					{viewMode() === "table" ? "Characteristics" : "Legend"}
+					{viewMode() === "table"
+						? "Characteristics"
+						: viewMode() === "compare"
+							? "Legend"
+							: "Validation Summary"}
 				</text>
 				<box height={1} />
+
+				<Show when={viewMode() === "validate"}>
+					<Show
+						when={validationReport()}
+						fallback={
+							<box flexDirection="column">
+								<text fg={palette().muted}>No validation run yet</text>
+								<box height={1} />
+								<text fg={palette().dim}>[V] Run NF vs XFOIL</text>
+								<text fg={palette().dim}>[:validate] Command</text>
+							</box>
+						}
+					>
+						{(() => {
+							const rep = validationReport()!;
+							return (
+								<box flexDirection="column">
+									<text fg={palette().primary} attributes={TextAttributes.BOLD}>
+										Verdict: {rep.verdict.toUpperCase()}
+									</text>
+									<box height={1} />
+									<text fg={palette().text}>Matched: {rep.matchedPoints}/{rep.nfPoints} pts</text>
+									<text fg={palette().muted}>Coverage: {rep.xfoilCoveragePct.toFixed(0)}%</text>
+									<box height={1} />
+									<text fg={palette().text}>RMSE CL: {rep.rmseCL.toFixed(4)}</text>
+									<text fg={palette().text}>Mean |ΔCD|: {rep.meanAbsDragCounts.toFixed(1)} cts</text>
+									<text fg={palette().text}>RMSE CM: {rep.rmseCM.toFixed(4)}</text>
+									<text fg={palette().muted}>Mean |ΔL/D|: {rep.meanAbsDeltaLD.toFixed(1)}</text>
+									<Show when={rep.meanConfidence !== null}>
+										<box height={1} />
+										<text fg={palette().secondary}>
+											NF Conf: {(rep.meanConfidence! * 100).toFixed(0)}% (min {(rep.minConfidence! * 100).toFixed(0)}%)
+										</text>
+									</Show>
+									<box flexGrow={1} />
+									<text fg={palette().dim}>[.] Overlay plots</text>
+									<text fg={palette().dim}>[V] Re-run check</text>
+									<text fg={palette().dim}>[:report] Export HTML</text>
+								</box>
+							);
+						})()}
+					</Show>
+				</Show>
 
 				<Show when={viewMode() === "table"}>
 					<Show when={polarInfo()}>

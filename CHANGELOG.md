@@ -6,6 +6,30 @@ All notable changes to AeroTUI are documented here. This project follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-19
+
+### Added
+- **SolidJS Reactive Theme Engine & 6 Curated Palettes (`src/config/theme.ts`, `src/config/loader.ts`):**
+  - Live-reactive themes (`aero-dark`, `terminal-native` with transparent background for Ghostty/Kitty/Omarchy, `catppuccin-mocha`, `tokyo-night`, `gruvbox-dark`, and `light`) with `config.toml` persistence, `SettingsOverlay` live preview, `:theme [name]` command, and `Ctrl+T` cycling.
+- **TUI Ergonomics & Laptop-Screen UX:**
+  - Clickable `TabBar` tabs, clickable `StatusBar` chips (mode/panel toggle, engine cycle, ZEN badge, `:` command palette, `?` help), and clickable Analysis plot pills.
+  - Progressive laptop-friendly `StatusBar` breakpoints keeping active airfoil and solver visible down to ~92–105 columns.
+  - Context-aware per-tab panel titles (`Airfoils` / `Preview` / `Quick Metrics`, `Conditions` / `Polar Plots` / `Polar Summary`, etc.).
+  - **Zen / Maximize mode (`z` / `:zen`)** expanding the center Main viewport to 100% terminal width with automatic `layoutEpoch` redraws for Kitty/Sixel plots and 3D viewports.
+- **Live NeuralFoil vs. XFOIL Side-by-Side Validation (`Shift+V` in Analysis / `:validate`):**
+  - Runs NeuralFoil and XFOIL at identical flow conditions (never substituting fallback estimates for XFOIL), overlays both polars across all charts, and reports RMSE $C_L$, mean $|\Delta C_D|$ in drag counts, $\Delta C_{L,\max}$, $\Delta(L/D)_{\max}$, NeuralFoil confidence, and agreement verdict.
+- **Self-Contained Engineering Report Export (`e` → `report`, `:report [html|md|both]`, `aerotui report <airfoil>`):**
+  - Generates offline single-file HTML5 engineering dossiers (zero external CDNs, print-ready CSS, inline SVG airfoil contour + 2×2 inline SVG polar charts, full polar table, optional NF-vs-XFOIL validation deltas, strict HTML escaping) and Markdown reports.
+- **Closed-Loop Conceptual Sizing → OpenVSP 3D Wing Handoff (`v` in `:wing`, `:mission`, and `:screen`):**
+  - Derives exact trapezoidal wing chords and airfoil `.dat` cross-sections, builds a 3D wing directly in OpenVSP (Python API or `vspscript`), or loads an honest parametric 3D wireframe preview in the VSP tab when OpenVSP is not installed.
+
+### Changed
+- **Upgraded OpenTUI runtime to `@opentui/core@0.9.19` and `@opentui/solid@0.9.19`** (Zig `0.17.1`, differential rendering, native `ScrollBox`, native streaming Markdown; zero CVEs across 239 resolved packages; upstream absorbed `#413` combining-grapheme joining, trimming AeroTUI's native patches to 2 minimal verified diffs).
+- **Maintainability refactor:** extracted `AnalysisTab` and `AnalysisSettingsPanel` out of `src/tui/App.tsx` into `src/tui/tabs/AnalysisTab.tsx` (reducing `App.tsx` from 1,856 to 736 lines) and added shared reactive themed UI primitives in `src/tui/components/ui.tsx`.
+
+### Fixed
+- Resolved OpenTUI `0.9.19` `ScrollBox` `defaultFocusable` focus capture on `scrollX={false}` panels (`VaultTab`, `LearnOverlay`), microtask deferred focus in shared note editors (`SnapshotNoteEditor`, `VaultTab`, `LearnOverlay`), and `OutputBusy` buffer-lease races in golden frame captures.
+
 ## [1.1.0] - 2026-12-19
 
 ### Added

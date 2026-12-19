@@ -6,6 +6,12 @@
 import { batch, createSignal } from "solid-js";
 import { createStore, unwrap } from "solid-js/store";
 import { getAnalysisService } from "../../analysis";
+import {
+	runEngineValidation,
+	type EngineValidationDeps,
+	type EngineValidationOutcome,
+	type EngineValidationReport,
+} from "../../analysis/engine-validation";
 import { logError } from "../logger";
 import { XfoilWrapper } from "../../analysis/xfoil/wrapper";
 import { exportAirfoilDat } from "../../core/airfoil";
@@ -122,6 +128,19 @@ const [displayState, setDisplayState] = createStore<DisplayState>({
 // image stays at its old position when the window is resized or maximised.
 const [layoutEpoch, setLayoutEpochInternal] = createSignal(0);
 export { layoutEpoch };
+
+// NeuralFoil vs. XFOIL side-by-side validation state
+const [validationReport, setValidationReport] = createSignal<EngineValidationReport | null>(null);
+const [validationNotice, setValidationNotice] = createSignal<string | null>(null);
+const [validationRunning, setValidationRunning] = createSignal(false);
+const [validationRequestTick, setValidationRequestTick] = createSignal(0);
+export {
+	validationReport,
+	setValidationReport,
+	validationNotice,
+	validationRunning,
+	validationRequestTick,
+};
 /**
  * Central overlay bookkeeping — THE place that knows which overlays block the
  * keyboard. Both predicates derive from the existing state booleans (no second
@@ -712,6 +731,73 @@ export function toggleZenMode(): boolean {
 	return next;
 }
 
+/**
+ * Run live NeuralFoil vs. XFOIL side-by-side validation at the active flow
+ * conditions. Publishes NeuralFoil as `currentPolar`, overlays XFOIL in
+ * `comparisonPolars` so all polar plots display both curves together, and
+ * populates `validationReport` (or `validationNotice` if XFOIL is unavailable).
+ */
+export async function runEngineValidationComparison(
+	deps?: EngineValidationDeps,
+): Promise<EngineValidationOutcome | null> {
+	const airfoil = state.selectedAirfoil;
+	if (!airfoil) {
+		setStatusMessage("Select an airfoil first to run NeuralFoil vs XFOIL validation");
+		return null;
+	}
+	const context = captureAnalysisContext();
+	const s = state.analysisSettings;
+	setValidationRunning(true);
+	setValidationNotice(null);
+	setValidationRequestTick((t) => t + 1);
+	setStatusMessage(`Validating NeuralFoil vs XFOIL for ${airfoil.name} (Re=${s.Re.toExponential(0)})…`);
+	try {
+		const outcome = await runEngineValidation(
+			airfoil,
+			{
+				Re: s.Re,
+				Mach: s.Mach,
+				Ncrit: s.Ncrit,
+				alphaMin: s.alphaMin,
+				alphaMax: s.alphaMax,
+				alphaStep: s.alphaStep,
+				xtrTop: s.xtrTop,
+				xtrBot: s.xtrBot,
+			},
+			deps,
+		);
+		if (context && !isAnalysisContextCurrent(context)) {
+			return outcome;
+		}
+		if (outcome.nfPolar) {
+			setState("currentPolar", outcome.nfPolar);
+		}
+		if (outcome.ok && outcome.report && outcome.xfPolar) {
+			const taggedXf = {
+				...outcome.xfPolar,
+				airfoil: {
+					...outcome.xfPolar.airfoil,
+					name: `${outcome.xfPolar.airfoil.name} (XFOIL)`,
+				},
+			};
+			setState("comparisonPolars", [taggedXf]);
+			setValidationReport(outcome.report);
+			setValidationNotice(null);
+			setStatusMessage(
+				`NF vs XFOIL: ${outcome.report.verdict.toUpperCase()} · RMSE CL=${outcome.report.rmseCL.toFixed(3)} · |ΔCD|=${outcome.report.meanAbsDragCounts.toFixed(1)} cts (${outcome.report.matchedPoints} pts)`,
+			);
+		} else {
+			setValidationReport(outcome.report);
+			const msg = outcome.reason ?? "NeuralFoil vs XFOIL validation incomplete";
+			setValidationNotice(msg);
+			setStatusMessage(msg);
+		}
+		return outcome;
+	} finally {
+		setValidationRunning(false);
+	}
+}
+
 /** Cycle to the next selectable analysis engine (used by clickable StatusBar chip). */
 export function cycleEngine(): EngineType {
 	const list = SELECTABLE_ENGINES;
@@ -761,6 +847,8 @@ export function selectAirfoil(airfoil: Airfoil | null): void {
 	setState("selectedAirfoil", airfoil ? structuredClone(unwrap(airfoil)) : null);
 	cancelCfdRun();
 	invalidateCfdResult();
+	setValidationReport(null);
+	setValidationNotice(null);
 	// Clear every result owned by the previous airfoil and invalidate in-flight
 	// analysis callbacks before they can publish into the new selection.
 	invalidateAnalysisOutputs();

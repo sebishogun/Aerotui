@@ -165,6 +165,9 @@ const CLI_OPTIONS = {
 			type: "string",
 			short: "o",
 		},
+		format: {
+			type: "string",
+		},
 		json: {
 			type: "boolean",
 			default: false,
@@ -3593,6 +3596,78 @@ Best (fitness ${res.best.fitness.toFixed(2)}, ${res.improvementRatio.toFixed(3)}
   CL = ${res.best.CL?.toFixed(4) ?? "—"}   CD = ${res.best.CD?.toFixed(5) ?? "—"}   L/D = ${res.best.LD?.toFixed(1) ?? "—"}   CM = ${res.best.CM?.toFixed(4) ?? "—"}
 
 Use -o <file>.dat to save the optimized geometry.`);
+		}
+	} catch (error) {
+		console.error("Error:", error instanceof Error ? error.message : error);
+		process.exit(1);
+	}
+} else if (command === "report") {
+	// Self-contained HTML (inline SVG) or Markdown aerodynamic engineering dossier.
+	const airfoilName = positionals[1];
+	if (!airfoilName) {
+		console.error('Error: Usage: aerotui report "NACA 2412" [-r 1e6] [--format html|md|both] [-o report.html]');
+		process.exit(1);
+	}
+	const fmt = (values.format ?? "html").toLowerCase();
+	if (fmt !== "html" && fmt !== "md" && fmt !== "both") {
+		console.error(`Error: Unknown --format "${values.format}" (valid: html, md, both)`);
+		process.exit(1);
+	}
+	try {
+		const { createAirfoil } = await import("../core/airfoil");
+		const { generatePolar } = await import("../analysis/router");
+		const { runEngineValidation } = await import("../analysis/engine-validation");
+		const {
+			buildEngineeringReportHtml,
+			buildEngineeringReportMarkdown,
+			writeEngineeringReport,
+		} = await import("../export/engineering-report");
+		const { ensureDir, getExportDir } = await import("../core/paths");
+
+		const airfoil = createAirfoil(airfoilName);
+		const Re = values.re ? parseNumber(values.re, 1e6) : 1e6;
+		const Mach = values.mach ? parseNumber(values.mach, 0) : 0;
+		const Ncrit = values.ncrit ? parseNumber(values.ncrit, 9) : 9;
+		const alphaStart = values["alpha-start"] ? parseNumber(values["alpha-start"], -4) : -4;
+		const alphaEnd = values["alpha-end"] ? parseNumber(values["alpha-end"], 14) : 14;
+		const alphaStep = values["alpha-step"] ? parseNumber(values["alpha-step"], 1) : 1;
+		const engine = (values.engine as EngineType | undefined) ?? "auto";
+
+		const polar = await generatePolar(
+			airfoil,
+			{ start: alphaStart, end: alphaEnd, step: alphaStep },
+			Re,
+			{ Mach, Ncrit, engine },
+		);
+
+		let validation = null;
+		if (values.validate) {
+			const valOut = await runEngineValidation(airfoil, {
+				Re,
+				Mach,
+				Ncrit,
+				alphaMin: alphaStart,
+				alphaMax: alphaEnd,
+				alphaStep,
+			});
+			if (valOut.ok && valOut.report) validation = valOut.report;
+		}
+
+		const reportInput = { airfoil, polar, validation };
+		if (values.output && fmt !== "both") {
+			const content =
+				fmt === "md"
+					? buildEngineeringReportMarkdown(reportInput)
+					: buildEngineeringReportHtml(reportInput);
+			await Bun.write(values.output, content);
+			console.log(`Wrote ${fmt.toUpperCase()} engineering report → ${values.output}`);
+		} else {
+			const outDir = values.output || getExportDir();
+			ensureDir(outDir);
+			const files = await writeEngineeringReport(reportInput, outDir, fmt);
+			for (const f of files) {
+				console.log(`Wrote engineering report → ${f}`);
+			}
 		}
 	} catch (error) {
 		console.error("Error:", error instanceof Error ? error.message : error);
