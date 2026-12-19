@@ -9,6 +9,7 @@ import { useRenderer, useTerminalDimensions } from "@opentui/solid";
 import type { TabId } from "../../core/types";
 import { closeHelp, state } from "../stores/appStore";
 import { getPalette } from "../../config/theme";
+import { themedScrollbarOptions } from "./ui";
 
 // =============================================================================
 // Keybinding Data
@@ -493,7 +494,7 @@ export function HelpOverlay() {
 				border={["right"]}
 				flexDirection="column"
 			>
-				<scrollbox id="help-nav-scroll" flexGrow={1} paddingTop={1}>
+				<scrollbox id="help-nav-scroll" flexGrow={1} minHeight={0} scrollX={false} focusable={false} paddingTop={1} contentOptions={{ paddingRight: 1 }} verticalScrollbarOptions={themedScrollbarOptions()}>
 					<For each={KEYBINDINGS}>
 						{(group, index) => (
 							<box
@@ -523,7 +524,7 @@ export function HelpOverlay() {
 			</box>
 
 				{/* Keybindings list */}
-				<scrollbox ref={(value: ScrollBoxRenderable) => { contentScroll = value; }} flexGrow={1} paddingLeft={2} paddingRight={2} paddingTop={1}>
+				<scrollbox ref={(value: ScrollBoxRenderable) => { contentScroll = value; }} flexGrow={1} minHeight={0} scrollX={false} focusable={false} paddingLeft={2} paddingRight={2} paddingTop={1} verticalScrollbarOptions={themedScrollbarOptions()}>
 					<box flexDirection="column">
 						<text fg="#00ff00" attributes={TextAttributes.BOLD}>
 							{KEYBINDINGS[activeSection()].title} Keybindings

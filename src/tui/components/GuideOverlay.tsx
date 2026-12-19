@@ -8,6 +8,7 @@ import { For, Show } from "solid-js";
 import type { TabId } from "../../core/types";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { closeGuide, state } from "../stores/appStore";
+import { themedScrollbarOptions } from "./ui";
 
 interface PanelGuide {
 	title: string;
@@ -170,7 +171,7 @@ export function GuideOverlay() {
 			</box>
 
 			{/* Content */}
-			<scrollbox flexGrow={1} paddingLeft={2} paddingRight={2} paddingTop={1}>
+			<scrollbox flexGrow={1} minHeight={0} scrollX={false} focusable={false} paddingLeft={2} paddingRight={2} paddingTop={1} verticalScrollbarOptions={themedScrollbarOptions()}>
 				<box flexDirection="column">
 					<text fg="#888888" attributes={TextAttributes.BOLD}>
 						WHAT IT IS

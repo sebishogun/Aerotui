@@ -6,7 +6,7 @@
  * - Category filtering with 'c' key
  */
 
-import { TextAttributes } from "@opentui/core";
+import { type ScrollBoxRenderable, TextAttributes } from "@opentui/core";
 import { useTerminalDimensions } from "@opentui/solid";
 import {
 	Index,
@@ -16,8 +16,11 @@ import {
 	createMemo,
 	createResource,
 	createSignal,
+	untrack,
 } from "solid-js";
+import { getPalette } from "../../config/theme";
 import type { Airfoil } from "../../core/types";
+import { themedScrollbarOptions } from "./ui";
 import {
 	ensureDatabaseInitialized,
 	getAirfoilDatabase,
@@ -79,29 +82,35 @@ export function AirfoilBrowser(props: AirfoilBrowserProps = {}) {
 		null,
 	);
 	const [searchMode, setSearchMode] = createSignal(false);
-	const [scrollOffset, setScrollOffset] = createSignal(0);
+	const [scrollRow, setScrollRow] = createSignal(0);
+	const [viewportRows, setViewportRows] = createSignal(20);
 	const [categoryIndex, setCategoryIndex] = createSignal(0); // 0 = "all"
+	let listScroll: ScrollBoxRenderable | undefined;
+	const palette = () => getPalette();
 
-	// Get terminal dimensions for dynamic list height
+	// Get terminal dimensions for shared width truncation & initial height fallback
 	const terminalDimensions = useTerminalDimensions();
 
-	// Calculate visible items dynamically based on terminal height
-	// Overhead: tab bar (3) + status bar (1) + panel borders (2) + search box (3) + footer (1) + scroll indicators (2)
-	const OVERHEAD_ROWS = 12;
 	const ITEM_HEIGHT = 2;
-	const visibleItemCount = createMemo(() => {
-		const availableHeight = terminalDimensions().height - OVERHEAD_ROWS;
-		return Math.max(5, Math.floor(availableHeight / ITEM_HEIGHT));
+	const OVERSCAN = 2;
+	const syncViewportRows = () => {
+		const h = listScroll?.viewport.height ?? 0;
+		if (h > 0 && h !== viewportRows()) {
+			setViewportRows(h);
+		}
+	};
+	const effectiveViewportRows = createMemo(() => {
+		const measured = viewportRows();
+		if (measured > 0) return measured;
+		return Math.max(ITEM_HEIGHT * 5, terminalDimensions().height - 11);
 	});
+	const visibleItemCount = createMemo(() =>
+		Math.max(1, Math.floor(effectiveViewportRows() / ITEM_HEIGHT)),
+	);
 	const maxDisplayNameLength = createMemo(() => {
 		const panelCols = Math.floor(terminalDimensions().width * 0.25);
 		return Math.max(8, panelCols - 14);
 	});
-
-	// Stable array of slot indices for <Index> — only changes when count changes
-	const visibleSlots = createMemo(() =>
-		Array.from({ length: visibleItemCount() }, (_, i) => i),
-	);
 
 	// Async load all airfoils from database. Keyed on airfoilLibraryEpoch so saving
 	// a refined/edited airfoil re-queries and it appears in the list immediately.
@@ -230,31 +239,98 @@ export function AirfoilBrowser(props: AirfoilBrowserProps = {}) {
 		});
 	});
 
-	// Auto-scroll to keep selected item visible (without centering)
+	// Virtualized window driven by the native ScrollBox's real scroll position.
+	// Top + bottom spacers keep total content height === displayList().length * ITEM_HEIGHT
+	// so OpenTUI's native scrollbar has an accurate proportional thumb, responds to
+	// mouse wheel / track clicks / thumb drags, and mounts only O(viewport) nodes.
+	const windowStart = createMemo(() => {
+		const listLen = displayList().length;
+		const vpRows = effectiveViewportRows();
+		const maxScroll = Math.max(0, listLen * ITEM_HEIGHT - vpRows);
+		const clamped = Math.max(0, Math.min(scrollRow(), maxScroll));
+		return Math.max(0, Math.floor(clamped / ITEM_HEIGHT) - OVERSCAN);
+	});
+
+	const renderedCount = createMemo(() => {
+		const listLen = displayList().length;
+		const start = windowStart();
+		const maxSlots = Math.ceil(effectiveViewportRows() / ITEM_HEIGHT) + OVERSCAN * 2 + 1;
+		return Math.max(0, Math.min(listLen - start, maxSlots));
+	});
+
+	const windowSlots = createMemo(() =>
+		Array.from({ length: renderedCount() }, (_, i) => i),
+	);
+
+	const topSpacerHeight = () => windowStart() * ITEM_HEIGHT;
+	const bottomSpacerHeight = () =>
+		Math.max(0, (displayList().length - windowStart() - renderedCount()) * ITEM_HEIGHT);
+
+	let scrollIntentGen = 0;
+	let lastProgrammaticTarget = 0;
+	let initialLayoutSynced = false;
+
+	const scrollSelectionIntoView = (index: number, listLen: number) => {
+		const vpRows = listScroll?.viewport.height || untrack(effectiveViewportRows);
+		const maxScroll = Math.max(0, listLen * ITEM_HEIGHT - vpRows);
+		const currentTop = Math.max(
+			0,
+			Math.min(listScroll ? listScroll.scrollTop : untrack(scrollRow), maxScroll),
+		);
+		const itemTop = index * ITEM_HEIGHT;
+		const itemBottom = itemTop + ITEM_HEIGHT;
+
+		let target = currentTop;
+		if (itemBottom > currentTop + vpRows) {
+			// Snap to an item boundary so the top row never splits an airfoil in half
+			target = Math.ceil((itemBottom - vpRows) / ITEM_HEIGHT) * ITEM_HEIGHT;
+		}
+		if (itemTop < target) {
+			target = itemTop;
+		}
+		target = Math.max(0, Math.min(target, maxScroll));
+
+		lastProgrammaticTarget = target;
+		scrollIntentGen += 1;
+		if (listScroll && listScroll.scrollTop !== target) {
+			listScroll.scrollTo(target);
+		}
+		if (untrack(scrollRow) !== target) {
+			setScrollRow(target);
+		}
+	};
+
+	const handleNativeScrollChange = (position: number) => {
+		const next = Math.max(0, Math.round(position));
+		if (next !== lastProgrammaticTarget) {
+			// User manually scrolled via wheel/track/thumb — cancel any pending programmatic snap
+			scrollIntentGen += 1;
+		}
+		if (next !== untrack(scrollRow)) {
+			setScrollRow(next);
+		}
+	};
+
+	// Auto-scroll native ScrollBox to keep keyboard-selected item visible
 	createEffect(() => {
 		const index = selectedIndex();
 		const listLen = displayList().length;
-		const visible = visibleItemCount();
-		const offset = scrollOffset();
-
-		let newOffset = offset;
-
-		// Scroll down if cursor goes below visible area
-		if (index >= offset + visible) {
-			newOffset = index - visible + 1;
+		if (listLen === 0) {
+			lastProgrammaticTarget = 0;
+			scrollIntentGen += 1;
+			setScrollRow(0);
+			listScroll?.scrollTo(0);
+			return;
 		}
-		// Scroll up if cursor goes above visible area
-		if (index < offset) {
-			newOffset = index;
-		}
-
-		// Clamp to valid range
-		const maxOffset = Math.max(0, listLen - visible);
-		newOffset = Math.max(0, Math.min(newOffset, maxOffset));
-
-		if (newOffset !== offset) {
-			setScrollOffset(newOffset);
-		}
+		scrollSelectionIntoView(index, listLen);
+		const gen = scrollIntentGen;
+		// Re-verify once layout settles (e.g. async DB load or filter change),
+		// unless the user manually scrolled in the meantime.
+		listScroll?.afterLayout(() => {
+			syncViewportRows();
+			if (gen !== scrollIntentGen) return;
+			scrollSelectionIntoView(untrack(selectedIndex), untrack(() => displayList().length));
+		});
 	});
 
 	// Enter/exit search mode - notify store to block panel navigation
@@ -346,6 +422,22 @@ export function AirfoilBrowser(props: AirfoilBrowserProps = {}) {
 			case "k":
 			case "up":
 				setIndexClamped(selectedIndex() - 1);
+				break;
+
+			case "pagedown":
+				setIndexClamped(selectedIndex() + Math.max(1, visibleItemCount()));
+				break;
+
+			case "pageup":
+				setIndexClamped(selectedIndex() - Math.max(1, visibleItemCount()));
+				break;
+
+			case "home":
+				setIndexClamped(0);
+				break;
+
+			case "end":
+				setIndexClamped(list.length - 1);
 				break;
 
 			case "g":
@@ -481,15 +573,16 @@ export function AirfoilBrowser(props: AirfoilBrowserProps = {}) {
 				{/* Search input */}
 				<box
 					height={3}
+					flexShrink={0}
 					border
-					borderColor={searchMode() ? "#00aaff" : "#333333"}
+					borderColor={searchMode() ? palette().secondary : palette().border}
 					padding={0}
 				>
 					<Show
 						when={searchMode()}
 						fallback={
 							<box paddingLeft={1}>
-								<text fg="#666666">
+								<text fg={palette().muted}>
 									{isSearching() ? `Filter: ${query()}` : "/ to search..."}
 								</text>
 							</box>
@@ -503,92 +596,118 @@ export function AirfoilBrowser(props: AirfoilBrowserProps = {}) {
 								setQuery(value);
 								setSelectedIndex(0);
 							}}
-							cursorColor="#00aaff"
+							cursorColor={palette().secondary}
 						/>
 					</Show>
 				</box>
 
-				{/* Scroll indicator (top) */}
-				<Show when={scrollOffset() > 0}>
-					<box height={1} justifyContent="center">
-						<text fg="#555555">^ {scrollOffset()} more</text>
-					</box>
-				</Show>
-
-				{/* Airfoil list */}
+				{/* Airfoil list (native ScrollBox + virtualized top/bottom spacers) */}
 				<scrollbox
+					id="airfoil-browser-scroll"
+					ref={(node: ScrollBoxRenderable) => {
+						listScroll = node;
+						syncViewportRows();
+					}}
 					flexGrow={1}
-					scrollbarOptions={{ visible: true }}
+					minHeight={0}
+					scrollX={false}
+					focusable={false}
+					onSizeChange={() => {
+						syncViewportRows();
+						if (!initialLayoutSynced) {
+							initialLayoutSynced = true;
+							const listLen = untrack(() => displayList().length);
+							if (listLen > 0) {
+								scrollSelectionIntoView(untrack(selectedIndex), listLen);
+							}
+						}
+					}}
+					verticalScrollbarOptions={themedScrollbarOptions({
+						onChange: handleNativeScrollChange,
+					})}
 					horizontalScrollbarOptions={{ visible: false }}
 				>
-					<box flexDirection="column">
-						<Index each={visibleSlots()}>
+					<box flexDirection="column" width="100%">
+						<Show when={topSpacerHeight() > 0}>
+							<box height={topSpacerHeight()} flexShrink={0} />
+						</Show>
+
+						<Index each={windowSlots()}>
 							{(_, slotIndex) => (
 								<AirfoilListItem
-									getAirfoil={() => displayList()[scrollOffset() + slotIndex]}
-									getGlobalIndex={() => scrollOffset() + slotIndex}
+									getAirfoil={() => displayList()[windowStart() + slotIndex]}
+									getGlobalIndex={() => windowStart() + slotIndex}
 									getSelectedIndex={selectedIndex}
 									getLockedId={lockedAirfoilId}
 									getBatchSelected={() =>
 										isBatchSelected(
-											displayList()[scrollOffset() + slotIndex]?.id ?? "",
+											displayList()[windowStart() + slotIndex]?.id ?? "",
 										)
 									}
 									batchMode={batchState.batchMode}
 									getMaxDisplayNameLength={maxDisplayNameLength}
+									onClick={() => {
+										const idx = windowStart() + slotIndex;
+										const airfoil = displayList()[idx];
+										if (!airfoil) return;
+										setIndexClamped(idx);
+										if (batchState.batchMode) {
+											toggleBatchSelect(airfoil.id);
+										} else {
+											lockAirfoilSelection(airfoil);
+											handleTutorialEvent({ type: "selection", itemType: "airfoil" });
+										}
+									}}
 								/>
 							)}
 						</Index>
 
+						<Show when={bottomSpacerHeight() > 0}>
+							<box height={bottomSpacerHeight()} flexShrink={0} />
+						</Show>
+
 						<Show when={displayList().length === 0}>
 							<box padding={2}>
-								<text fg="#666666">No airfoils found</text>
+								<text fg={palette().muted}>No airfoils found</text>
 							</box>
 						</Show>
 					</box>
 				</scrollbox>
 
-				{/* Scroll indicator (bottom) */}
-				<Show when={scrollOffset() + visibleItemCount() < displayList().length}>
-					<box height={1} justifyContent="center">
-						<text fg="#555555">
-							v {displayList().length - scrollOffset() - visibleItemCount()}{" "}
-							more
-						</text>
-					</box>
-				</Show>
-
-				{/* Footer with count and position */}
+				{/* Footer with count and position (height=2: 1 top border + 1 text row) */}
 				<box
-					height={1}
-					borderColor="#333333"
+					height={2}
+					flexShrink={0}
+					borderColor={palette().border}
 					border={["top"]}
 					flexDirection="row"
 					justifyContent="space-between"
 				>
-					<text fg="#666666">
-						{selectedIndex() + 1}/{displayList().length}
+					<text fg={palette().muted}>
+						{displayList().length === 0 ? 0 : selectedIndex() + 1}/{displayList().length}
 						{isSearching() || currentCategory() !== "all"
 							? ` (of ${totalCount()})`
 							: ""}
 					</text>
 					<Show when={batchState.batchMode}>
-						<text fg="#ff8800" attributes={TextAttributes.BOLD}>
+						<text fg={palette().warning} attributes={TextAttributes.BOLD}>
 							BATCH:{getBatchSelectionCount()} [Space]sel [a]ll [Shift+P]run
 						</text>
 					</Show>
 					<Show when={!batchState.batchMode}>
 						<box flexDirection="row">
 							<Show when={currentCategory() !== "all"}>
-								<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+								<text fg={palette().secondary} attributes={TextAttributes.BOLD}>
 									{categoryName(currentCategory())}
 								</text>
-								<text fg="#444444"> </text>
+								<text fg={palette().dim}> </text>
 							</Show>
-							<text fg="#00aaff">[c]</text>
-							<text fg="#555555">at </text>
-							<text fg="#00aaff">[b]</text>
-							<text fg="#555555">atch</text>
+							<text fg={palette().secondary}>[c]</text>
+							<text fg={palette().dim}>{terminalDimensions().width < 95 ? " " : "at "}</text>
+							<text fg={palette().secondary}>[b]</text>
+							<Show when={terminalDimensions().width >= 95}>
+								<text fg={palette().dim}>atch</text>
+							</Show>
 						</box>
 					</Show>
 				</box>
@@ -615,6 +734,7 @@ interface AirfoilListItemProps {
 	/** Shared width-derived truncation limit */
 	getMaxDisplayNameLength: () => number;
 	batchMode?: boolean;
+	onClick?: () => void;
 }
 
 function AirfoilListItem(props: AirfoilListItemProps) {
@@ -623,20 +743,23 @@ function AirfoilListItem(props: AirfoilListItemProps) {
 	const isSelected = () => props.getGlobalIndex() === props.getSelectedIndex();
 	const isHighlighted = () => props.getLockedId() === airfoil()?.id;
 	const isBatch = () => props.getBatchSelected();
+	const palette = () => getPalette();
 
 	const bgColor = () => {
-		if (isBatch()) return "#1a3322";
-		if (isHighlighted() && isSelected()) return "#004477";
-		if (isHighlighted()) return "#003366";
-		if (isSelected()) return "#1a1a3e";
-		return "#0a0a1a";
+		const p = palette();
+		if (isBatch()) return p.highlight;
+		if (isHighlighted() && isSelected()) return p.highlight;
+		if (isHighlighted()) return p.surface;
+		if (isSelected()) return p.highlight;
+		return p.bg;
 	};
 
 	const fgColor = () => {
-		if (isBatch()) return "#00ff88";
-		if (isHighlighted()) return "#00ffff";
-		if (isSelected()) return "#ffffff";
-		return "#aaaaaa";
+		const p = palette();
+		if (isBatch()) return p.primary;
+		if (isHighlighted()) return p.secondary;
+		if (isSelected()) return p.text;
+		return p.muted;
 	};
 
 	const textAttrs = () => {
@@ -669,15 +792,23 @@ function AirfoilListItem(props: AirfoilListItemProps) {
 		<Show when={airfoil()}>
 			<box
 				height={2}
+				flexShrink={0}
 				width="100%"
 				paddingLeft={1}
 				paddingRight={1}
 				backgroundColor={bgColor()}
+				onMouseDown={props.onClick}
 			>
 				<box flexDirection="row" alignItems="center" width="100%">
 					{/* Selection indicator / checkbox */}
 					<text
-						fg={isBatch() ? "#00ff88" : isSelected() ? "#00aaff" : "#333333"}
+						fg={
+							isBatch()
+								? palette().primary
+								: isSelected() || isHighlighted()
+									? palette().secondary
+									: palette().dim
+						}
 					>
 						{indicator()}
 					</text>
@@ -691,14 +822,14 @@ function AirfoilListItem(props: AirfoilListItemProps) {
 
 					{/* Source badge */}
 					<box paddingLeft={1} flexShrink={0}>
-						<text fg="#666666">[{airfoil()?.source ?? ""}]</text>
+						<text fg={palette().dim}>[{airfoil()?.source ?? ""}]</text>
 					</box>
 				</box>
 
 				{/* Metadata line */}
 				<Show when={airfoil()?.metadata}>
 					<box paddingLeft={3} width="100%">
-						<text fg="#555555">
+						<text fg={palette().dim}>
 							t/c=
 							{((airfoil()?.metadata?.maxThickness ?? 0) * 100).toFixed(1)}%
 							{(airfoil()?.metadata?.maxCamber ?? 0) > 0

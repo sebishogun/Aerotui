@@ -15,6 +15,7 @@ import { vspLiftToDrag, vspPythonApiLabel } from "../../integrations/openvsp/typ
 
 import { TextAttributes, type BoxRenderable, type ScrollBoxRenderable } from "@opentui/core";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
+import { themedScrollbarOptions } from "../components/ui";
 import { useKeyboard, useRenderer } from "@opentui/solid";
 import {
 	For,
@@ -780,7 +781,7 @@ export function StatusView(props: {
 	return (
 		<box padding={1} flexDirection="column" flexGrow={1} minHeight={0}>
 			<text height={1} flexShrink={0} fg="#00aaff" attributes={TextAttributes.BOLD}>OpenVSP setup</text>
-			<scrollbox ref={(value: ScrollBoxRenderable) => { details = value; }} flexGrow={1} minHeight={0} scrollX={false}>
+			<scrollbox ref={(value: ScrollBoxRenderable) => { details = value; }} flexGrow={1} minHeight={0} scrollX={false} focusable={false} contentOptions={{ paddingRight: 1 }} verticalScrollbarOptions={themedScrollbarOptions()}>
 				<Show when={props.loading}>
 					<text flexShrink={0} fg="#ffaa00">Checking OpenVSP...</text>
 				</Show>
@@ -1445,7 +1446,7 @@ export function AnalyzeView(props: {
 				>
 					<box flexDirection="row" flexGrow={1} minHeight={0}>
 						{/* Left: flow conditions + controls */}
-						<scrollbox ref={(value: ScrollBoxRenderable) => { controls = value; }} width={showPlot() ? 32 : "100%"} flexShrink={0} minHeight={0} scrollX={false}>
+						<scrollbox ref={(value: ScrollBoxRenderable) => { controls = value; }} width={showPlot() ? 32 : "100%"} flexShrink={0} minHeight={0} scrollX={false} focusable={false} contentOptions={{ paddingRight: 1 }} verticalScrollbarOptions={themedScrollbarOptions()}>
        <box flexDirection="column" flexShrink={0}>
        <Show when={!showPlot() && props.results.length > 0}><text flexShrink={0} fg="#888888">Widen for plot</text></Show>
 							<text flexShrink={0}
@@ -1660,7 +1661,7 @@ export function ResultsPanel(props: {
 			</text>
 			<box height={1} flexShrink={0} />
 
-			<scrollbox ref={(value: ScrollBoxRenderable) => { details = value; }} flexGrow={1} minHeight={0} scrollX={false}>
+			<scrollbox ref={(value: ScrollBoxRenderable) => { details = value; }} flexGrow={1} minHeight={0} scrollX={false} focusable={false} contentOptions={{ paddingRight: 1 }} verticalScrollbarOptions={themedScrollbarOptions()}>
 			{/* Installation Progress in Results */}
 			<Show when={props.installProgress}>
 				<text flexShrink={0} fg="#888888">Installation:</text>

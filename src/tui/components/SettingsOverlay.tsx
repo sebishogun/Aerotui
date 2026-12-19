@@ -17,6 +17,7 @@ import {
 	setTheme,
 } from "../../config/theme";
 import { syncTerminalBackgroundForTheme } from "../terminalBackground";
+import { themedScrollbarOptions } from "./ui";
 import {
 	closeSettings,
 	setAlphaRange,
@@ -707,7 +708,7 @@ export function SettingsOverlay() {
 				</box>
 
 				{/* Right: Section content - scrollable for long content */}
-				<scrollbox flexGrow={1} minHeight={0} paddingLeft={2} contentOptions={{ flexDirection: "column" }}>
+				<scrollbox flexGrow={1} minHeight={0} scrollX={false} focusable={false} paddingLeft={2} contentOptions={{ flexDirection: "column", paddingRight: 1 }} verticalScrollbarOptions={themedScrollbarOptions()}>
 					{/* Reynolds Number */}
 					{activeSection() === "reynolds" && (
 						<box flexDirection="column">

@@ -22,6 +22,7 @@ import {
 } from "../stores/appStore";
 
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
+import { themedScrollbarOptions } from "./ui";
 
 // =============================================================================
 // Tutorial Overlay
@@ -224,8 +225,8 @@ export function TutorialList(props: {
 		backgroundColor={BG} flexDirection="column" paddingX={1} zIndex={100}>
 		<text fg="#00aaff" bg={BG} attributes={TextAttributes.BOLD} flexShrink={0}>Available Tutorials</text>
 		<text fg="#aaaaaa" bg={BG} flexShrink={0}>Browse the course path. Locked courses show what to finish first.</text>
-		<scrollbox id="tutorial-courses" ref={value => { list = value; }} flexGrow={1} minHeight={0}
-			contentOptions={{ flexDirection: "column" }}>
+		<scrollbox id="tutorial-courses" ref={value => { list = value; }} flexGrow={1} minHeight={0} scrollX={false} focusable={false}
+			contentOptions={{ flexDirection: "column", paddingRight: 1 }} verticalScrollbarOptions={themedScrollbarOptions()}>
 			<For each={entries()}>{(entry, index) => {
 				const selected = () => index() === selectedIndex();
 				const locked = () => entry.missingPrereqs.length > 0;

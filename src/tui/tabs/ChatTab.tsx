@@ -67,6 +67,7 @@ import { CHAT_INFLATE_BATCH } from "../../chat/scrollback";
 import { planJump } from "../../chat/search";
 import { ChatSearchOverlay } from "../components/ChatSearchOverlay";
 import { ChatHelpOverlay } from "../components/ChatHelpOverlay";
+import { themedScrollbarOptions } from "../components/ui";
 import { SlashMenu, filterSlashCommands } from "../components/SlashMenu";
 import {
 	type ModelArtifactRender,
@@ -578,7 +579,9 @@ export function ProviderPanel(props: {
 				flexGrow={1}
 				minHeight={0}
 				scrollX={false}
+				focusable={false}
 				contentOptions={{ paddingRight: 1 }}
+				verticalScrollbarOptions={themedScrollbarOptions()}
 			>
 			<Show when={props.detecting}>
 				<text flexShrink={0} fg="#ffaa00">Detecting...</text>
@@ -944,7 +947,8 @@ export function MainChatPanel(props: {
 				fallback={
 					<box flexDirection="column" flexGrow={1} minHeight={0}>
 						<scrollbox id="chat-setup-guide" ref={(node: ScrollBoxRenderable) => { setupScroll = node; }}
-							flexGrow={1} minHeight={0} scrollX={false} contentOptions={{ paddingRight: 1 }}>
+							flexGrow={1} minHeight={0} scrollX={false} focusable={false} contentOptions={{ paddingRight: 1 }}
+							verticalScrollbarOptions={themedScrollbarOptions({ paddingLeft: 1 })}>
 							<text flexShrink={0} fg="#ff8800" attributes={TextAttributes.BOLD}>No AI Provider Available</text>
 							<box height={1} flexShrink={0} />
 							<text flexShrink={0} fg="#00ff88" attributes={TextAttributes.BOLD}>Use an AI CLI agent</text>
@@ -1029,11 +1033,13 @@ export function MainChatPanel(props: {
 						<scrollbox
 							id={CHAT_MESSAGES_SCROLLBOX_ID}
 							flexGrow={1}
+							minHeight={0}
+							scrollX={false}
+							focusable={false}
 							stickyScroll
 							stickyStart="bottom"
-							scrollbarOptions={{ visible: false }}
+							verticalScrollbarOptions={themedScrollbarOptions({ paddingLeft: 1 })}
 							horizontalScrollbarOptions={{ visible: false }}
-							verticalScrollbarOptions={{ visible: false }}
 						>
 							<box flexDirection="column">
 								<For each={props.messages}>
@@ -1543,20 +1549,23 @@ export function ResultsPanel(props: {
 			    pushing [Workspace] onto a second line: "workspace is lower"). */}
 			<box flexDirection="row" flexShrink={0}>
 				<text
+					flexShrink={0}
 					fg={section() === "context" ? "#00aaff" : "#555555"}
 					attributes={section() === "context" ? TextAttributes.BOLD : 0}
 				>
 					[Ctx]
 				</text>
-				<text fg="#555555"> </text>
+				<text flexShrink={0} fg="#555555"> </text>
 				<text
+					flexShrink={0}
 					fg={section() === "workspace" ? "#ffaa00" : "#555555"}
 					attributes={section() === "workspace" ? TextAttributes.BOLD : 0}
 				>
 					[WS]
 				</text>
-				<text fg="#555555"> </text>
+				<text flexShrink={0} fg="#555555"> </text>
 				<text
+					flexShrink={0}
 					fg={section() === "history" ? "#00ff88" : "#555555"}
 					attributes={section() === "history" ? TextAttributes.BOLD : 0}
 				>

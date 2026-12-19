@@ -6,6 +6,7 @@ import { DEPENDENCY_CATALOG, FEATURE_CATALOG, isFeatureId, type FeatureId } from
 import { createSetupSession, isOpenFOAMSetupFeature, type SetupAdapters, type SetupView, type SetupPlan } from "../setup-session";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { closeSetup, state } from "../stores/appStore";
+import { themedScrollbarOptions } from "./ui";
 
 const FEATURES = Object.keys(FEATURE_CATALOG) as FeatureId[];
 const LABELS = { missing: "Missing", detected: "Found; not verified", "activation-required": "Activation needed",
@@ -90,8 +91,8 @@ export function SetupOverlay(props: { adapters?: SetupAdapters } = {}) {
 		<text fg={view().error ? "#ffbb77" : "#d6e0eb"} flexShrink={0}>{view().message}</text>
 		<Show when={choosing()} fallback={
 			<Show when={view().phase === "paths"} fallback={
-				<scrollbox id="setup-details" ref={value => { details = value; }} flexGrow={1} minHeight={0}
-					contentOptions={{ flexDirection: "column", paddingRight: 1 }}>
+				<scrollbox id="setup-details" ref={value => { details = value; }} flexGrow={1} minHeight={0} scrollX={false} focusable={false}
+					contentOptions={{ flexDirection: "column", paddingRight: 1 }} verticalScrollbarOptions={themedScrollbarOptions()}>
 					<Show when={view().error}><text fg="#ffbb77" flexShrink={0}>{view().error}</text></Show>
 					<Show when={view().phase === "review"} fallback={<>
 						<For each={dependencies()}>{id => <box flexDirection="column" flexShrink={0} marginBottom={1}>
@@ -138,7 +139,7 @@ export function SetupOverlay(props: { adapters?: SetupAdapters } = {}) {
 					<text fg="#8ac8ff" flexShrink={0}>Gmsh executable</text>
 					<input id="setup-gmsh-path" maxLength={4096} flexShrink={0} value={view().gmshPath} focused={!view().busy && field() === (openfoam() ? 2 : 1)}
 						onInput={value => session.setPaths(view().solverPath, value)} placeholder={openfoam() ? "Leave blank to find Gmsh on PATH" : "/path/to/gmsh"} />
-					<scrollbox id="setup-path-details" ref={value => { details = value; }} flexGrow={1} minHeight={0} contentOptions={{ flexDirection: "column", paddingRight: 1 }}>
+					<scrollbox id="setup-path-details" ref={value => { details = value; }} flexGrow={1} minHeight={0} scrollX={false} focusable={false} contentOptions={{ flexDirection: "column", paddingRight: 1 }} verticalScrollbarOptions={themedScrollbarOptions()}>
 						<text fg="#ffbb77" flexShrink={0}>{view().error ?? "Use absolute paths; paste spaces normally, without shell quotes."}</text>
 					</scrollbox>
 				</box>
