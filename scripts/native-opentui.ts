@@ -217,13 +217,13 @@ export async function prepareNative(target: ReleaseTarget, signal?: AbortSignal)
 		verifiedDownload(SOURCE, downloadsDir, signal),
 		verifiedDownload({ ...host, url: `https://ziglang.org/download/${ZIG_VERSION}/zig-${host.name}-${ZIG_VERSION}.${extension}` }, downloadsDir, signal),
 	]);
-	const zigGlobalCache = join(cache, "zig-global-cache");
-	await mkdir(zigGlobalCache, { recursive: true });
 	const totalJobs = Math.max(4, Math.min(12, availableParallelism()));
-	const jobsPerTarget = Math.max(2, Math.floor(totalJobs / uncached.length));
 
 	const builtByTarget = new Map<NativeTarget, NativeArtifact>();
-	await Promise.all(uncached.map(async ({ nativeTarget, key, directory }) => {
+	// Build targets sequentially with per-build isolated Zig caches: concurrent
+	// Zig builds sharing ZIG_GLOBAL_CACHE_DIR can race on musl/runtime artifacts
+	// and break byte-for-byte reproducibility.
+	for (const { nativeTarget, key, directory } of uncached) {
 		signal?.throwIfAborted();
 		const lock = `${directory}.lock`;
 		// Do not steal a lock based solely on age; another install may still be compiling.
@@ -235,11 +235,13 @@ export async function prepareNative(target: ReleaseTarget, signal?: AbortSignal)
 		try {
 			staging = await mkdtemp(join(cache, ".building-"));
 			await writeFile(join(lock, "owner.json"), JSON.stringify({ pid: process.pid, started: new Date().toISOString() }));
-			console.log(`[native] building ${nativeTarget} with verified Zig ${ZIG_VERSION} (-j${jobsPerTarget})`);
+			console.log(`[native] building ${nativeTarget} with verified Zig ${ZIG_VERSION} (-j${totalJobs})`);
 			const source = join(staging, "source");
 			const compiler = join(staging, "compiler");
+			const zigGlobalCache = join(staging, "zig-global-cache");
+			const zigLocalCache = join(staging, "zig-local-cache");
 			const tar = tarExecutable();
-			await mkdir(source); await mkdir(compiler);
+			await Promise.all([mkdir(source), mkdir(compiler), mkdir(zigGlobalCache), mkdir(zigLocalCache)]);
 			await Promise.all([
 				run([tar, "-xf", sourceArchive, "-C", source, "--strip-components=1"], staging, signal, 60_000),
 				run([tar, "-xf", zigArchive, "-C", compiler, "--strip-components=1"], staging, signal, 60_000),
@@ -255,11 +257,11 @@ export async function prepareNative(target: ReleaseTarget, signal?: AbortSignal)
 			await run([tar, "-xzf", join(native, "src/vendor/zig-deps.tar.gz"), "-C", join(native, "zig-deps")], staging, signal, 60_000);
 			const zig = join(compiler, process.platform === "win32" ? "zig.exe" : "zig");
 			await run(
-				[zig, "build", "-Doptimize=ReleaseFast", `-Dlibrary-target=${NATIVE_TARGETS[nativeTarget].zig}`, `-j${jobsPerTarget}`, "--summary", "all", ...(sdk ? [`-Dmacos-sdk=${sdk.path}`] : [])],
+				[zig, "build", "-Doptimize=ReleaseFast", `-Dlibrary-target=${NATIVE_TARGETS[nativeTarget].zig}`, `-j${totalJobs}`, "--summary", "all", ...(sdk ? [`-Dmacos-sdk=${sdk.path}`] : [])],
 				native,
 				signal,
 				600_000,
-				{ ZIG_GLOBAL_CACHE_DIR: zigGlobalCache },
+				{ ZIG_GLOBAL_CACHE_DIR: zigGlobalCache, ZIG_LOCAL_CACHE_DIR: zigLocalCache },
 			);
 			const result = join(staging, "result");
 			await mkdir(result);
@@ -276,7 +278,7 @@ export async function prepareNative(target: ReleaseTarget, signal?: AbortSignal)
 			try { if (staging) await rm(staging, { recursive: true, force: true }); }
 			finally { await rm(lock, { recursive: true, force: true }); }
 		}
-	}));
+	}
 	return entries.map((entry) => entry.cached ?? builtByTarget.get(entry.nativeTarget)!);
 }
 

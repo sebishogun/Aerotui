@@ -39,6 +39,36 @@ export function canonicalJson(value: unknown): string {
 
 export interface SbomContext {
 	version: string; sourceCommit: string; sourceDateEpoch: number; target: Target; archive: Asset;
+	/** Optional absolute staging directory passed internally by generateSbom to normalize Windows scanner paths. */
+	scanRoot?: string;
+}
+
+function normalizeScannerFileName(fileName: string, scanRoot?: string): string {
+	let normalized = fileName.replaceAll("\\", "/");
+	if (scanRoot) {
+		const root = scanRoot.replaceAll("\\", "/").replace(/\/+$/, "");
+		if (root) {
+			const lowerFile = normalized.toLowerCase();
+			const lowerRoot = root.toLowerCase();
+			if (lowerFile === lowerRoot) return "";
+			if (lowerFile.startsWith(`${lowerRoot}/`)) {
+				normalized = normalized.slice(root.length + 1);
+			}
+		}
+	}
+	return normalized;
+}
+
+function sanitizeSourceInfo(sourceInfo: string, scanRoot: string): string {
+	const posixRoot = scanRoot.replaceAll("\\", "/").replace(/\/+$/, "");
+	const winRoot = posixRoot.replaceAll("/", "\\");
+	let cleaned = sourceInfo;
+	for (const prefix of [winRoot, posixRoot]) {
+		if (!prefix) continue;
+		const pattern = new RegExp(prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+		cleaned = cleaned.replace(pattern, "");
+	}
+	return cleaned.replaceAll("\\", "/");
 }
 export function normalizeSpdx(raw: unknown, inventory: BuildInputs, context: SbomContext): Buffer {
 	inventory = parseBuildInputs(inventory);
@@ -55,14 +85,23 @@ export function normalizeSpdx(raw: unknown, inventory: BuildInputs, context: Sbo
 	if (scanned.some(pkg => !expected.has(`${pkg.name}@${pkg.versionInfo}`)) || [...expected].some(key => !scanned.some(pkg => `${pkg.name}@${pkg.versionInfo}` === key))) throw new Error("Scanner package inventory does not match compiled inputs");
 	const expectedFiles = new Map([[TARGETS[context.target].executable, inventory.binarySha256], ...inventory.packages.map(pkg => [pkg.manifestPath, pkg.manifestSha256] as [string, string])]);
 	const removed = new Set<string>();
+	if (context.scanRoot) {
+		for (const pkg of scanned) {
+			if (typeof pkg.sourceInfo === "string") {
+				pkg.sourceInfo = sanitizeSourceInfo(pkg.sourceInfo, context.scanRoot);
+			}
+		}
+	}
 	spdx.files = spdx.files.filter(file => {
-		const expectedHash = expectedFiles.get(file.fileName);
+		const normalizedName = normalizeScannerFileName(file.fileName, context.scanRoot);
+		const expectedHash = expectedFiles.get(normalizedName);
 		if (!expectedHash) {
 			// Syft includes directory pseudo-files with a zero SHA1; they are not file evidence.
-			if ((file.fileName === "" || [...expectedFiles.keys()].some(path => path.startsWith(`${file.fileName}/`))) && file.checksums.length === 1 && file.checksums[0].algorithm === "SHA1" && file.checksums[0].checksumValue === "0".repeat(40)) { removed.add(file.SPDXID); return false; }
+			if ((normalizedName === "" || [...expectedFiles.keys()].some(path => path.startsWith(`${normalizedName}/`))) && file.checksums.length === 1 && file.checksums[0].algorithm === "SHA1" && file.checksums[0].checksumValue === "0".repeat(40)) { removed.add(file.SPDXID); return false; }
 			throw new Error(`Unexpected scanner file: ${file.fileName}`);
 		}
 		if (!file.checksums.some(sum => sum.algorithm === "SHA256" && sum.checksumValue === expectedHash)) throw new Error(`Scanner file digest mismatch: ${file.fileName}`);
+		file.fileName = normalizedName;
 		if (file.fileName !== TARGETS[context.target].executable) file.comment = "Package metadata for a contributing compile input; not a loose file in the release archive.";
 		return true;
 	});
@@ -175,8 +214,16 @@ export async function generateSbom(options: SbomContext & { sourceRoot: string; 
 		const raw = Buffer.from(await run(["scan", "dir:./input", "--source-name", `aerotui-${options.version}-${options.target}`, "--source-version", options.version, "--override-default-catalogers", "javascript-package-cataloger", "-o", "spdx-json"], 32 * 1024 * 1024, 120000));
 		if (options.diagnosticPath) await writeFile(options.diagnosticPath, raw, { mode: 0o600, flag: "wx" });
 		if (sha256(await readRegularFile(executable, pin.size, pin.size)) !== pin.sha256) throw new Error("Scanner changed during execution");
-		const bytes = normalizeSpdx(JSON.parse(raw.toString("utf8")), inventory, options);
-		if (bytes.includes(Buffer.from(directory))) throw new Error("SBOM contains a private scan path");
+		const bytes = normalizeSpdx(JSON.parse(raw.toString("utf8")), inventory, { ...options, scanRoot: input });
+		const textLower = bytes.toString("utf8").toLowerCase();
+		const leakedNeedles = [
+			directory,
+			directory.replaceAll("\\", "/"),
+			JSON.stringify(directory).slice(1, -1),
+		];
+		if (leakedNeedles.some((needle) => needle && textLower.includes(needle.toLowerCase()))) {
+			throw new Error("SBOM contains a private scan path");
+		}
 		return { bytes, raw, provenance: sbomProvenance(inventory, bytes, pin.host) };
 	} finally { await rm(directory, { recursive: true, force: true }); }
 }
