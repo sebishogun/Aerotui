@@ -39,6 +39,13 @@ function detectFromEnvironment(): DetectionResult | null {
 	const iterm = process.env.ITERM_SESSION_ID;
 	const konsole = process.env.KONSOLE_VERSION;
 	const termProgramLower = process.env.TERM_PROGRAM?.toLowerCase() || "";
+
+	// Built-in browser PTY bridge (xterm.js) — use crisp Braille/ASCII text plots
+	// immediately instead of probing or emitting Kitty/Sixel escapes.
+	if (process.env.AEROTUI_WEB === "1" || termProgramLower === "aerotui-web") {
+		return { protocol: "none", terminal: "aerotui-web", method: "env" };
+	}
+
 	const vscode = termProgramLower === "vscode";
 	const wezterm = termProgramLower === "wezterm";
 	const ghostty = termProgramLower === "ghostty";

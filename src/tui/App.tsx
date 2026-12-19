@@ -173,7 +173,10 @@ function getTabContent(tabId: TabId) {
 
 export function App() {
 	const renderer = useRenderer();
-	// App mounts ~12 guarded keyboard listeners across persistent overlays and active tabs.
+	// App mounts >10 listeners across persistent overlays and active tabs (both
+	// keyboard handlers on keyInput and resize handlers on renderer); raise the
+	// Node EventEmitter warning ceiling so stderr never writes into the live PTY.
+	renderer.setMaxListeners?.(64);
 	renderer.keyInput.setMaxListeners?.(64);
 
 	const [sessionLoaded, setSessionLoaded] = createSignal(false);

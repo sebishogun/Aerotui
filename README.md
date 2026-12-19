@@ -356,6 +356,16 @@ aerotui vsp analyze
 bun run cli -- analyze "NACA 2412" -a 5 -r 1e6
 ```
 
+### Browser / Web Terminal Mode
+
+Run the full live AeroTUI interface inside any local browser tab or embedded webview (100% offline bundled `xterm.js` over a localhost WebSocket PTY with per-session auth token & origin validation):
+
+```bash
+aerotui --web                  # Serve live TUI at http://127.0.0.1:4173
+aerotui --web --port 8080 --open  # Custom port + auto-open browser
+bun run web                    # Or from a source checkout
+```
+
 ### MCP Server (for AI agents)
 
 ```bash

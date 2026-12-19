@@ -537,6 +537,7 @@ src/__tests__/visualization/scene-grid.test.ts	5	pending
 src/__tests__/visualization/sixel-positioned.test.ts	5	pending
 src/__tests__/visualization/stl-wireframe.test.ts	5	pending
 src/__tests__/visualization/vsp-polar-specs.test.ts	5	pending
+src/__tests__/web/web-server.test.ts	7	reviewed-clean
 src/ai/client.ts	7	pending
 src/ai/providers/aerotui-cloud.ts	7	pending
 src/ai/providers/anthropic.ts	7	pending
@@ -931,6 +932,8 @@ src/visualization/stl-wireframe.ts	5	pending
 src/visualization/terminal-graphics-detect.ts	5	pending
 src/visualization/webgpu-airfoil-renderer.ts	5	pending
 src/visualization/xfoil-graphics.ts	3	pending
+src/web/client-html.ts	7	reviewed-clean
+src/web/server.ts	7	reviewed-clean
 tests/fixtures/openfoam-setup-plan.ts	8	pending
 tests/fixtures/su2-setup-plan.ts	8	pending
 tests/golden/renderFrame.ts	8	pending

@@ -458,7 +458,7 @@ function AnalysisSettingsPanel() {
 				when={editing()}
 				fallback={
 					<text fg={palette().dim}>
-						{compact() ? "Enter: edit flow settings" : "[Enter] edit | [v]isc [n]f [x]foil"}
+						{compact() ? "Enter: edit flow settings" : "[Enter] edit · [v]isc [n/x]"}
 					</text>
 				}
 			>
