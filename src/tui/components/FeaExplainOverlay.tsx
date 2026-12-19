@@ -13,6 +13,7 @@ import { useRenderer } from "@opentui/solid";
 import { For, Show } from "solid-js";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { closeFeaExplain, state } from "../stores/appStore";
+import { themedScrollbarOptions } from "./ui";
 
 interface Concept {
 	term: string;
@@ -169,7 +170,7 @@ export function FeaExplainOverlay() {
 					<text fg="#666666">j/k scroll · i or Esc to close</text>
 				</box>
 
-				<scrollbox id="fea-explain-scroll" flexGrow={1} paddingLeft={2} paddingRight={2} paddingTop={1}>
+				<scrollbox id="fea-explain-scroll" flexGrow={1} minHeight={0} scrollX={false} focusable={false} paddingLeft={2} paddingRight={2} paddingTop={1} verticalScrollbarOptions={themedScrollbarOptions()}>
 					<box flexDirection="column">
 						<text fg="#8a94a4">
 							New to this? Read top to bottom — it assumes nothing. Everything on the

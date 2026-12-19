@@ -17,6 +17,7 @@ import { For, Show, createMemo } from "solid-js";
 import type { BoundaryLayerData, BoundaryLayerPoint } from "../../core/types";
 import { predictTransition } from "../../analysis/transition";
 import { state, setCurrentBLData } from "../stores/appStore";
+import { themedScrollbarOptions } from "./ui";
 
 // =============================================================================
 // Helper Functions
@@ -555,7 +556,7 @@ export function BLAnalysisPanel() {
 					<box height={1} />
 				</Show>
 
-				<scrollbox flexGrow={1}>
+				<scrollbox flexGrow={1} minHeight={0} scrollX={false} focusable={false} contentOptions={{ paddingRight: 1 }} verticalScrollbarOptions={themedScrollbarOptions()}>
 					<box flexDirection="column">
 						{/* Summary info */}
 						<BLSummarySection blData={blData()!} />

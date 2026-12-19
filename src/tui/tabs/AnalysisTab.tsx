@@ -18,6 +18,7 @@ import { renderPlotToBuffer } from "../../visualization/kitty-airfoil-renderer";
 import { type PlotSpec, polarSpecs } from "../../visualization/plot-adapters";
 import { spawnImageWindow } from "../../visualization/plot-window";
 import { KittyPlotImage } from "../components/KittyPlotImage";
+import { themedScrollbarOptions } from "../components/ui";
 import { savePlotWithStatus } from "../save-plot";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import {
@@ -359,7 +360,7 @@ function AnalysisSettingsPanel() {
 		isSelected(f) ? (editing() ? palette().text : palette().secondary) : palette().muted;
 
 	return (
-		<box padding={compact() ? 0 : 1} flexDirection="column" flexShrink={0}>
+		<box padding={compact() ? 0 : 1} flexDirection="column" height="100%">
 			<box flexDirection="row" justifyContent="space-between" flexShrink={0}>
 				<text fg={palette().secondary} attributes={TextAttributes.BOLD}>
 					Analysis Settings
@@ -372,6 +373,14 @@ function AnalysisSettingsPanel() {
 			</box>
 			<box height={1} flexShrink={0} />
 
+			<scrollbox
+				flexGrow={1}
+				minHeight={0}
+				scrollX={false}
+				focusable={false}
+				contentOptions={{ flexDirection: "column", paddingRight: 1 }}
+				verticalScrollbarOptions={themedScrollbarOptions()}
+			>
 			<Show
 				when={!compact()}
 				fallback={
@@ -397,36 +406,36 @@ function AnalysisSettingsPanel() {
 					)}
 				</For>
 			</Show>
-			<box height={1} />
+			<box height={1} flexShrink={0} />
 
-			<text fg={settings().viscous ? palette().primary : palette().warning}>
+			<text flexShrink={0} fg={settings().viscous ? palette().primary : palette().warning}>
 				[v] Viscous: {settings().viscous ? "ON" : "OFF"}
 			</text>
-			<box height={1} />
+			<box height={1} flexShrink={0} />
 
-			<text fg={fieldColor("re")}>
+			<text flexShrink={0} fg={fieldColor("re")}>
 				{isSelected("re") ? ">" : " "} Reynolds:{" "}
 				{isSelected("re") && isTyping() ? `[${typedValue()}_]` : formatReynolds(settings().Re)}{" "}
 				{isSelected("re") && editing() && !isTyping() ? "h/l/i" : ""}
 			</text>
 
-			<text fg={fieldColor("alpha_min")}>
+			<text flexShrink={0} fg={fieldColor("alpha_min")}>
 				{isSelected("alpha_min") ? ">" : " "} alpha min:{" "}
 				{isSelected("alpha_min") && isTyping() ? `[${typedValue()}_]` : `${settings().alphaMin}deg`}{" "}
 				{isSelected("alpha_min") && editing() && !isTyping() ? "h/l/i" : ""}
 			</text>
-			<text fg={fieldColor("alpha_max")}>
+			<text flexShrink={0} fg={fieldColor("alpha_max")}>
 				{isSelected("alpha_max") ? ">" : " "} alpha max:{" "}
 				{isSelected("alpha_max") && isTyping() ? `[${typedValue()}_]` : `${settings().alphaMax}deg`}{" "}
 				{isSelected("alpha_max") && editing() && !isTyping() ? "h/l/i" : ""}
 			</text>
-			<text fg={fieldColor("alpha_step")}>
+			<text flexShrink={0} fg={fieldColor("alpha_step")}>
 				{isSelected("alpha_step") ? ">" : " "} alpha step:{" "}
 				{isSelected("alpha_step") && isTyping() ? `[${typedValue()}_]` : `${settings().alphaStep}deg`}{" "}
 				{isSelected("alpha_step") && editing() && !isTyping() ? "h/l/i" : ""}
 			</text>
 
-			<text fg={fieldColor("mach")}>
+			<text flexShrink={0} fg={fieldColor("mach")}>
 				{isSelected("mach") ? ">" : " "} Mach:{" "}
 				{isSelected("mach") && isTyping() ? `[${typedValue()}_]` : settings().Mach.toFixed(2)}{" "}
 				{isSelected("mach") && editing() && !isTyping() ? "h/l/i" : ""}
@@ -436,14 +445,15 @@ function AnalysisSettingsPanel() {
 				when={!isCfdEngine(settings().engine)}
 				fallback={<text fg={palette().dim} flexShrink={0}>Ncrit: n/a (CFD)</text>}
 			>
-				<text fg={fieldColor("ncrit")}>
+				<text flexShrink={0} fg={fieldColor("ncrit")}>
 					{isSelected("ncrit") ? ">" : " "} Ncrit:{" "}
 					{isSelected("ncrit") && isTyping() ? `[${typedValue()}_]` : String(settings().Ncrit)}{" "}
 					{isSelected("ncrit") && editing() && !isTyping() ? "h/l/i" : ""}
 				</text>
 			</Show>
+			</scrollbox>
 
-			<box flexGrow={1} />
+			<box flexShrink={0} paddingTop={compact() ? 0 : 1}>
 			<Show
 				when={editing()}
 				fallback={
@@ -459,6 +469,7 @@ function AnalysisSettingsPanel() {
 					<text fg={palette().primary}>Type value | Enter apply | Esc cancel</text>
 				</Show>
 			</Show>
+			</box>
 		</box>
 	);
 }
@@ -755,11 +766,11 @@ export function AnalysisTab() {
 	return {
 		browser: <AnalysisSettingsPanel />,
 		main: (
-			<box padding={1} flexDirection="column" flexGrow={1}>
+			<box padding={1} flexDirection="column" flexGrow={1} height="100%" minHeight={0}>
 				{/* Header with view toggle */}
-				<box flexDirection="row" justifyContent="space-between">
-					<box flexDirection="row" gap={2}>
-						<text fg={palette().secondary} attributes={TextAttributes.BOLD}>
+				<box flexDirection="row" justifyContent="space-between" flexShrink={0}>
+					<box flexDirection="row" gap={1} flexShrink={1}>
+						<text fg={palette().secondary} attributes={TextAttributes.BOLD} truncate>
 							{viewMode() === "table"
 								? compact()
 									? "Polar"
@@ -767,14 +778,15 @@ export function AnalysisTab() {
 								: viewMode() === "compare"
 									? "Comparison"
 									: "NF vs XFOIL Validation"}
-							{polar() && viewMode() === "table" ? ` - ${polar()?.airfoil.name}` : ""}
+							{polar() && viewMode() === "table" && !compact() ? ` - ${polar()?.airfoil.name}` : ""}
 						</text>
 						<Show when={comparisonPolars().length > 0}>
-							<text fg={palette().warning}>({comparisonPolars().length} comparing)</text>
+							<text flexShrink={0} fg={palette().warning}>({comparisonPolars().length})</text>
 						</Show>
 					</box>
-					<box flexDirection="row" gap={1}>
+					<box flexDirection="row" gap={1} flexShrink={0}>
 						<text
+							flexShrink={0}
 							fg={viewMode() === "validate" ? palette().primary : palette().dim}
 							onMouseDown={() => {
 								setPlotIdx(0);
@@ -784,24 +796,30 @@ export function AnalysisTab() {
 								}
 							}}
 						>
-							[V]alidate
+							{dimensions().width < 130 ? "[V]al" : "[V]alidate"}
 						</text>
-						<text fg={palette().dim}>
+						<text flexShrink={0} fg={palette().dim}>
 							{compact()
 								? "c:cmp"
-								: viewMode() === "table"
-									? "[c]ompare [+]add [z]en"
-									: viewMode() === "compare"
-										? "[c]table [-]rm [X]clr"
-										: "[V]re-run [c]table [.]plots"}
+								: dimensions().width < 130
+									? viewMode() === "table"
+										? "[c]mp [+] [z]"
+										: viewMode() === "compare"
+											? "[c]tbl [-] [X]"
+											: "[V]run [c]tbl [.]"
+									: viewMode() === "table"
+										? "[c]ompare [+]add [z]en"
+										: viewMode() === "compare"
+											? "[c]table [-]rm [X]clr"
+											: "[V]re-run [c]table [.]plots"}
 						</text>
 					</box>
 				</box>
-				<box height={1} />
+				<box height={1} flexShrink={0} />
 
 				{/* Clickable plot-view tab pills */}
 				<Show when={plotViews().length > 0}>
-					<box flexDirection="row" gap={1} flexWrap="wrap" paddingBottom={1}>
+					<box flexDirection="row" gap={1} flexWrap="wrap" flexShrink={0} paddingBottom={1}>
 						<For each={plotTabs()}>
 							{(tab, i) => (
 								<text
@@ -823,12 +841,12 @@ export function AnalysisTab() {
 				{/* TABLE VIEW */}
 				<Show when={!loading() && plotIdx() === 0 && viewMode() === "table"}>
 					<Show when={polar() && polar()!.points.length > 0}>
-						<text fg={palette().muted}>
+						<text flexShrink={0} fg={palette().muted} truncate>
 							Re={polar()?.Re.toExponential(0)} M={polar()?.Mach} Ncrit=
-							{polar()?.cfd ? "n/a" : polar()?.Ncrit} | alpha={polar()?.points[0]?.alpha}deg to{" "}
-							{polar()?.points.at(-1)?.alpha}deg |{settings().engine}
+							{polar()?.cfd ? "n/a" : polar()?.Ncrit} | α={polar()?.points[0]?.alpha}°..
+							{polar()?.points.at(-1)?.alpha}° | {settings().engine}
 						</text>
-						<box height={1} />
+						<box height={1} flexShrink={0} />
 
 						<Show when={polar()?.cfd}>
 							<text fg={palette().warning} flexShrink={0}>
@@ -838,16 +856,36 @@ export function AnalysisTab() {
 								{[...new Set(polar()?.points.map((point) => point.cfd?.support))].join(", ")}
 							</text>
 						</Show>
-						<text fg={palette().dim}>
-							{`${"α".padStart(6)}  ${"CL".padStart(8)}  ${"CD".padStart(8)}  ${"CM".padStart(8)}  ${"L/D".padStart(7)}`}
+						<text flexShrink={0} fg={palette().dim} truncate>
+							{compact()
+								? `${"α".padStart(4)} ${"CL".padStart(5)} ${"CD".padStart(6)} ${"L/D".padStart(4)}`
+								: `${"α".padStart(6)}  ${"CL".padStart(8)}  ${"CD".padStart(8)}  ${"CM".padStart(8)}  ${"L/D".padStart(7)}`}
 						</text>
-						<text fg={palette().border}>
-							{"─────────────────────────────────────────────"}
+						<text flexShrink={0} fg={palette().border} truncate>
+							{compact()
+								? "──────────────────────"
+								: "─────────────────────────────────────────────"}
 						</text>
 
-						<For each={displayPoints()}>
-							{(p) => <text fg={palette().text}>{formatPolarRow(p)}</text>}
-						</For>
+						<scrollbox
+							id="analysis-polar-table-scroll"
+							flexGrow={1}
+							minHeight={0}
+							scrollX={false}
+							focusable={false}
+							contentOptions={{ flexDirection: "column", paddingRight: 1 }}
+							verticalScrollbarOptions={themedScrollbarOptions()}
+						>
+							<For each={displayPoints()}>
+								{(p) => (
+									<text flexShrink={0} fg={palette().text} truncate>
+										{compact()
+											? `${p.alpha.toFixed(0).padStart(4)} ${p.CL.toFixed(2).padStart(5)} ${p.CD.toFixed(4).replace(/^0/, "").padStart(6)} ${(p.CD > 0 ? p.CL / p.CD : 0).toFixed(0).padStart(4)}`
+											: formatPolarRow(p)}
+									</text>
+								)}
+							</For>
+						</scrollbox>
 
 						<Show
 							when={
@@ -856,7 +894,7 @@ export function AnalysisTab() {
 								(polar()?.points.length ?? 0) > displaySettings().maxPoints
 							}
 						>
-							<text fg={palette().dim}>
+							<text flexShrink={0} fg={palette().dim}>
 								... {(polar()?.points.length ?? 0) - displaySettings().maxPoints}{" "}
 								more (press 't' for all)
 							</text>
@@ -896,8 +934,10 @@ export function AnalysisTab() {
 
 					<box
 						id="analysis-airfoil-box"
-						flexGrow={1}
-						minHeight={8}
+						flexGrow={polar() ? 0 : 1}
+						height={polar() ? (compact() ? 5 : 8) : undefined}
+						flexShrink={0}
+						minHeight={polar() ? 5 : 8}
 						border
 						borderColor={palette().border}
 						onSizeChange={() => setAnalysisLayoutTick((value) => value + 1)}
@@ -1104,21 +1144,29 @@ export function AnalysisTab() {
 			</box>
 		),
 		results: (
-			<box padding={1} flexDirection="column">
-				<text fg={palette().secondary} attributes={TextAttributes.BOLD}>
+			<box padding={1} flexDirection="column" height="100%">
+				<text flexShrink={0} fg={palette().secondary} attributes={TextAttributes.BOLD}>
 					{viewMode() === "table"
 						? "Characteristics"
 						: viewMode() === "compare"
 							? "Legend"
 							: "Validation Summary"}
 				</text>
-				<box height={1} />
+				<box height={1} flexShrink={0} />
 
+				<scrollbox
+					flexGrow={1}
+					minHeight={0}
+					scrollX={false}
+					focusable={false}
+					contentOptions={{ flexDirection: "column", paddingRight: 1 }}
+					verticalScrollbarOptions={themedScrollbarOptions()}
+				>
 				<Show when={viewMode() === "validate"}>
 					<Show
 						when={validationReport()}
 						fallback={
-							<box flexDirection="column">
+							<box flexDirection="column" flexShrink={0}>
 								<text fg={palette().muted}>No validation run yet</text>
 								<box height={1} />
 								<text fg={palette().dim}>[V] Run NF vs XFOIL</text>
@@ -1129,7 +1177,7 @@ export function AnalysisTab() {
 						{(() => {
 							const rep = validationReport()!;
 							return (
-								<box flexDirection="column">
+								<box flexDirection="column" flexShrink={0}>
 									<text fg={palette().primary} attributes={TextAttributes.BOLD}>
 										Verdict: {rep.verdict.toUpperCase()}
 									</text>
@@ -1147,7 +1195,7 @@ export function AnalysisTab() {
 											NF Conf: {(rep.meanConfidence! * 100).toFixed(0)}% (min {(rep.minConfidence! * 100).toFixed(0)}%)
 										</text>
 									</Show>
-									<box flexGrow={1} />
+									<box height={1} />
 									<text fg={palette().dim}>[.] Overlay plots</text>
 									<text fg={palette().dim}>[V] Re-run check</text>
 									<text fg={palette().dim}>[:report] Export HTML</text>
@@ -1159,30 +1207,30 @@ export function AnalysisTab() {
 
 				<Show when={viewMode() === "table"}>
 					<Show when={polarInfo()}>
-						<text fg={palette().text}>CL_max: {polarInfo()?.CLmax.toFixed(3)}</text>
-						<text fg={palette().muted}>
+						<text flexShrink={0} fg={palette().text}>CL_max: {polarInfo()?.CLmax.toFixed(3)}</text>
+						<text flexShrink={0} fg={palette().muted}>
 							{" "}
 							at alpha = {polarInfo()?.CLmaxAlpha.toFixed(1)}deg
 						</text>
-						<box height={1} />
-						<text fg={palette().text}>L/D_max: {polarInfo()?.LDmax.toFixed(1)}</text>
-						<text fg={palette().muted}>
+						<box height={1} flexShrink={0} />
+						<text flexShrink={0} fg={palette().text}>L/D_max: {polarInfo()?.LDmax.toFixed(1)}</text>
+						<text flexShrink={0} fg={palette().muted}>
 							{" "}
 							at alpha = {polarInfo()?.LDmaxAlpha.toFixed(1)}deg
 						</text>
-						<text fg={palette().muted}> CL = {polarInfo()?.LDmaxCL.toFixed(3)}</text>
-						<box height={1} />
-						<text fg={palette().text}>CD_min: {polarInfo()?.CDmin.toFixed(5)}</text>
-						<box height={1} />
-						<text fg={palette().text}>alpha_0: {polarInfo()?.alpha0.toFixed(2)}deg</text>
-						<box height={1} />
-						<text fg={palette().dim}>Source: {analysisSourceLabel(polar()?.source)}</text>
-						<text fg={palette().dim}>Points: {polarInfo()?.pointCount}</text>
+						<text flexShrink={0} fg={palette().muted}> CL = {polarInfo()?.LDmaxCL.toFixed(3)}</text>
+						<box height={1} flexShrink={0} />
+						<text flexShrink={0} fg={palette().text}>CD_min: {polarInfo()?.CDmin.toFixed(5)}</text>
+						<box height={1} flexShrink={0} />
+						<text flexShrink={0} fg={palette().text}>alpha_0: {polarInfo()?.alpha0.toFixed(2)}deg</text>
+						<box height={1} flexShrink={0} />
+						<text flexShrink={0} fg={palette().dim}>Source: {analysisSourceLabel(polar()?.source)}</text>
+						<text flexShrink={0} fg={palette().dim}>Points: {polarInfo()?.pointCount}</text>
 
-						<box flexGrow={1} />
-						<text fg={palette().dim}>[e] Export polar</text>
-						<text fg={palette().dim}>[+] Add to comparison</text>
-						<text fg={palette().dim}>[z] Zen maximize</text>
+						<box height={1} flexShrink={0} />
+						<text flexShrink={0} fg={palette().dim}>[e] Export polar</text>
+						<text flexShrink={0} fg={palette().dim}>[+] Add to comparison</text>
+						<text flexShrink={0} fg={palette().dim}>[z] Zen maximize</text>
 					</Show>
 
 					<Show when={polar()?.cfd && !polarInfo()}>
@@ -1191,28 +1239,28 @@ export function AnalysisTab() {
 						<text fg={palette().muted} flexShrink={0}>{polar()?.points.length} raw points retained.</text>
 					</Show>
 					<Show when={!polarInfo() && !polar()?.cfd && airfoil()}>
-						<text fg={palette().muted}>Press [p] to generate</text>
-						<text fg={palette().muted}>polar for {airfoil()?.name}</text>
-						<box height={1} />
-						<text fg={palette().dim}>[a] quick point  [Ctrl+S] settings</text>
+						<text flexShrink={0} fg={palette().muted}>Press [p] to generate</text>
+						<text flexShrink={0} fg={palette().muted}>polar for {airfoil()?.name}</text>
+						<box height={1} flexShrink={0} />
+						<text flexShrink={0} fg={palette().dim}>[a] quick point  [Ctrl+S] settings</text>
 					</Show>
 
 					<Show when={!polarInfo() && !airfoil()}>
-						<text fg={palette().dim}>Select an airfoil in [1] Airfoils</text>
+						<text flexShrink={0} fg={palette().dim}>Select an airfoil in [1] Airfoils</text>
 					</Show>
 				</Show>
 
 				<Show when={viewMode() === "compare"}>
 					<Show when={polar()}>
-						<text fg={POLAR_COLORS[0]} attributes={TextAttributes.BOLD}>
+						<text flexShrink={0} fg={POLAR_COLORS[0]} attributes={TextAttributes.BOLD}>
 							* {polar()?.airfoil.name}
 						</text>
-						<text fg={palette().dim}>  (current)</text>
+						<text flexShrink={0} fg={palette().dim}>  (current)</text>
 					</Show>
 
 					<For each={comparisonPolars()}>
 						{(cp, i) => (
-							<box flexDirection="column">
+							<box flexDirection="column" flexShrink={0}>
 								<text fg={POLAR_COLORS[(i() + 1) % POLAR_COLORS.length]}>
 									* {cp.airfoil.name}
 								</text>
@@ -1223,9 +1271,9 @@ export function AnalysisTab() {
 						)}
 					</For>
 
-					<box height={1} />
+					<box height={1} flexShrink={0} />
 					<Show when={allPolarStats().length >= 2}>
-						<text fg={palette().dim}>Δ Best vs Current:</text>
+						<text flexShrink={0} fg={palette().dim}>Δ Best vs Current:</text>
 						{(() => {
 							const stats = allPolarStats();
 							if (stats.length < 2) return null;
@@ -1238,13 +1286,13 @@ export function AnalysisTab() {
 							const deltaCD = ((bestCDmin - current.CDmin) / current.CDmin) * 100;
 							return (
 								<>
-									<text fg={deltaLD > 0 ? palette().success : deltaLD < 0 ? palette().error : palette().muted}>
+									<text flexShrink={0} fg={deltaLD > 0 ? palette().success : deltaLD < 0 ? palette().error : palette().muted}>
 										L/D: {deltaLD >= 0 ? "+" : ""}{deltaLD.toFixed(1)}%
 									</text>
-									<text fg={deltaCL > 0 ? palette().success : deltaCL < 0 ? palette().error : palette().muted}>
+									<text flexShrink={0} fg={deltaCL > 0 ? palette().success : deltaCL < 0 ? palette().error : palette().muted}>
 										CL: {deltaCL >= 0 ? "+" : ""}{deltaCL.toFixed(1)}%
 									</text>
-									<text fg={deltaCD < 0 ? palette().success : deltaCD > 0 ? palette().error : palette().muted}>
+									<text flexShrink={0} fg={deltaCD < 0 ? palette().success : deltaCD > 0 ? palette().error : palette().muted}>
 										CD: {deltaCD >= 0 ? "+" : ""}{deltaCD.toFixed(1)}%
 									</text>
 								</>
@@ -1252,10 +1300,11 @@ export function AnalysisTab() {
 						})()}
 					</Show>
 
-					<box flexGrow={1} />
-					<text fg={palette().dim}>[Shift+P] XFOIL</text>
-					<text fg={palette().dim}>polar plots</text>
+					<box height={1} flexShrink={0} />
+					<text flexShrink={0} fg={palette().dim}>[Shift+P] XFOIL</text>
+					<text flexShrink={0} fg={palette().dim}>polar plots</text>
 				</Show>
+				</scrollbox>
 			</box>
 		),
 	};

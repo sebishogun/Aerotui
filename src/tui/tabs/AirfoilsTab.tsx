@@ -39,6 +39,7 @@ import {
 import { AirfoilBrowser } from "../components/AirfoilBrowser";
 import { BLAnalysisPanel } from "../components/BLAnalysisPanel";
 import { OperationTimer } from "../components/OperationTimer";
+import { themedScrollbarOptions } from "../components/ui";
 import { computePreviewPlacement } from "../utils/preview-placement";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { savePlotWithStatus } from "../save-plot";
@@ -782,31 +783,39 @@ function QuickInfo() {
 	};
 
 	return (
-		<box flexDirection="column" padding={1}>
+		<box flexDirection="column" height="100%" padding={1}>
 			{/* Header */}
-			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+			<text flexShrink={0} fg="#00aaff" attributes={TextAttributes.BOLD}>
 				Quick Info
 			</text>
 
+			<scrollbox
+				flexGrow={1}
+				minHeight={0}
+				scrollX={false}
+				focusable={false}
+				contentOptions={{ flexDirection: "column", paddingRight: 1 }}
+				verticalScrollbarOptions={themedScrollbarOptions()}
+			>
 			<Show
 				when={airfoil()}
 				fallback={
-					<box marginTop={1}>
+					<box marginTop={1} flexShrink={0}>
 						<text fg="#555555">Select an airfoil</text>
 					</box>
 				}
 			>
 				{/* Airfoil name - prominent */}
-				<text fg="#00ffff" attributes={TextAttributes.BOLD}>
+				<text flexShrink={0} fg="#00ffff" attributes={TextAttributes.BOLD}>
 					{airfoil()?.name ?? ""}
 				</text>
 
 				{/* Current settings - subtle */}
-				<text fg="#666666">
+				<text flexShrink={0} fg="#666666">
 					Re={formatRe(settings().Re)} {settings().viscous ? "visc" : "inv"} (
 					{settings().engine})
 				</text>
-				<box height={1} />
+				<box height={1} flexShrink={0} />
 
 				{/* Loading indicator — live spinner + elapsed timer + estimate. */}
 				<Show when={loading()}>
@@ -815,37 +824,37 @@ function QuickInfo() {
 						label={() => "Analyzing"}
 						startedAt={() => state.loadingStartedAt}
 					/>
-					<box height={1} />
+					<box height={1} flexShrink={0} />
 				</Show>
 
 				{/* Analysis results - colorful */}
 				<Show when={result() && !loading()}>
-					<text fg="#00ff88" attributes={TextAttributes.BOLD}>
+					<text flexShrink={0} fg="#00ff88" attributes={TextAttributes.BOLD}>
 						━━ Results (α={result()?.alpha}°) ━━
 					</text>
-					<box height={1} />
+					<box height={1} flexShrink={0} />
 
 					{/* Main coefficients with labels */}
-					<box flexDirection="row">
+					<box flexDirection="row" flexShrink={0}>
 						<text fg="#888888">CL </text>
 						<text fg="#ffffff" attributes={TextAttributes.BOLD}>
 							{result()?.CL.toFixed(4)}
 						</text>
 					</box>
-					<box flexDirection="row">
+					<box flexDirection="row" flexShrink={0}>
 						<text fg="#888888">CD </text>
 						<text fg="#ffaa00" attributes={TextAttributes.BOLD}>
 							{result()?.CD.toFixed(5)}
 						</text>
 					</box>
-					<box flexDirection="row">
+					<box flexDirection="row" flexShrink={0}>
 						<text fg="#888888">CM </text>
 						<text fg="#aaaaff">{result()?.CM.toFixed(4)}</text>
 					</box>
-					<box height={1} />
+					<box height={1} flexShrink={0} />
 
 					{/* L/D - highlighted */}
-					<box flexDirection="row">
+					<box flexDirection="row" flexShrink={0}>
 						<text fg="#888888">L/D </text>
 						<text
 							fg={getLDColor((result()?.CL ?? 0) / (result()?.CD ?? 1))}
@@ -854,11 +863,11 @@ function QuickInfo() {
 							{((result()?.CL ?? 0) / (result()?.CD ?? 1)).toFixed(1)}
 						</text>
 					</box>
-					<box height={1} />
+					<box height={1} flexShrink={0} />
 
 					{/* Transition locations */}
 					<Show when={settings().viscous}>
-						<text fg="#666666">
+						<text flexShrink={0} fg="#666666">
 							Xtr ▲{((result()?.Top_Xtr ?? 0) * 100).toFixed(0)}% ▼
 							{((result()?.Bot_Xtr ?? 0) * 100).toFixed(0)}%
 						</text>
@@ -866,7 +875,7 @@ function QuickInfo() {
 
 					{/* CPmin (suction peak) + critical Mach — from a fetched Cp ('c') */}
 					<Show when={result()?.CPmin != null}>
-						<box flexDirection="row">
+						<box flexDirection="row" flexShrink={0}>
 							<text fg="#888888">CPmin </text>
 							<text fg="#66ccff">{result()?.CPmin?.toFixed(3)}</text>
 							<Show when={(result()?.Mcrit ?? 1) < 1}>
@@ -880,40 +889,39 @@ function QuickInfo() {
 
 					{/* Convergence warning */}
 					<Show when={result()?.converged === false}>
-						<text fg="#ff4444" attributes={TextAttributes.BOLD}>
+						<text flexShrink={0} fg="#ff4444" attributes={TextAttributes.BOLD}>
 							⚠ Not converged
 						</text>
 					</Show>
 
 					{/* Source */}
 					<Show when={result()?.source}>
-						<text fg="#444444">via {analysisSourceLabel(result()?.source)}</text>
+						<text flexShrink={0} fg="#444444">via {analysisSourceLabel(result()?.source)}</text>
 					</Show>
 				</Show>
 
 				{/* No results yet - prompt to analyze */}
 				<Show when={!result() && !loading()}>
-					<text fg="#888888">Ready for analysis</text>
+					<text flexShrink={0} fg="#888888">Ready for analysis</text>
 				</Show>
-
-				<box flexGrow={1} />
 
 				{/* Actions - more visible */}
 				<box
+					flexShrink={0}
 					borderColor="#333333"
 					border={["top"]}
 					paddingTop={1}
 					marginTop={1}
 				>
-					<box flexDirection="row">
+					<box flexDirection="row" flexShrink={0}>
 						<text fg="#00aaff">[a]</text>
 						<text fg="#888888"> Quick </text>
 					</box>
-					<box flexDirection="row">
+					<box flexDirection="row" flexShrink={0}>
 						<text fg="#00aaff">[p]</text>
 						<text fg="#888888"> Polar </text>
 					</box>
-					<box flexDirection="row">
+					<box flexDirection="row" flexShrink={0}>
 						<text fg="#00aaff">[e]</text>
 						<text fg="#888888"> Export</text>
 					</box>
@@ -921,11 +929,12 @@ function QuickInfo() {
 
 				{/* Status message */}
 				<Show when={status()}>
-					<box marginTop={1}>
+					<box marginTop={1} flexShrink={0}>
 						<text fg="#ffff88">{status()}</text>
 					</box>
 				</Show>
 			</Show>
+			</scrollbox>
 		</box>
 	);
 }

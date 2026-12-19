@@ -16,6 +16,7 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "so
 import { COURSE } from "../../learn/content";
 import { searchCourse, type SearchHit } from "../../learn/search";
 import { copyToClipboard } from "../../learn/clipboard";
+import { themedScrollbarOptions } from "./ui";
 import { type NoteMap, getNote, loadNotes, persistNotes, sectionHasNote, setNote } from "../../learn/notes";
 import {
 	type LearnProgress,
@@ -632,7 +633,7 @@ export function LearnOverlay(props: { decodeImage?: typeof decodeAsset } = {}) {
 							</box>
 						}
 					>
-						<scrollbox id="learn-nav-scroll" flexGrow={1}>
+						<scrollbox id="learn-nav-scroll" flexGrow={1} minHeight={0} scrollX={false} focusable={false} contentOptions={{ paddingRight: 1 }} verticalScrollbarOptions={themedScrollbarOptions()}>
 							<box flexDirection="column">
 								<For each={FLAT}>
 									{(e, i) => (
@@ -668,7 +669,7 @@ export function LearnOverlay(props: { decodeImage?: typeof decodeAsset } = {}) {
 
 				{/* Center: content */}
 				<box flexGrow={1} minWidth={0} minHeight={0} flexDirection="column" paddingLeft={1} paddingRight={1}>
-					<scrollbox id="learn-content-scroll" flexGrow={1} minHeight={0} focusable={false}>
+					<scrollbox id="learn-content-scroll" flexGrow={1} minHeight={0} scrollX={false} focusable={false} contentOptions={{ paddingRight: 1 }} verticalScrollbarOptions={themedScrollbarOptions()}>
 						<box flexDirection="column" maxWidth={88} paddingBottom={1}>
 						<box flexShrink={0}>
 							<text fg="#00d0ff" attributes={TextAttributes.BOLD}>
@@ -832,7 +833,7 @@ export function LearnOverlay(props: { decodeImage?: typeof decodeAsset } = {}) {
 					<Show
 						when={graphicsOK()}
 						fallback={
-							<scrollbox id="learn-figure-text-scroll" flexGrow={1} minHeight={0}>
+							<scrollbox id="learn-figure-text-scroll" flexGrow={1} minHeight={0} scrollX={false} focusable={false} contentOptions={{ paddingRight: 1 }} verticalScrollbarOptions={themedScrollbarOptions()}>
 								<For each={(activeViewable()?.fallback ?? "").split("\n")}>
 									{(line) => <text fg="#9fd0ff">{line || " "}</text>}
 								</For>

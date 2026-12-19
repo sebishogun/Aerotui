@@ -17,6 +17,7 @@ import { type DiffLine, colorizeDiff, getGitDiff } from "../../core/git-diff";
 import { setError, setGitDiffOpen, setStatusMessage, state } from "../stores/appStore";
 import { isTutorialActive } from "../../tutorials/store";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
+import { themedScrollbarOptions } from "../components/ui";
 
 // =============================================================================
 // Types
@@ -284,16 +285,24 @@ function GitStatusPanel(props: {
 	// second handler here fired alongside it whenever the browser was focused,
 	// running the status spawn twice per keypress.
 	return (
-		<box padding={1} flexDirection="column">
-			<text fg="#ff8800" attributes={TextAttributes.BOLD}>
+		<box padding={1} flexDirection="column" height="100%">
+			<text flexShrink={0} fg="#ff8800" attributes={TextAttributes.BOLD}>
 				Git Status
 			</text>
-			<box height={1} />
+			<box height={1} flexShrink={0} />
 
+			<scrollbox
+				flexGrow={1}
+				minHeight={0}
+				scrollX={false}
+				focusable={false}
+				contentOptions={{ flexDirection: "column", paddingRight: 1 }}
+				verticalScrollbarOptions={themedScrollbarOptions()}
+			>
 			<Show
 				when={props.status.isRepo}
 				fallback={
-					<box flexDirection="column">
+					<box flexDirection="column" flexShrink={0}>
 						<text fg="#ff6666">Not a git repo</text>
 						<box height={1} />
 						<text fg="#666666">Press [i] to</text>
@@ -302,12 +311,12 @@ function GitStatusPanel(props: {
 				}
 			>
 				{/* Branch info */}
-				<text fg="#00ff88">Branch: {props.status.branch}</text>
+				<text flexShrink={0} fg="#00ff88">Branch: {props.status.branch}</text>
 
 				<Show when={props.status.ahead > 0 || props.status.behind > 0}>
 					{/* separate spans — the old single-string "+3-2" read as one
 					    (negative) number to a novice */}
-					<box flexDirection="row">
+					<box flexDirection="row" flexShrink={0}>
 						<Show when={props.status.ahead > 0}>
 							<text fg="#00ff88">{` +${props.status.ahead} ahead`}</text>
 						</Show>
@@ -317,31 +326,32 @@ function GitStatusPanel(props: {
 					</box>
 				</Show>
 
-				<box height={1} />
+				<box height={1} flexShrink={0} />
 
 				{/* File counts */}
-				<text fg="#888888">Changes:</text>
-				<text fg={props.status.staged.length > 0 ? "#00ff88" : "#555555"}>
+				<text flexShrink={0} fg="#888888">Changes:</text>
+				<text flexShrink={0} fg={props.status.staged.length > 0 ? "#00ff88" : "#555555"}>
 					{"  "}Staged: {props.status.staged.length}
 				</text>
-				<text fg={props.status.modified.length > 0 ? "#ffff00" : "#555555"}>
+				<text flexShrink={0} fg={props.status.modified.length > 0 ? "#ffff00" : "#555555"}>
 					{"  "}Modified: {props.status.modified.length}
 				</text>
-				<text fg={props.status.untracked.length > 0 ? "#ff8800" : "#555555"}>
+				<text flexShrink={0} fg={props.status.untracked.length > 0 ? "#ff8800" : "#555555"}>
 					{"  "}Untracked: {props.status.untracked.length}
 				</text>
 				<Show when={props.status.conflicts.length > 0}>
-					<text fg="#ff4444" attributes={TextAttributes.BOLD}>
+					<text flexShrink={0} fg="#ff4444" attributes={TextAttributes.BOLD}>
 						{"  "}CONFLICTS: {props.status.conflicts.length}
 					</text>
 				</Show>
 			</Show>
 
-			<box flexGrow={1} />
+			<box height={1} flexShrink={0} />
 			{/* Beginner legend — nothing on the tab explained the buckets before. */}
-			<text fg="#666666">Staged = ready to commit · Modified = changed, not staged</text>
-			<text fg="#666666">Untracked = new files · Conflicted = merge conflict (fix + git add)</text>
-			<text fg="#555555">[r] Refresh · [?] keys · [:guide] git guide · [:learn git-manual]</text>
+			<text flexShrink={0} fg="#666666">Staged = ready to commit · Modified = changed, not staged</text>
+			<text flexShrink={0} fg="#666666">Untracked = new files · Conflicted = merge conflict (fix + git add)</text>
+			<text flexShrink={0} fg="#555555">[r] Refresh · [?] keys · [:guide] git guide · [:learn git-manual]</text>
+			</scrollbox>
 		</box>
 	);
 }
@@ -366,7 +376,14 @@ function GitMainPanel(props: {
 				<box height={1} />
 			</box>
 
-			<scrollbox flexGrow={1} minHeight={0} scrollX={false}>
+			<scrollbox
+				flexGrow={1}
+				minHeight={0}
+				scrollX={false}
+				focusable={false}
+				contentOptions={{ paddingRight: 1 }}
+				verticalScrollbarOptions={themedScrollbarOptions()}
+			>
 				<box flexDirection="column" flexShrink={0}>
 			<Show
 				when={props.status.isRepo}
@@ -516,7 +533,14 @@ function GitActionsPanel(props: {
 				<box height={1} />
 			</box>
 
-			<scrollbox flexGrow={1} minHeight={0} scrollX={false}>
+			<scrollbox
+				flexGrow={1}
+				minHeight={0}
+				scrollX={false}
+				focusable={false}
+				contentOptions={{ paddingRight: 1 }}
+				verticalScrollbarOptions={themedScrollbarOptions()}
+			>
 				<box flexDirection="column" flexShrink={0}>
 			<Show
 				when={props.status.isRepo}
@@ -575,7 +599,15 @@ function GitDiffView(props: { lines: DiffLine[] }) {
 				</text>
 				<box height={1} />
 			</box>
-			<scrollbox id="git-diff-scroll" flexGrow={1}>
+			<scrollbox
+				id="git-diff-scroll"
+				flexGrow={1}
+				minHeight={0}
+				scrollX={false}
+				focusable={false}
+				contentOptions={{ paddingRight: 1 }}
+				verticalScrollbarOptions={themedScrollbarOptions()}
+			>
 				<For each={props.lines}>
 					{(line) => <text fg={line.fg}>{line.text || " "}</text>}
 				</For>

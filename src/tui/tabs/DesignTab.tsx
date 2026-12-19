@@ -72,6 +72,7 @@ import { inverseCpSpec } from "../../visualization/plot-adapters";
 import { detectFromEnvSync } from "../../visualization/terminal-graphics-detect";
 import { getLoadedAirfoils } from "../components/AirfoilBrowser";
 import { OptimizationPanel } from "../components/OptimizationPanel";
+import { themedScrollbarOptions } from "../components/ui";
 import { computePreviewPlacement } from "../utils/preview-placement";
 import {
 	addPolarToComparison,
@@ -507,7 +508,14 @@ function DesignToolsPanel(props: {
 				</Show>
 			</box>
 
-			<scrollbox flexGrow={1} minHeight={0} scrollX={false}>
+			<scrollbox
+				flexGrow={1}
+				minHeight={0}
+				scrollX={false}
+				focusable={false}
+				contentOptions={{ paddingRight: 1 }}
+				verticalScrollbarOptions={themedScrollbarOptions()}
+			>
 				<box flexDirection="column" flexShrink={0}>
 					<Show when={props.mode === "modify"}>
 				<Show
@@ -520,18 +528,23 @@ function DesignToolsPanel(props: {
 								props.values.get(slider.id) ?? slider.defaultValue;
 							const isSelected = () => idx() === props.selectedSlider;
 							const isModified = () => value() !== slider.defaultValue;
+							const displayStep = slider.step * slider.displayMultiplier;
 							const displayValue = () =>
 								(value() * slider.displayMultiplier).toFixed(
-									slider.step < 0.01 ? 3 : slider.step < 0.1 ? 2 : 1,
+									displayStep < 0.01 ? 3 : displayStep < 0.1 ? 2 : 1,
 								);
+							const BAR_WIDTH = 6;
 							const sliderPos = () => {
 								const range = slider.max - slider.min;
-								return Math.round(((value() - slider.min) / range) * 8);
+								return Math.max(
+									0,
+									Math.min(BAR_WIDTH, Math.round(((value() - slider.min) / range) * BAR_WIDTH)),
+								);
 							};
 
 							return (
-								<box flexDirection="row" width="100%">
-									<box width={13}>
+								<box flexDirection="row" width="100%" flexShrink={0}>
+									<box width={12} flexShrink={0}>
 										<text
 											fg={
 												isSelected()
@@ -545,14 +558,14 @@ function DesignToolsPanel(props: {
 											attributes={isSelected() ? TextAttributes.BOLD : 0}
 										>
 											{isSelected() ? ">" : " "}
-											{slider.label.padEnd(11)}
+											{slider.label.slice(0, 11).padEnd(11)}
 										</text>
 									</box>
-									<text fg={isSelected() ? "#00ff88" : "#555555"}>
+									<text flexShrink={0} fg={isSelected() ? "#00ff88" : "#555555"}>
 										[{"█".repeat(sliderPos())}
-										{"░".repeat(8 - sliderPos())}]
+										{"░".repeat(BAR_WIDTH - sliderPos())}]
 									</text>
-									<text fg={isModified() ? "#00ff88" : "#888888"}>
+									<text flexShrink={0} fg={isModified() ? "#00ff88" : "#888888"}>
 										{" "}
 										{displayValue()}
 										{slider.unit}
@@ -1432,7 +1445,14 @@ function DesignActionsPanel(props: {
 				<box height={1} />
 			</box>
 
-			<scrollbox flexGrow={1} minHeight={0} scrollX={false}>
+			<scrollbox
+				flexGrow={1}
+				minHeight={0}
+				scrollX={false}
+				focusable={false}
+				contentOptions={{ paddingRight: 1 }}
+				verticalScrollbarOptions={themedScrollbarOptions()}
+			>
 				<box flexDirection="column" flexShrink={0}>
 			{/* In-place analysis: baseline vs modified — the visible answer to
 			    "did my modification help?" (press a anywhere in the tab). */}

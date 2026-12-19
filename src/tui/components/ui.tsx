@@ -32,6 +32,21 @@ function resolveToneColor(tone: BadgeTone): string {
 	}
 }
 
+export function themedScrollbarOptions(extra?: {
+	onChange?: (position: number) => void;
+	visible?: boolean;
+	paddingLeft?: number;
+}) {
+	const p = getPalette();
+	return {
+		...extra,
+		trackOptions: {
+			foregroundColor: p.muted,
+			backgroundColor: p.surface,
+		},
+	};
+}
+
 export function SectionHeader(props: {
 	title: string;
 	subtitle?: string;

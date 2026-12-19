@@ -8,7 +8,7 @@
  * - Workspace management
  */
 
-import { TextAttributes } from "@opentui/core";
+import { type ScrollBoxRenderable, TextAttributes } from "@opentui/core";
 import { useTerminalDimensions } from "@opentui/solid";
 import {
 	For,
@@ -19,8 +19,10 @@ import {
 	createSignal,
 	onCleanup,
 	onMount,
+	untrack,
 } from "solid-js";
 import type { StoredPolar } from "../../core/workspace";
+import { themedScrollbarOptions } from "../components/ui";
 import {
 	addPolarToComparison,
 	deletePolarFromVault,
@@ -62,38 +64,99 @@ function PolarBrowserPanel(props: {
 	onRefresh: () => void;
 	editingNote: boolean;
 }) {
-	// Virtualized list — mirrors AirfoilBrowser.tsx:85-258 so scroll
-	// follows the cursor like in tab 1 / command palette.
-	const [scrollOffset, setScrollOffset] = createSignal(0);
+	// Virtualized native ScrollBox — mirrors AirfoilBrowser so mouse wheel,
+	// scrollbar thumb drag, track click, row click, and j/k stay in lockstep.
+	const [scrollRow, setScrollRow] = createSignal(0);
+	const [viewportRows, setViewportRows] = createSignal(16);
+	let listScroll: ScrollBoxRenderable | undefined;
 	const terminalDimensions = useTerminalDimensions();
 
-	// Layout outer (6) + inner above scrollbox (padding+title+spacer+
-	// selector+spacer+count+spacer+^reserve = 8) + below scrollbox
-	// (v reserve+footer+padding = 3) = 17.
-	const OVERHEAD_ROWS = 17;
 	const ITEM_HEIGHT = 2;
-	const visibleItemCount = createMemo(() => {
-		const availableHeight = terminalDimensions().height - OVERHEAD_ROWS;
-		return Math.max(3, Math.floor(availableHeight / ITEM_HEIGHT));
+	const OVERSCAN = 2;
+	const syncViewportRows = () => {
+		const h = listScroll?.viewport.height ?? 0;
+		if (h > 0 && h !== viewportRows()) setViewportRows(h);
+	};
+	const effectiveViewportRows = createMemo(() => {
+		const measured = viewportRows();
+		if (measured > 0) return measured;
+		return Math.max(ITEM_HEIGHT * 3, terminalDimensions().height - 15);
+	});
+	const visibleItemCount = createMemo(() =>
+		Math.max(1, Math.floor(effectiveViewportRows() / ITEM_HEIGHT)),
+	);
+
+	const windowStart = createMemo(() => {
+		const listLen = props.polars.length;
+		const vpRows = effectiveViewportRows();
+		const maxScroll = Math.max(0, listLen * ITEM_HEIGHT - vpRows);
+		const clamped = Math.max(0, Math.min(scrollRow(), maxScroll));
+		return Math.max(0, Math.floor(clamped / ITEM_HEIGHT) - OVERSCAN);
 	});
 
-	const visibleSlots = createMemo(() =>
-		Array.from({ length: visibleItemCount() }, (_, i) => i),
+	const renderedCount = createMemo(() => {
+		const listLen = props.polars.length;
+		const start = windowStart();
+		const maxSlots = Math.ceil(effectiveViewportRows() / ITEM_HEIGHT) + OVERSCAN * 2 + 1;
+		return Math.max(0, Math.min(listLen - start, maxSlots));
+	});
+
+	const windowSlots = createMemo(() =>
+		Array.from({ length: renderedCount() }, (_, i) => i),
 	);
+
+	const topSpacerHeight = () => windowStart() * ITEM_HEIGHT;
+	const bottomSpacerHeight = () =>
+		Math.max(0, (props.polars.length - windowStart() - renderedCount()) * ITEM_HEIGHT);
+
+	let scrollIntentGen = 0;
+	let lastProgrammaticTarget = 0;
+	let initialLayoutSynced = false;
+
+	const scrollSelectionIntoView = (index: number, listLen: number) => {
+		const vpRows = listScroll?.viewport.height || untrack(effectiveViewportRows);
+		const maxScroll = Math.max(0, listLen * ITEM_HEIGHT - vpRows);
+		const currentTop = Math.max(
+			0,
+			Math.min(listScroll ? listScroll.scrollTop : untrack(scrollRow), maxScroll),
+		);
+		const itemTop = index * ITEM_HEIGHT;
+		const itemBottom = itemTop + ITEM_HEIGHT;
+		let target = currentTop;
+		if (itemBottom > currentTop + vpRows) {
+			target = Math.ceil((itemBottom - vpRows) / ITEM_HEIGHT) * ITEM_HEIGHT;
+		}
+		if (itemTop < target) target = itemTop;
+		target = Math.max(0, Math.min(target, maxScroll));
+		lastProgrammaticTarget = target;
+		scrollIntentGen += 1;
+		if (listScroll && listScroll.scrollTop !== target) listScroll.scrollTo(target);
+		if (untrack(scrollRow) !== target) setScrollRow(target);
+	};
+
+	const handleNativeScrollChange = (position: number) => {
+		const next = Math.max(0, Math.round(position));
+		if (next !== lastProgrammaticTarget) scrollIntentGen += 1;
+		if (next !== untrack(scrollRow)) setScrollRow(next);
+	};
 
 	createEffect(() => {
 		const index = props.selectedIdx;
 		const listLen = props.polars.length;
-		const visible = visibleItemCount();
-		const offset = scrollOffset();
-
-		let newOffset = offset;
-		if (index >= offset + visible) newOffset = index - visible + 1;
-		if (index < offset) newOffset = index;
-		const maxOffset = Math.max(0, listLen - visible);
-		newOffset = Math.max(0, Math.min(newOffset, maxOffset));
-
-		if (newOffset !== offset) setScrollOffset(newOffset);
+		if (listLen === 0) {
+			lastProgrammaticTarget = 0;
+			scrollIntentGen += 1;
+			setScrollRow(0);
+			listScroll?.scrollTo(0);
+			return;
+		}
+		scrollSelectionIntoView(index, listLen);
+		const gen = scrollIntentGen;
+		listScroll?.afterLayout(() => {
+			syncViewportRows();
+			if (gen !== scrollIntentGen) return;
+			scrollSelectionIntoView(props.selectedIdx, props.polars.length);
+		});
 	});
 
 	useGuardedKeyboard("base", (key) => {
@@ -120,6 +183,25 @@ function PolarBrowserPanel(props: {
 			case "up":
 				props.onSelect(Math.max(props.selectedIdx - 1, 0));
 				break;
+			case "pagedown":
+				if (props.polars.length > 0) {
+					props.onSelect(
+						Math.min(
+							props.selectedIdx + Math.max(1, visibleItemCount()),
+							props.polars.length - 1,
+						),
+					);
+				}
+				break;
+			case "pageup":
+				props.onSelect(Math.max(props.selectedIdx - Math.max(1, visibleItemCount()), 0));
+				break;
+			case "home":
+				props.onSelect(0);
+				break;
+			case "end":
+				if (props.polars.length > 0) props.onSelect(props.polars.length - 1);
+				break;
 			// Use p/f/c instead of 1/2/3 to avoid conflict with global tab switching
 			case "p":
 				props.onViewChange("polars");
@@ -143,19 +225,19 @@ function PolarBrowserPanel(props: {
 			</text>
 			<box height={1} />
 
-			{/* View selector */}
-			<box flexDirection="row" gap={1}>
-				<text fg={props.view === "polars" ? "#00ff88" : "#666666"}>
-					[p]Polars
+			{/* View selector — compact labels so all three stay on one row at 80 cols */}
+			<box flexDirection="row" gap={1} flexShrink={0}>
+				<text flexShrink={0} fg={props.view === "polars" ? "#00ff88" : "#666666"}>
+					[p]Pol
 				</text>
-				<text fg={props.view === "airfoils" ? "#00ff88" : "#666666"}>
-					[f]Foils
+				<text flexShrink={0} fg={props.view === "airfoils" ? "#00ff88" : "#666666"}>
+					[f]Foil
 				</text>
-				<text fg={props.view === "comparisons" ? "#00ff88" : "#666666"}>
+				<text flexShrink={0} fg={props.view === "comparisons" ? "#00ff88" : "#666666"}>
 					[m]Cmp
 				</text>
 			</box>
-			<box height={1} />
+			<box height={1} flexShrink={0} />
 
 			<Show when={props.view === "polars"}>
 				<Show
@@ -172,30 +254,54 @@ function PolarBrowserPanel(props: {
 						</box>
 					}
 				>
-					<text fg="#888888">{props.polars.length} polars</text>
-					<box height={1} />
-
-					<Show when={scrollOffset() > 0}>
-						<box height={1} justifyContent="center">
-							<text fg="#555555">^ {scrollOffset()} more</text>
-						</box>
-					</Show>
+					<text flexShrink={0} fg="#888888">
+						{props.selectedIdx + 1}/{props.polars.length} polars
+					</text>
+					<box height={1} flexShrink={0} />
 
 					<scrollbox
-					flexGrow={1}
-					focusable={false}
-					scrollbarOptions={{ visible: true }}
-					horizontalScrollbarOptions={{ visible: false }}
-				>
-						<box flexDirection="column">
-							<Index each={visibleSlots()}>
+						id="vault-polar-list-scroll"
+						ref={(node: ScrollBoxRenderable) => {
+							listScroll = node;
+							syncViewportRows();
+						}}
+						flexGrow={1}
+						minHeight={0}
+						scrollX={false}
+						focusable={false}
+						onSizeChange={() => {
+							syncViewportRows();
+							if (!initialLayoutSynced) {
+								initialLayoutSynced = true;
+								if (props.polars.length > 0) {
+									scrollSelectionIntoView(props.selectedIdx, props.polars.length);
+								}
+							}
+						}}
+						contentOptions={{ paddingRight: 1 }}
+						verticalScrollbarOptions={themedScrollbarOptions({
+							onChange: handleNativeScrollChange,
+						})}
+						horizontalScrollbarOptions={{ visible: false }}
+					>
+						<box flexDirection="column" width="100%">
+							<Show when={topSpacerHeight() > 0}>
+								<box height={topSpacerHeight()} flexShrink={0} />
+							</Show>
+							<Index each={windowSlots()}>
 								{(_slot, slotIndex) => {
-									const polar = () => props.polars[scrollOffset() + slotIndex];
-									const globalIdx = () => scrollOffset() + slotIndex;
+									const globalIdx = () => windowStart() + slotIndex;
+									const polar = () => props.polars[globalIdx()];
 									const isSelected = () => globalIdx() === props.selectedIdx;
 									return (
 										<Show when={polar()}>
-											<box flexDirection="column" maxWidth="100%">
+											<box
+												height={2}
+												flexShrink={0}
+												flexDirection="column"
+												maxWidth="100%"
+												onMouseDown={() => props.onSelect(globalIdx())}
+											>
 												<text
 													fg={isSelected() ? "#ffffff" : "#888888"}
 													attributes={isSelected() ? TextAttributes.BOLD : 0}
@@ -212,21 +318,11 @@ function PolarBrowserPanel(props: {
 									);
 								}}
 							</Index>
+							<Show when={bottomSpacerHeight() > 0}>
+								<box height={bottomSpacerHeight()} flexShrink={0} />
+							</Show>
 						</box>
 					</scrollbox>
-
-					<Show
-						when={
-							scrollOffset() + visibleItemCount() < props.polars.length
-						}
-					>
-						<box height={1} justifyContent="center">
-							<text fg="#555555">
-								v {props.polars.length - scrollOffset() - visibleItemCount()}{" "}
-								more
-							</text>
-						</box>
-					</Show>
 				</Show>
 			</Show>
 
@@ -251,7 +347,7 @@ function PolarBrowserPanel(props: {
 			<Show when={props.view !== "polars" || props.polars.length === 0}>
 				<box flexGrow={1} />
 			</Show>
-			<text fg="#555555">j/k navigate [r] refresh</text>
+			<text flexShrink={0} fg="#555555">j/k nav · [r] ref</text>
 		</box>
 	);
 }
@@ -282,7 +378,14 @@ function PolarDetailPanel(props: {
 				<box height={1} />
 			</box>
 
-			<scrollbox flexGrow={1} minHeight={0} scrollX={false} focusable={false}>
+			<scrollbox
+				flexGrow={1}
+				minHeight={0}
+				scrollX={false}
+				focusable={false}
+				contentOptions={{ paddingRight: 1 }}
+				verticalScrollbarOptions={themedScrollbarOptions()}
+			>
 				<box flexDirection="column" flexShrink={0}>
 			<Show
 				when={props.polar}
@@ -460,7 +563,14 @@ function VaultActionsPanel(props: {
 				<box height={1} />
 			</box>
 
-			<scrollbox flexGrow={1} minHeight={0} scrollX={false} focusable={false}>
+			<scrollbox
+				flexGrow={1}
+				minHeight={0}
+				scrollX={false}
+				focusable={false}
+				contentOptions={{ paddingRight: 1 }}
+				verticalScrollbarOptions={themedScrollbarOptions()}
+			>
 				<box flexDirection="column" flexShrink={0}>
 			<Show
 				when={props.polar}

@@ -4,6 +4,7 @@ import { For, Show, batch, createSignal } from "solid-js";
 import { createAirfoil } from "../../core/airfoil";
 import { FEATURE_CATALOG } from "../../integrations/deps/catalog";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
+import { themedScrollbarOptions } from "./ui";
 import { STUDENT_EXERCISES, type StudentExercise } from "../student-exercises";
 import {
 	closeExerciseChooser, openLearn, openSetup, selectAirfoil, setActiveTab,
@@ -81,7 +82,7 @@ export function ExerciseChooser() {
 				</box>
 				<text fg="#acb7c5" flexShrink={0}>{feature() + 1}/{exercise().setup.length} · No tools are installed by this chooser.</text>
 			</>}>
-				<scrollbox id="exercise-details" ref={value => { details = value; }} flexGrow={1} minHeight={0} contentOptions={{ flexDirection: "column", paddingRight: 1 }}>
+				<scrollbox id="exercise-details" ref={value => { details = value; }} flexGrow={1} minHeight={0} scrollX={false} focusable={false} contentOptions={{ flexDirection: "column", paddingRight: 1 }} verticalScrollbarOptions={themedScrollbarOptions()}>
 					<text fg="#8ac8ff" flexShrink={0} marginBottom={1}>Read first · then open the workspace when ready</text>
 					<For each={exercise().steps}>{(step, index) => <text fg="#d6e0eb" flexShrink={0} marginBottom={1}>{index() + 1}. {step}</text>}</For>
 				</scrollbox>

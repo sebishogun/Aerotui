@@ -483,6 +483,7 @@ src/__tests__/tui/preview-placement.test.ts	8	pending
 src/__tests__/tui/progress.test.ts	8	pending
 src/__tests__/tui/save-plot.test.ts	8	pending
 src/__tests__/tui/screener-and-wing-overlays.test.tsx	5	reviewed-clean
+src/__tests__/tui/scrollbar-interaction.test.tsx	5	reviewed-clean
 src/__tests__/tui/session.test.ts	5	pending
 src/__tests__/tui/settings-options.test.ts	4	pending
 src/__tests__/tui/settings-overlay-interaction.test.tsx	4	pending

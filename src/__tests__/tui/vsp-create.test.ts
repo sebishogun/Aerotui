@@ -41,6 +41,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	setVspModel(null);
+	setVspGeoms([]);
+	setVspModelTris([]);
+	setVspView("status");
 	delete process.env.AEROTUI_HOME;
 	setSystemTime();
 	rmSync(tempHome, { recursive: true, force: true });

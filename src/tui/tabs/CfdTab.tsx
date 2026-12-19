@@ -12,6 +12,7 @@ import { CfdComparison } from "../components/cfd/CfdComparison";
 import { CfdResultSummary } from "../components/cfd/CfdResultSummary";
 import { createCfdFieldViewer } from "../components/cfd/CfdFieldViewer";
 import { createCfdMeshViewer } from "../components/cfd/CfdMeshViewer";
+import { themedScrollbarOptions } from "../components/ui";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { cfdControls, cfdPolarPoint, type CfdControlsStore, type CfdUiResult } from "../stores/cfdControlsStore";
 import { type LoadedFoamCase, cfdPolarPoints, setCfdPolarPoints, loadedFoamCase, setLoadedFoamCase } from "../stores/cfdViewerStore";
@@ -164,7 +165,7 @@ export function CfdTab(store: CfdControlsStore = cfdControls) {
 			<Show when={store.running()}><text fg="#ffaa44">{store.progress()?.message ?? "Starting CFD…"} · Esc cancels</text></Show>
 			</box>
 			<Show when={meshOpen()} fallback={<Show when={viewer.mode() !== "none"} fallback={
-				<scrollbox ref={node => { details = node; }} onSizeChange={() => setDetailsColumns(details?.viewport.width ?? 40)} flexGrow={1} minHeight={0} scrollX={false} contentOptions={{ paddingRight: 1 }}>
+				<scrollbox ref={node => { details = node; }} onSizeChange={() => setDetailsColumns(details?.viewport.width ?? 40)} flexGrow={1} minHeight={0} scrollX={false} focusable={false} contentOptions={{ paddingRight: 1 }} verticalScrollbarOptions={themedScrollbarOptions()}>
 					<box flexDirection="column" flexShrink={0}>
 						<text fg="#aaaaaa">{settings().tutorial ? "Tutorial diagnostic · fixed kOmegaSST setup" : CFD_PRODUCT_PRESETS[settings().preset].name}</text>
 						<Show when={store.detecting()}><text fg="#ffaa44">Checking CFD tools…</text></Show>
@@ -191,7 +192,7 @@ export function CfdTab(store: CfdControlsStore = cfdControls) {
 				</scrollbox>
 			}>{viewer.view()}</Show>}>{meshViewer.view()}</Show>
 		</box>,
-		results: <scrollbox ref={node => { actions = node; }} height="100%" scrollX={false} contentOptions={{ paddingLeft: 1, paddingRight: 1 }}>
+		results: <scrollbox ref={node => { actions = node; }} height="100%" scrollX={false} focusable={false} contentOptions={{ paddingLeft: 1, paddingRight: 1 }} verticalScrollbarOptions={themedScrollbarOptions()}>
 			<Show when={meshOpen()} fallback={<box flexDirection="column" flexShrink={0}>
 			<text fg="#00aaff">CFD actions</text><text>r: run point</text><text>p: polar sweep</text><text>b: backend</text><text>Shift+B: compare both</text>
 			<text>m: mesh preview / return</text><text>Shift+M: regenerate mesh</text>

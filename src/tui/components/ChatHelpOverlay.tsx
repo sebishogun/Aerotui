@@ -15,6 +15,7 @@ import { For, Show } from "solid-js";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { closeChatHelp, state } from "../stores/appStore";
 import { getToolDisplayName } from "../../integrations/ai-cli";
+import { themedScrollbarOptions } from "./ui";
 
 const OVERLAY_COLS = 72;
 const OVERLAY_ROWS = 24;
@@ -56,7 +57,7 @@ export function ChatHelpOverlay() {
 					<text fg="#555555">Fetching agent help… (cached once, then instant)</text>
 				}
 			>
-				<scrollbox flexGrow={1}>
+				<scrollbox flexGrow={1} minHeight={0} scrollX={false} focusable={false} contentOptions={{ paddingRight: 1 }} verticalScrollbarOptions={themedScrollbarOptions()}>
 					<For each={help().split("\n")}>
 						{(line) => <text fg="#888888">{line || " "}</text>}
 					</For>
