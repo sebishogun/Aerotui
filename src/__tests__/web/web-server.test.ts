@@ -81,16 +81,27 @@ describe("web terminal HTTP & WebSocket PTY bridge", () => {
 		const indexRes = await fetch(server.url);
 		expect(indexRes.status).toBe(200);
 		expect(indexRes.headers.get("x-content-type-options")).toBe("nosniff");
-		expect(indexRes.headers.get("content-security-policy")).toContain("default-src 'self'");
+		const csp = indexRes.headers.get("content-security-policy") ?? "";
+		expect(csp).toContain("default-src 'self'");
+		expect(csp).toContain("'wasm-unsafe-eval'");
+		expect(csp).not.toContain("'unsafe-eval'");
+		expect(csp).toContain("img-src 'self' data: blob:");
 		const html = await indexRes.text();
 		expect(html).toContain("/assets/xterm.js");
 		expect(html).toContain("/assets/addon-fit.js");
+		expect(html).toContain("/assets/addon-image.js");
 		expect(html).toContain("/assets/xterm.css");
+		expect(html).toContain("ImageAddon");
 		expect(html).toContain(server.token);
 		expect(html).not.toMatch(/https?:\/\/cdn\./i);
 
 		// Bundled local assets all return HTTP 200
-		for (const asset of ["/assets/xterm.js", "/assets/addon-fit.js", "/assets/xterm.css"]) {
+		for (const asset of [
+			"/assets/xterm.js",
+			"/assets/addon-fit.js",
+			"/assets/addon-image.js",
+			"/assets/xterm.css",
+		]) {
 			const res = await fetch(`${server.url}${asset}`);
 			expect(res.status).toBe(200);
 			expect((await res.text()).length).toBeGreaterThan(500);
@@ -169,7 +180,7 @@ describe("web terminal HTTP & WebSocket PTY bridge", () => {
 		expect(server.activeSessions()).toBe(0);
 	}, 15_000);
 
-	test("boots real AeroTUI TUI inside WebSocket PTY and streams live UI frames", async () => {
+	test("boots real AeroTUI TUI inside WebSocket PTY and streams live UI + inline pixel graphics", async () => {
 		server = startWebServer({ port: 0 });
 		const wsUrl = `ws://127.0.0.1:${server.port}/ws?token=${server.token}&cols=120&rows=36`;
 		const decoder = new TextDecoder();
@@ -177,7 +188,7 @@ describe("web terminal HTTP & WebSocket PTY bridge", () => {
 
 		await new Promise<void>((resolveDone, rejectDone) => {
 			const timeout = setTimeout(
-				() => rejectDone(new Error(`Timed out waiting for AeroTUI render; received ${output.length} chars`)),
+				() => rejectDone(new Error(`Timed out waiting for AeroTUI render + pixel graphics; received ${output.length} chars`)),
 				12_000,
 			);
 			const ws = new WebSocket(wsUrl);
@@ -186,7 +197,11 @@ describe("web terminal HTTP & WebSocket PTY bridge", () => {
 			ws.addEventListener("message", (event) => {
 				if (event.data instanceof ArrayBuffer) {
 					output += decoder.decode(new Uint8Array(event.data), { stream: true });
-					if (output.includes("Airfoils") && output.includes("Analysis")) {
+					if (
+						output.includes("Airfoils") &&
+						output.includes("Analysis") &&
+						output.includes("\x1b]1337;File=inline=1;size=")
+					) {
 						clearTimeout(timeout);
 						ws.close();
 						resolveDone();
@@ -202,6 +217,7 @@ describe("web terminal HTTP & WebSocket PTY bridge", () => {
 
 		expect(output).toContain("Airfoils");
 		expect(output).toContain("Analysis");
+		expect(output).toContain("\x1b]1337;File=inline=1;size=");
 
 		// Ensure closing WS terminates the spawned TUI session cleanly
 		for (let i = 0; i < 30 && server.activeSessions() > 0; i++) {

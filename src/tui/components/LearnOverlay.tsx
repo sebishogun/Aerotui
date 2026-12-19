@@ -32,6 +32,7 @@ import { DIAGRAMS } from "../../visualization/learn-diagrams";
 import { decodeAsset, scaleImage } from "../../learn/image-asset";
 import type { DecodedImage } from "../../visualization/png-decoder";
 import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
+import { isInlineGraphicsProtocol } from "../../visualization/terminal-graphics-detect";
 import { closeLearn, consumeLearnJump, displayState, setStatusMessage, state } from "../stores/appStore";
 import { KittyPlotImage } from "./KittyPlotImage";
 import { VimInput } from "./VimInput";
@@ -275,7 +276,7 @@ export function LearnOverlay(props: { decodeImage?: typeof decodeAsset } = {}) {
 		return out;
 	});
 	const graphicsOK = (): boolean =>
-		displayState.mode === "graphics" && (getProtocol() === "kitty" || getProtocol() === "sixel");
+		displayState.mode === "graphics" && isInlineGraphicsProtocol(getProtocol());
 	const activeViewable = createMemo(() => {
 		const ds = viewables();
 		return ds.length ? ds[Math.min(diagramSel(), ds.length - 1)] : null;

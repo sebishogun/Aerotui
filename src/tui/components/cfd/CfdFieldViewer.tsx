@@ -3,6 +3,7 @@ import { For, Show, batch, createEffect, createMemo, createSignal, onCleanup } f
 import { extractSurfaceField, extractVolumeField, extractStreamlines, extractVelocityGlyphs, type SurfaceField } from "../../../integrations/openfoam/service";
 import type { VizMesh } from "../../../integrations/openfoam/field-viz";
 import { getProtocol } from "../../../visualization/graphics-airfoil-renderer";
+import { isInlineGraphicsProtocol } from "../../../visualization/terminal-graphics-detect";
 import { displayState } from "../../stores/appStore";
 import { computeBounds } from "../../../visualization/gpu-renderer";
 import { KittySceneImage, type SceneLayer } from "../KittySceneImage";
@@ -93,7 +94,7 @@ export function createCfdFieldViewer(props: FieldViewerProps) {
 		if (["j", "down", "k", "up"].includes(key.name ?? "")) { setPitch(value => value + (["k", "up"].includes(key.name!) ? -0.12 : 0.12)); return true; }
 		return false;
 	};
-	const inlineGraphics = () => displayState.mode === "graphics" && ["kitty", "sixel"].includes(getProtocol());
+	const inlineGraphics = () => displayState.mode === "graphics" && isInlineGraphicsProtocol(getProtocol());
 	const view = () => (
 		<box flexDirection="column" flexGrow={1} minHeight={0}>
 			<text fg="#aaaaaa">{mode() === "surface" ? "Surface" : "Flow plane"}: {field()} {units[field()] ?? ""}</text>

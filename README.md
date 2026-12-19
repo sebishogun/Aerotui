@@ -358,7 +358,7 @@ bun run cli -- analyze "NACA 2412" -a 5 -r 1e6
 
 ### Browser / Web Terminal Mode
 
-Run the full live AeroTUI interface inside any local browser tab or embedded webview (100% offline bundled `xterm.js` over a localhost WebSocket PTY with per-session auth token & origin validation):
+Run the full live AeroTUI interface — including smooth 24-bit pixel airfoil curves, polar plots, and 3D views via `@xterm/addon-image` — inside any local browser tab or embedded webview (100% offline bundled `xterm.js` over a localhost WebSocket PTY with per-session auth token & origin validation):
 
 ```bash
 aerotui --web                  # Serve live TUI at http://127.0.0.1:4173

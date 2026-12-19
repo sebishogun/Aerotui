@@ -59,6 +59,7 @@ import type { AeroResult,
 import type { ModificationType } from "../../core/workspace";
 import { getAirfoilByIdAsync } from "../../data/airfoil-database";
 import type { OptimizationCandidate } from "../../optimization";
+import { getTheme } from "../../config/theme";
 import { isTutorialActive, tutorialState } from "../../tutorials/store";
 import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
 import {
@@ -69,11 +70,20 @@ import {
 } from "../../visualization/kitty-airfoil-renderer";
 import { rgbaToPositionedGraphics } from "../../visualization/sixel-airfoil-renderer";
 import { inverseCpSpec } from "../../visualization/plot-adapters";
-import { detectFromEnvSync } from "../../visualization/terminal-graphics-detect";
+import {
+	detectFromEnvSync,
+	isInlineGraphicsProtocol,
+} from "../../visualization/terminal-graphics-detect";
 import { getLoadedAirfoils } from "../components/AirfoilBrowser";
 import { OptimizationPanel } from "../components/OptimizationPanel";
 import { themedScrollbarOptions } from "../components/ui";
-import { computePreviewPlacement } from "../utils/preview-placement";
+import {
+	type KittyPlacement,
+	cellGridPaintDelayMs,
+	clearCellGridImage,
+	computePreviewPlacement,
+	samePlacement,
+} from "../utils/preview-placement";
 import {
 	addPolarToComparison,
 	isAnyOverlayOpen,
@@ -921,34 +931,50 @@ function DesignPreviewPanel(props: {
 	const renderer = useRenderer();
 	const [previewLayoutTick, setPreviewLayoutTick] = createSignal(0);
 	let activeKittyPreviewImageId: number | null = null;
+	let activeCellRect: KittyPlacement | null = null;
+	let lastThemeId: string | null = null;
 	let kittyWriteTimer: ReturnType<typeof setTimeout> | undefined;
+
+	const clearDesignGraphics = (): void => {
+		if (kittyWriteTimer) {
+			clearTimeout(kittyWriteTimer);
+			kittyWriteTimer = undefined;
+		}
+		if (activeKittyPreviewImageId !== null) {
+			writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
+			activeKittyPreviewImageId = null;
+		}
+		if (activeCellRect !== null) {
+			clearCellGridImage(renderer, activeCellRect, (d) =>
+				writeTerminalRaw(renderer, d),
+			);
+			activeCellRect = null;
+		}
+	};
 
 	createEffect(() => {
 		previewLayoutTick();
 		void layoutEpoch(); // re-paint at the new box position after a resize settles
+		const theme = getTheme();
+		const themeChanged = lastThemeId !== null && lastThemeId !== theme.name;
+		lastThemeId = theme.name;
 
 		const isGraphicsMode = props.displayMode === "graphics";
 		const protocol = isGraphicsMode ? getProtocol() : "none";
 		const shouldUseKittyOverlay =
 			state.activeTab === "design" &&
 			isGraphicsMode &&
-			(protocol === "kitty" || protocol === "sixel") &&
+			isInlineGraphicsProtocol(protocol) &&
 			!isAnyOverlayOpen();
 
 		if (!shouldUseKittyOverlay) {
-			if (activeKittyPreviewImageId !== null) {
-				writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
-				activeKittyPreviewImageId = null;
-			}
+			clearDesignGraphics();
 			return;
 		}
 
 		const previewBox = renderer.root.findDescendantById("design-preview-box");
 		if (!previewBox) {
-			if (activeKittyPreviewImageId !== null) {
-				writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
-				activeKittyPreviewImageId = null;
-			}
+			clearDesignGraphics();
 			return;
 		}
 
@@ -978,33 +1004,45 @@ function DesignPreviewPanel(props: {
 		// Too little room left above the banner to draw a sensible airfoil — clear
 		// rather than squash it into a sliver.
 		if (contentHeightCells < 4) {
-			if (kittyWriteTimer) {
-				clearTimeout(kittyWriteTimer);
-				kittyWriteTimer = undefined;
-			}
-			if (activeKittyPreviewImageId !== null) {
-				writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
-				activeKittyPreviewImageId = null;
-			}
+			clearDesignGraphics();
 			return;
 		}
 
-		// Size in cells (kitty c=/r=) so the preview fills its box regardless of
-		// cell-pixel detection (unreliable / often null). Nominal 2:1 cell aspect.
+		const effectivePlacement: KittyPlacement = {
+			row: contentRow,
+			col: contentCol,
+			cols: contentWidthCells,
+			rows: contentHeightCells,
+		};
+
+		const proto = protocol;
+		const rectChanged =
+			proto !== "kitty" &&
+			activeCellRect !== null &&
+			!samePlacement(activeCellRect, effectivePlacement);
+		if (rectChanged && activeCellRect !== null) {
+			clearCellGridImage(renderer, activeCellRect, (d) =>
+				writeTerminalRaw(renderer, d),
+			);
+			activeCellRect = null;
+		}
+
+		// Size in cells (kitty c=/r= or iTerm2 IIP width/height) so the preview
+		// fills its box regardless of cell-pixel detection. Nominal 2:1 cell aspect.
 		const imageWidthPx = Math.max(120, contentWidthCells * 10);
 		const imageHeightPx = Math.max(72, contentHeightCells * 20);
 
 		const imageId = DESIGN_PREVIEW_IMAGE_ID;
-		const proto = protocol as "kitty" | "sixel";
+		const backgroundColor =
+			theme.mode === "dark" ? (theme.palette.bg ?? "#0a0a1a") : "#0a0a1a";
 		const geom = {
 			width: imageWidthPx,
 			height: imageHeightPx,
-			backgroundColor: "#0a0a1a",
+			backgroundColor,
 		};
 
-		// Render the active view to ONE opaque buffer, then emit kitty OR sixel via
-		// the shared dispatcher — so compare/modify/inverse/preview all show on
-		// Windows/sixel terminals exactly as they do on kitty.
+		// Render the active view to ONE opaque buffer, then emit kitty, sixel, OR
+		// iTerm2 IIP via the shared dispatcher.
 		let buf: ReturnType<typeof renderAirfoilToBuffer> | null = null;
 
 		if (
@@ -1051,14 +1089,17 @@ function DesignPreviewPanel(props: {
 			}
 		}
 
-		const overlay = buf
-			? rgbaToPositionedGraphics(buf, proto, contentRow, contentCol, {
-					cols: contentWidthCells,
-					rows: contentHeightCells,
-					zIndex: 10,
-					imageId,
-				})
-			: null;
+		if (!buf) {
+			clearDesignGraphics();
+			return;
+		}
+
+		const overlay = rgbaToPositionedGraphics(buf, proto, contentRow, contentCol, {
+			cols: contentWidthCells,
+			rows: contentHeightCells,
+			zIndex: 10,
+			imageId,
+		});
 
 		const preDelete =
 			proto === "kitty" && activeKittyPreviewImageId !== null
@@ -1068,22 +1109,27 @@ function DesignPreviewPanel(props: {
 		if (kittyWriteTimer) {
 			clearTimeout(kittyWriteTimer);
 		}
+		const delayMs =
+			proto === "kitty"
+				? 16
+				: Math.max(
+						activeCellRect === null || themeChanged || rectChanged ? 45 : 16,
+						cellGridPaintDelayMs(),
+					);
 		kittyWriteTimer = setTimeout(() => {
-			writeTerminalRaw(renderer, preDelete + (overlay ?? ""));
-		}, 16);
+			if (isAnyOverlayOpen() || state.activeTab !== "design") {
+				return;
+			}
+			writeTerminalRaw(renderer, preDelete + overlay);
+			if (proto !== "kitty") {
+				activeCellRect = effectivePlacement;
+			}
+		}, delayMs);
 
-		activeKittyPreviewImageId = overlay && proto === "kitty" ? imageId : null;
+		activeKittyPreviewImageId = proto === "kitty" ? imageId : null;
 	});
 
-	onCleanup(() => {
-		if (kittyWriteTimer) {
-			clearTimeout(kittyWriteTimer);
-		}
-		if (activeKittyPreviewImageId !== null) {
-			writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
-			activeKittyPreviewImageId = null;
-		}
-	});
+	onCleanup(clearDesignGraphics);
 
 	// Single airfoil lines (for non-comparison)
 	const singleLines = createMemo(() => {
@@ -1708,13 +1754,14 @@ export function DesignTab() {
 		null,
 	);
 	const [editing, setEditing] = createSignal(false);
-	// Default to image graphics when the terminal supports them (kitty OR sixel,
-	// the Windows Terminal default), otherwise line.
+	// Default to image graphics when the terminal supports them (kitty, sixel, or
+	// iTerm2 IIP such as `aerotui --web`), otherwise line.
 	const detectedDesignProtocol = detectFromEnvSync();
-	const defaultDesignDisplay: DisplayMode =
-		detectedDesignProtocol === "kitty" || detectedDesignProtocol === "sixel"
-			? "graphics"
-			: "line";
+	const defaultDesignDisplay: DisplayMode = isInlineGraphicsProtocol(
+		detectedDesignProtocol,
+	)
+		? "graphics"
+		: "line";
 	const [displayMode, setDisplayMode] = createSignal<DisplayMode>(defaultDesignDisplay);
 
 	const [nacaInput, setNacaInput] = createSignal("");

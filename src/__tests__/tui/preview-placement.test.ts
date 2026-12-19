@@ -2,7 +2,9 @@ import { describe, expect, it } from "bun:test";
 import {
 	type BoxRect,
 	computePreviewPlacement,
+	eraseTerminalCellRect,
 	placementBounds,
+	samePlacement,
 } from "../../tui/utils/preview-placement";
 
 // A spread of realistic preview-box geometries (small, large, offset, square).
@@ -57,5 +59,17 @@ describe("preview image placement vs box border", () => {
 		// left edge lands exactly on the left border → the guard above would fail.
 		expect(b.left).toBe(box.x);
 		expect(b.left > box.x).toBe(false);
+	});
+
+	it("eraseTerminalCellRect overwrites every row inside the placement and restores cursor", () => {
+		const p = { row: 5, col: 10, cols: 4, rows: 3 };
+		const seq = eraseTerminalCellRect(p);
+		expect(seq.startsWith("\x1b[s\x1b[0m")).toBe(true);
+		expect(seq).toContain("\x1b[5;10H    ");
+		expect(seq).toContain("\x1b[6;10H    ");
+		expect(seq).toContain("\x1b[7;10H    ");
+		expect(seq.endsWith("\x1b[u")).toBe(true);
+		expect(samePlacement(p, { ...p })).toBe(true);
+		expect(samePlacement(p, { ...p, rows: 4 })).toBe(false);
 	});
 });

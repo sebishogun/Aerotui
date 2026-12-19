@@ -59,6 +59,20 @@ describe("renderPlotToBuffer", () => {
 		const buf = renderPlotToBuffer([], { width: 80, height: 60 });
 		expect(buf.width).toBe(80);
 	});
+
+	test("narrow drag polar keeps rightmost x-tick label inside buffer bounds", () => {
+		const buf = renderPlotToBuffer(
+			[{ x: [0.005, 0.05, 0.15, 0.3], y: [-0.2, 0.6, 1.2, 1.0], color: "#00d0ff", label: "CD" }],
+			{ width: 320, height: 420, xRange: [0, 0.3], xTitle: "CD", yTitle: "CL" },
+		);
+		// Rightmost 1px column must remain pure background (no clipped tick glyph)
+		for (let y = 0; y < buf.height; y++) {
+			const idx = (y * buf.width + (buf.width - 1)) * 4;
+			expect(buf.data[idx]).toBe(10);
+			expect(buf.data[idx + 1]).toBe(10);
+			expect(buf.data[idx + 2]).toBe(26);
+		}
+	});
 });
 
 describe("renderPlotKittyPositioned", () => {

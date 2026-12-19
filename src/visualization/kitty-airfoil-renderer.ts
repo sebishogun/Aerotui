@@ -619,23 +619,37 @@ export function renderGraphPaperPlot(
 	const axisC = [110, 116, 134];
 	const lblC = [170, 176, 200];
 
-	// Vertical grid + x value labels (centred below the box).
+	// Vertical grid + x value labels (centred below the box, clamped inside the
+	// buffer and spaced so adjacent multi-digit ticks never overlap on narrow panes).
 	const xStep = niceStep(xSpan, 5);
+	const xLabelGap = Math.max(4, 2 * fs);
+	let lastXLabelRight = -Infinity;
 	for (const xt of ticksFor(xLo, xHi, xStep)) {
 		const px = xToPx(xt);
 		if (px < box.left - 0.5 || px > box.right + 0.5) continue;
 		drawVLine(buf, px, box.top, box.bottom, grid[0], grid[1], grid[2], 170);
 		const lbl = fmtTick(xt, xStep);
-		drawText(buf, lbl, px - (lbl.length * 4 * fs) / 2, box.bottom + 4, fs, lblC[0], lblC[1], lblC[2]);
+		const lblW = lbl.length * 4 * fs;
+		const lx = Math.max(1, Math.min(buf.width - lblW - 2, px - lblW / 2));
+		if (lx >= lastXLabelRight + xLabelGap) {
+			drawText(buf, lbl, lx, box.bottom + 4, fs, lblC[0], lblC[1], lblC[2]);
+			lastXLabelRight = lx + lblW;
+		}
 	}
 	// Horizontal grid + y value labels (right-aligned, just left of the box).
 	const yStep = niceStep(ySpan, 5);
+	const yLabelGap = Math.max(2, fs);
+	let lastYLabelTop = Infinity;
 	for (const yt of ticksFor(yLo, yHi, yStep)) {
 		const py = yToPy(yt);
 		if (py < box.top - 0.5 || py > box.bottom + 0.5) continue;
 		drawHLine(buf, box.left, box.right, py, grid[0], grid[1], grid[2], 170);
 		const lbl = fmtTick(yt, yStep);
-		drawText(buf, lbl, Math.max(1, box.left - 3 - lbl.length * 4 * fs), py - gh / 2, fs, lblC[0], lblC[1], lblC[2]);
+		const ly = Math.max(1, Math.min(buf.height - gh - 1, py - gh / 2));
+		if (ly + gh + yLabelGap <= lastYLabelTop) {
+			drawText(buf, lbl, Math.max(1, box.left - 3 - lbl.length * 4 * fs), ly, fs, lblC[0], lblC[1], lblC[2]);
+			lastYLabelTop = ly;
+		}
 	}
 
 	// Axis frame (left + bottom) + optional zero lines, brighter.

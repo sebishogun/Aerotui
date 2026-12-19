@@ -17,7 +17,13 @@ import {
 	detectFromEnvSync,
 	type GraphicsProtocol,
 } from "./terminal-graphics-detect";
-import { renderSixel, renderSixelComparison, type SixelRenderOptions } from "./sixel-airfoil-renderer";
+import {
+	renderIterm,
+	renderItermComparison,
+	renderSixel,
+	renderSixelComparison,
+	type SixelRenderOptions,
+} from "./sixel-airfoil-renderer";
 import {
 	renderKitty,
 	renderKittyComparison,
@@ -191,10 +197,26 @@ export function renderGraphics(
 			};
 		}
 
-		case "iterm":
-			// iTerm2 protocol - fall through to Sixel for now
-			// (iTerm2 supports Sixel)
-			return renderGraphics(coords, { ...options, forceProtocol: "sixel" });
+		case "iterm": {
+			const itermOpts: SixelRenderOptions = {
+				width: graphicsWidth,
+				height: graphicsHeight,
+				showChord: options.showChord ?? true,
+				lineColor: options.lineColor ?? "#00ff88",
+				chordColor: options.chordColor ?? "#666666",
+				backgroundColor: options.backgroundColor ?? "#0a0a1a",
+				lineWidth: options.lineWidth ?? 2,
+				interpolationPoints: options.interpolationPoints ?? 1200,
+			};
+
+			const output = renderIterm(coords, itermOpts);
+			return {
+				output,
+				protocol: "iterm",
+				terminalCols: Math.ceil(graphicsWidth / 8),
+				terminalRows: Math.ceil(graphicsHeight / 16),
+			};
+		}
 
 		case "none":
 		default: {
@@ -255,8 +277,7 @@ export function renderGraphicsComparison(
 			};
 		}
 
-		case "sixel":
-		case "iterm": {
+		case "sixel": {
 			const output = renderSixelComparison(original, modified, {
 				width: graphicsWidth,
 				height: graphicsHeight,
@@ -269,6 +290,24 @@ export function renderGraphicsComparison(
 			return {
 				output,
 				protocol: "sixel",
+				terminalCols: Math.ceil(graphicsWidth / 8),
+				terminalRows: Math.ceil(graphicsHeight / 16),
+			};
+		}
+
+		case "iterm": {
+			const output = renderItermComparison(original, modified, {
+				width: graphicsWidth,
+				height: graphicsHeight,
+				showChord: options.showChord ?? true,
+				backgroundColor: options.backgroundColor ?? "#0a0a1a",
+				lineWidth: options.lineWidth ?? 2,
+				interpolationPoints: options.interpolationPoints ?? 1200,
+			});
+
+			return {
+				output,
+				protocol: "iterm",
 				terminalCols: Math.ceil(graphicsWidth / 8),
 				terminalRows: Math.ceil(graphicsHeight / 16),
 			};

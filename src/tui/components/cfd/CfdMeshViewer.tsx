@@ -5,6 +5,7 @@ import { CFD_MESH_GRADING_COLORS, createCfdMeshScene, fitCfdMeshCamera, renderCf
 	renderCfdMeshPixels, zoomCfdMeshCamera, type CfdMeshCamera, type CfdMeshDrawStats, type CfdMeshRegion } from "../../../visualization/cfd-mesh";
 import { PixelBuffer } from "../../../visualization/kitty-airfoil-renderer";
 import { getProtocol } from "../../../visualization/graphics-airfoil-renderer";
+import { isInlineGraphicsProtocol } from "../../../visualization/terminal-graphics-detect";
 import { displayState } from "../../stores/appStore";
 import { KittyPlotImage } from "../KittyPlotImage";
 
@@ -40,7 +41,7 @@ export function createCfdMeshViewer(props: MeshViewerProps) {
 		if (!current) setCamera(null);
 		else if (fit) setCamera(fitCfdMeshCamera(current, fit, ratio));
 	});
-	const inlineGraphics = () => displayState.mode === "graphics" && ["kitty", "sixel"].includes(getProtocol());
+	const inlineGraphics = () => displayState.mode === "graphics" && isInlineGraphicsProtocol(getProtocol());
 	const drawOptions = () => ({ grading: grading(), selectedCell: selectedCell() });
 	const textFrame = createMemo(() => {
 		const current = scene(), view = camera();

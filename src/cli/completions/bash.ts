@@ -81,7 +81,7 @@ const COMMAND_OPTIONS: Record<string, string[]> = {
 const OPTION_VALUES: Record<string, string[]> = {
 	"--engine": ENGINES.map(engine => engine.value),
 	"-e": ENGINES.map(engine => engine.value),
-	"--protocol": ["auto", "kitty", "sixel"],
+	"--protocol": ["auto", "kitty", "sixel", "iterm"],
 	"--mode": ["mdes", "qdes"],
 	"--shell": ["bash", "zsh", "fish", "powershell"],
 };

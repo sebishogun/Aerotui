@@ -12,6 +12,8 @@ import {
 	interpolateArcLength,
 } from "./airfoil-interpolation";
 import { drawAirfoilScaleBadge, rgbaToPositionedKitty } from "./kitty-airfoil-renderer";
+import { encodePng } from "./png-encoder";
+import type { InlineGraphicsProtocol } from "./terminal-graphics-detect";
 
 // =============================================================================
 // Types
@@ -424,36 +426,55 @@ export function rgbaToPositionedSixel(
 }
 
 /**
- * Protocol-agnostic positioned image: emits a kitty OR sixel graphic from the same
- * opaque RGBA buffer, so every in-terminal view renders identically on kitty
- * terminals AND sixel terminals (Windows Terminal 1.22+, Konsole, WezTerm, xterm,
- * VS Code). Composite any overlays into the buffer first — sixel has no z-index.
+ * Transmit a raw RGBA image as a positioned iTerm2 Inline Image Protocol
+ * (IIP / OSC 1337) lossless 24-bit PNG graphic — supported natively by
+ * `@xterm/addon-image` (`aerotui --web`) as well as iTerm2 and WezTerm.
  *
- * `cols`/`rows`/`zIndex`/`imageId` apply to kitty only; on sixel the image is placed
- * 1:1 at row/col and a later cell repaint over the region erases it (no image ids).
+ * Includes `size=<byteLength>` (required by `@xterm/addon-image`'s IIPHandler)
+ * and cell-unit `width`/`height` + `preserveAspectRatio=0` when `cols`/`rows`
+ * are passed so the image fits strictly inside its bordered box regardless of
+ * browser font metrics or supersampling factor.
  */
-export function rgbaToPositionedGraphics(
+export function rgbaToPositionedIterm(
 	image: { data: Uint8Array | Uint8ClampedArray; width: number; height: number },
-	protocol: "kitty" | "sixel",
 	row: number,
 	col: number,
-	opts: {
-		cols?: number;
-		rows?: number;
-		zIndex?: number;
-		imageId?: number;
-		maxColors?: number;
-	} = {},
+	opts: { cols?: number; rows?: number } = {},
 ): string {
-	return protocol === "sixel"
-		? rgbaToPositionedSixel(image, row, col, { maxColors: opts.maxColors })
-		: rgbaToPositionedKitty(image, row, col, opts);
+	const need = image.width * image.height * 4;
+	let data = image.data;
+	if (data.length !== need) {
+		const normalized = new Uint8Array(need);
+		normalized.set(data.subarray(0, Math.min(data.length, need)));
+		data = normalized;
+	}
+	const png = encodePng(data, image.width, image.height);
+	const b64 = Buffer.from(png).toString("base64");
+	const params = ["inline=1", `size=${png.length}`];
+	if (opts.cols && opts.cols > 0) params.push(`width=${Math.trunc(opts.cols)}`);
+	if (opts.rows && opts.rows > 0) params.push(`height=${Math.trunc(opts.rows)}`);
+	if (opts.cols && opts.rows) params.push("preserveAspectRatio=0");
+	return `\x1b[s\x1b[${row};${col}H\x1b]1337;File=${params.join(";")}:${b64}\x07\x1b[u`;
 }
 
 /**
- * Render airfoil comparison as Sixel graphics
+ * Render an airfoil as an inline iTerm2 (OSC 1337) lossless 24-bit PNG escape
+ * sequence for standalone CLI / fullscreen display.
  */
-export function renderSixelComparison(
+export function renderIterm(
+	coords: AirfoilCoordinates,
+	options: SixelRenderOptions = {},
+): string {
+	const buf = renderAirfoilToBuffer(coords, options);
+	const png = encodePng(buf.data, buf.width, buf.height);
+	const b64 = Buffer.from(png).toString("base64");
+	return `\x1b]1337;File=inline=1;size=${png.length}:${b64}\x07`;
+}
+
+/**
+ * Render an airfoil comparison as an inline iTerm2 (OSC 1337) lossless PNG escape.
+ */
+export function renderItermComparison(
 	original: AirfoilCoordinates,
 	modified: AirfoilCoordinates,
 	options: SixelRenderOptions = {},
@@ -465,7 +486,68 @@ export function renderSixelComparison(
 		backgroundColor = "#0a0a1a",
 		lineWidth = 2,
 		interpolationPoints = 1200,
-		maxColors = 256,
+		trueScale = false,
+		showScaleLabel = true,
+	} = options;
+	const buf = renderComparisonPixelBuffer(original, modified, {
+		width,
+		height,
+		showChord,
+		backgroundColor,
+		lineWidth,
+		interpolationPoints,
+		trueScale,
+		showScaleLabel,
+	});
+	const png = encodePng(buf.data, buf.width, buf.height);
+	const b64 = Buffer.from(png).toString("base64");
+	return `\x1b]1337;File=inline=1;size=${png.length}:${b64}\x07`;
+}
+
+/**
+ * Protocol-agnostic positioned image: emits a kitty, sixel, OR iTerm2 IIP
+ * graphic from the same opaque RGBA buffer, so every in-terminal view renders
+ * identically across Kitty/Ghostty, Windows Terminal/Sixel, and `aerotui --web`
+ * (`@xterm/addon-image`). Composite any overlays into the buffer first — sixel
+ * and IIP have no z-index layering.
+ *
+ * `cols`/`rows` apply to both kitty (`c=`/`r=`) and iTerm2 IIP (`width=`/`height=`);
+ * `zIndex`/`imageId` apply to kitty only.
+ */
+export function rgbaToPositionedGraphics(
+	image: { data: Uint8Array | Uint8ClampedArray; width: number; height: number },
+	protocol: InlineGraphicsProtocol,
+	row: number,
+	col: number,
+	opts: {
+		cols?: number;
+		rows?: number;
+		zIndex?: number;
+		imageId?: number;
+		maxColors?: number;
+	} = {},
+): string {
+	if (protocol === "sixel") {
+		return rgbaToPositionedSixel(image, row, col, { maxColors: opts.maxColors });
+	}
+	if (protocol === "iterm") {
+		return rgbaToPositionedIterm(image, row, col, { cols: opts.cols, rows: opts.rows });
+	}
+	return rgbaToPositionedKitty(image, row, col, opts);
+}
+
+function renderComparisonPixelBuffer(
+	original: AirfoilCoordinates,
+	modified: AirfoilCoordinates,
+	options: SixelRenderOptions = {},
+): PixelBuffer {
+	const {
+		width = 400,
+		height = 150,
+		showChord = true,
+		backgroundColor = "#0a0a1a",
+		lineWidth = 2,
+		interpolationPoints = 1200,
 		trueScale = false,
 		showScaleLabel = true,
 	} = options;
@@ -535,8 +617,19 @@ export function renderSixelComparison(
 		drawAirfoilScaleBadge(buf, scaleX, scaleY, showScaleLabel);
 	}
 
-	// Convert to Sixel
-	return image2sixel(buf.data, buf.width, buf.height, maxColors, 0);
+	return buf;
+}
+
+/**
+ * Render airfoil comparison as Sixel graphics
+ */
+export function renderSixelComparison(
+	original: AirfoilCoordinates,
+	modified: AirfoilCoordinates,
+	options: SixelRenderOptions = {},
+): string {
+	const buf = renderComparisonPixelBuffer(original, modified, options);
+	return image2sixel(buf.data, buf.width, buf.height, options.maxColors ?? 256, 0);
 }
 
 /**
