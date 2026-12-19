@@ -1,14 +1,14 @@
 # AeroTUI Release Roadmap
 
 - **Updated:** 2026-12-19
-- **Current Release:** [`v1.2.0`](https://github.com/sebishogun/Aerotui/releases/tag/v1.2.0) (OpenTUI `0.9.19` / Zig `0.17.1`, reactive theme engine with `terminal-native`, Zen maximize, live NeuralFoil-vs-XFOIL validation, offline HTML+SVG report export, sizing-to-OpenVSP handoff, five-target native builds & SPDX 2.3 SBOMs)
+- **Current Release:** [`v1.3.0`](https://github.com/sebishogun/Aerotui/releases/tag/v1.3.0) (offline `aerotui --web` browser terminal with 24-bit `@xterm/addon-image` pixel graphics parity, virtualized themed scrollbars across all screens, OpenTUI `0.9.19` / Zig `0.17.1`, reactive themes, Zen maximize, live NeuralFoil-vs-XFOIL validation, offline HTML+SVG reports, sizing-to-OpenVSP handoff, five-target native builds & SPDX 2.3 SBOMs)
 - **Website:** https://sebishogun.github.io/Aerotui/
-- **Status:** Active work in progress — `v1.2.0` ready; tracking external user acceptance, scientific CFD qualification, and `v2.0` signed releases
+- **Status:** Active work in progress — `v1.3.0` ready; tracking external user acceptance, scientific CFD qualification, and `v2.0` signed releases
 - **Historical evidence:** [RELEASE_EXECUTION.md](RELEASE_EXECUTION.md) (Sep 2026 integration ledger), [v12-openfoam14-study-2026-12.md](../cfd/v12-openfoam14-study-2026-12.md) (Dec 2026 OpenFOAM 14 3-grid & TVD SA study), [ROADMAP.md](ROADMAP.md) (initial phases), [audit-2026-09.md](../security/audit-2026-09.md) (security ledger), and [oss-publication-checklist.md](../security/oss-publication-checklist.md) (public-repo gate).
 
 ---
 
-## Product Boundary (Current `v1.2.0`)
+## Product Boundary (Current `v1.3.0`)
 
 AeroTUI ships as **one standalone executable** (`aerotui`) that runs the full Terminal UI, headless CLI, and 63-tool MCP server with zero Bun or source checkout required on the user's machine.
 

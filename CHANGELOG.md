@@ -6,6 +6,27 @@ All notable changes to AeroTUI are documented here. This project follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-19
+
+### Added
+- **Offline Browser / Web Terminal Mode (`aerotui --web`, `bun run web`, #483):**
+  - Serves a self-contained Ghostty-inspired `xterm.js` web terminal over localhost (`127.0.0.1:4173` by default; supports `--port`, `--host`, `--open`) backed by Bun's native PTY (`Bun.Terminal`) over WebSockets.
+  - Zero external CDN dependencies — `@xterm/xterm`, `@xterm/addon-fit`, and `@xterm/addon-image` are embedded into the standalone binary via static file imports.
+  - Security hardened with per-session 192-bit constant-time auth tokens, same-origin CSWSH protection, loopback-only default binding, and strict CSP headers (`'wasm-unsafe-eval'` + `blob:` images, JS `'unsafe-eval'` blocked).
+- **Full 24-Bit Inline Pixel Graphics Parity in `aerotui --web` (#484):**
+  - Emits lossless 24-bit iTerm2 Inline Image Protocol (OSC 1337 PNG) with exact `cols × rows` cell-grid scaling via `@xterm/addon-image@0.9.0`, delivering smooth anti-aliased airfoil curves, Cp distributions, polar plots, 3D VSP/CFD views, and Learn diagrams directly inside the browser canvas.
+  - Unified all TUI visualization components (`AirfoilsTab`, `AnalysisTab`, `DesignTab`, `VSPTab`, `CfdFieldViewer`, `CfdMeshViewer`, `ChatTab`, `CommandMode`, `LearnOverlay`, `SnapshotGallery`, `FeaHistoryOverlay`, `KittyPlotImage`, `KittySceneImage`, `KittyWireframeImage`) and CLI `aerotui show` behind `isInlineGraphicsProtocol()`.
+  - Added theme-matched dark canvas backgrounds (`Ctrl+T` reactive) and cell-grid tile clearing (`eraseTerminalCellRect` / `clearCellGridImage`) so switching tabs, opening modals, toggling display modes, or resizing leaves zero ghost image tiles.
+
+### Fixed
+- **Virtualized Scrollbars & Narrow `80×24` Layout Polish Across All Screens (#482):**
+  - Replaced manual slice lists in `AirfoilBrowser` and `VaultTab` with virtualized native `<scrollbox>` containers (exact proportional thumbs, mouse wheel, track click, and thumb drag), added a scrollable messages viewport in `ChatTab`, set `focusable={false}` across all 32 `<scrollbox>` instances, and applied unified theme-reactive scrollbar styling (`themedScrollbarOptions()`).
+  - Fixed narrow `80×24` clipping and footer overflow across `AirfoilsTab`, `AnalysisTab`, `DesignTab`, `VaultTab`, and `GitTab`.
+- **Plot Axis Label Spacing & Runtime Polish (#483, #484):**
+  - Clamped rightmost x-axis tick labels inside the plot buffer (`1.0` on `geom` plots no longer clips) and skipped colliding ticks on narrow drag polars (`CD` labels stay legible).
+  - Raised `renderer.setMaxListeners(64)` in `App.tsx` to prevent `MaxListenersExceededWarning` PTY bleed-through when opening overlays.
+  - Eliminated a redundant CRC buffer allocation in `encodePng`.
+
 ## [1.2.0] - 2026-12-19
 
 ### Added
