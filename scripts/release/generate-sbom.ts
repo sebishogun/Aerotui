@@ -201,7 +201,18 @@ export async function generateSbom(options: SbomContext & { sourceRoot: string; 
 	await verifyBuildInputs(inventory, options.sourceRoot, options.binary, options.target);
 	const tool = await readRegularFile(options.syftPath, pin.size, pin.size);
 	if (sha256(tool) !== pin.sha256) throw new Error("Syft binary does not match the reviewed pin");
-	const directory = await mkdtemp(join(tmpdir(), "aerotui-sbom-"));
+	const rawDirectory = await mkdtemp(join(tmpdir(), "aerotui-sbom-"));
+	const resolveCanonical = async (targetPath: string): Promise<string> => {
+		try {
+			const resolved = typeof realpathSync.native === "function"
+				? realpathSync.native(targetPath)
+				: await realpath(targetPath);
+			return resolved.replace(/^\\\\\?\\/, "");
+		} catch {
+			return targetPath;
+		}
+	};
+	const directory = await resolveCanonical(rawDirectory);
 	try {
 		const input = join(directory, "input"), executable = join(directory, pin.executable);
 		await mkdir(input); await writeFile(executable, tool, { mode: 0o700, flag: "wx" });
@@ -221,31 +232,23 @@ export async function generateSbom(options: SbomContext & { sourceRoot: string; 
 			env.TMP = join(directory, "tmp");
 			env.TEMP = join(directory, "tmp");
 		}
-		const run = async (args: string[], limit: number, timeout: number) => {
-			const result = await runCommandTreeArgv({ args: [executable, "--config", join(directory, "syft.yaml"), ...args], cwd: directory, env, timeout, maxOutputBytes: limit, stdin: "ignore", killGraceMs: 150, signal: options.signal });
+		const run = async (args: string[], limit: number, timeout: number, cwd = directory) => {
+			const result = await runCommandTreeArgv({ args: [executable, "--config", join(directory, "syft.yaml"), ...args], cwd, env, timeout, maxOutputBytes: limit, stdin: "ignore", killGraceMs: 150, signal: options.signal });
 			if (!result.success) throw new Error(`Syft failed (exit ${result.code}, timeout ${result.timedOut}): ${result.stderr.slice(0, 1024)}`);
 			return result.stdout;
 		};
 		const version = JSON.parse(await run(["version", "-o", "json"], 8192, 15000)) as { version?: string };
 		if (version.version !== SYFT_VERSION) throw new Error("Syft reported a different version");
-		const raw = Buffer.from(await run(["scan", "dir:./input", "--source-name", `aerotui-${options.version}-${options.target}`, "--source-version", options.version, "--override-default-catalogers", "javascript-package-cataloger", "-o", "spdx-json"], 32 * 1024 * 1024, 120000));
+		// Run from canonical `input` with `dir:.`: on Windows, Syft's ChrootContext
+		// uses path.IsAbs (POSIX), so an 8.3-expanded absolute root from `dir:./input`
+		// corrupts ToChrootPath/ToNativePath and drops all file digests.
+		const raw = Buffer.from(await run(["scan", "dir:.", "--source-name", `aerotui-${options.version}-${options.target}`, "--source-version", options.version, "--override-default-catalogers", "javascript-package-cataloger", "-o", "spdx-json"], 32 * 1024 * 1024, 120000, input));
 		if (options.diagnosticPath) await writeFile(options.diagnosticPath, raw, { mode: 0o600, flag: "wx" });
 		if (sha256(await readRegularFile(executable, pin.size, pin.size)) !== pin.sha256) throw new Error("Scanner changed during execution");
-		const resolveCanonical = async (targetPath: string): Promise<string> => {
-			try {
-				const resolved = typeof realpathSync.native === "function"
-					? realpathSync.native(targetPath)
-					: await realpath(targetPath);
-				return resolved.replace(/^\\\\\?\\/, "");
-			} catch {
-				return targetPath;
-			}
-		};
-		const [realInput, realDirectory] = await Promise.all([resolveCanonical(input), resolveCanonical(directory)]);
-		const scanRoots = [...new Set([input, realInput])];
+		const scanRoots = [...new Set([input, join(rawDirectory, "input")])];
 		const bytes = normalizeSpdx(JSON.parse(raw.toString("utf8")), inventory, { ...options, scanRoot: scanRoots });
 		const textLower = bytes.toString("utf8").toLowerCase();
-		const leakedNeedles = [...new Set([directory, realDirectory])].flatMap((dir) => [
+		const leakedNeedles = [...new Set([rawDirectory, directory])].flatMap((dir) => [
 			dir,
 			dir.replaceAll("\\", "/"),
 			JSON.stringify(dir).slice(1, -1),
