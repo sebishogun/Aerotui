@@ -187,9 +187,10 @@ describe("web terminal HTTP & WebSocket PTY bridge", () => {
 		let output = "";
 
 		await new Promise<void>((resolveDone, rejectDone) => {
+			let sentNav = false;
 			const timeout = setTimeout(
 				() => rejectDone(new Error(`Timed out waiting for AeroTUI render + pixel graphics; received ${output.length} chars`)),
-				12_000,
+				15_000,
 			);
 			const ws = new WebSocket(wsUrl);
 			ws.binaryType = "arraybuffer";
@@ -197,6 +198,22 @@ describe("web terminal HTTP & WebSocket PTY bridge", () => {
 			ws.addEventListener("message", (event) => {
 				if (event.data instanceof ArrayBuffer) {
 					output += decoder.decode(new Uint8Array(event.data), { stream: true });
+					// Once the shell renders, send Escape + "1" so both fresh-HOME runs
+					// (first-run Welcome overlay) and developer machines (restored non-Airfoils tab)
+					// land on [1] Airfoils and emit an OSC 1337 inline PNG airfoil preview.
+					if (!sentNav && output.includes("Airfoils") && output.includes("Analysis")) {
+						sentNav = true;
+						setTimeout(() => {
+							if (ws.readyState === WebSocket.OPEN) {
+								ws.send(JSON.stringify({ type: "input", data: "\x1b" }));
+								setTimeout(() => {
+									if (ws.readyState === WebSocket.OPEN) {
+										ws.send(JSON.stringify({ type: "input", data: "1" }));
+									}
+								}, 150);
+							}
+						}, 150);
+					}
 					if (
 						output.includes("Airfoils") &&
 						output.includes("Analysis") &&
