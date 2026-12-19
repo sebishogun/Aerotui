@@ -43,6 +43,7 @@ Arguments in `[brackets]` are optional; `<angle>` are required.
 |---------|---------|-------|-------------|
 | `:analyze` | `:a` | `:analyze [α]` | Quick single-point analysis at angle of attack (default 5°) |
 | `:polar` | `:p`, `:pol` | `:polar` | Generate a full polar sweep across the configured range |
+| `:validate` | `:nfxf`, `:crosscheck` | `:validate` | Run live NeuralFoil vs. XFOIL side-by-side validation at current conditions (also `Shift+V` in Analysis) |
 | `:batch` | `:b`, `:multi` | `:batch` | Toggle batch selection mode in the airfoil browser |
 | `:batchrun` | `:br`, `:runbatch` | `:batchrun` | Run batch polar analysis on all selected airfoils |
 | `:auto` | — | `:auto` | Set analysis engine to **Auto** (resolves according to `:set autoengine`) |
@@ -148,6 +149,7 @@ Parameters are configured using `:set <param> <value>` (or `:s <param> <value>`)
 | Command | Aliases | Usage | Description |
 |---------|---------|-------|-------------|
 | `:export` | `:exp` | `:export [fmt] [dir]` | Open export dialog or export directly (`csv`, `json`, `xlsx`, `py`, `plr`, `dat`, `png`, `svg`, `all`) |
+| `:report` | `:dossier` | `:report [html\|md\|both] [dir]` | Export a self-contained engineering report (HTML with inline SVG plots or Markdown) |
 | `:write` | `:w`, `:save` | `:write` | Export current data / open export dialog |
 
 ---

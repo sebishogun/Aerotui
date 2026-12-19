@@ -192,6 +192,7 @@ src/__tests__/analysis/analytical-vs-xfoil.test.ts	3	pending
 src/__tests__/analysis/cache.test.ts	3	pending
 src/__tests__/analysis/cfd-engine-routing.test.ts	3	pending
 src/__tests__/analysis/engine-selection.test.ts	3	pending
+src/__tests__/analysis/engine-validation.test.ts	7	reviewed-clean
 src/__tests__/analysis/hinge-moment.test.ts	3	pending
 src/__tests__/analysis/kulfan-convention.test.ts	3	pending
 src/__tests__/analysis/lifting-line.test.ts	3	reviewed-clean
@@ -270,6 +271,7 @@ src/__tests__/data/sqlite-repository.test.ts	8	pending
 src/__tests__/data/uiuc-import.test.ts	5	pending
 src/__tests__/docs/current-state-docs.test.ts	8	pending
 src/__tests__/docs/security-audit.test.ts	8	fixed
+src/__tests__/export/engineering-report.test.ts	7	reviewed-clean
 src/__tests__/fixtures/cfd/coefficient-backend.ts	3	pending
 src/__tests__/fixtures/cfd/preview-loader-cli.ts	3	pending
 src/__tests__/fixtures/vsp/fake-python.sh	3	pending
@@ -487,6 +489,7 @@ src/__tests__/tui/settings-overlay-interaction.test.tsx	4	pending
 src/__tests__/tui/setup-overlay.test.tsx	8	pending
 src/__tests__/tui/setup-session.test.ts	8	pending
 src/__tests__/tui/shutdown.test.ts	8	pending
+src/__tests__/tui/sizing-to-vsp.test.ts	7	reviewed-clean
 src/__tests__/tui/slash-menu-interaction.test.tsx	5	pending
 src/__tests__/tui/slash-menu.test.ts	8	pending
 src/__tests__/tui/snapshot-note-editor-interaction.test.tsx	5	pending
@@ -543,6 +546,7 @@ src/ai/providers/types.ts	7	pending
 src/ai/tools.ts	7	reviewed-clean
 src/analysis/cache.ts	3	pending
 src/analysis/cfd-engine.ts	3	pending
+src/analysis/engine-validation.ts	7	reviewed-clean
 src/analysis/index.ts	3	pending
 src/analysis/lifting-line.ts	3	reviewed-clean
 src/analysis/mission-performance.ts	3	reviewed-clean
@@ -621,6 +625,7 @@ src/data/sqlite/types.ts	8	pending
 src/data/uiuc/categorizer.ts	8	pending
 src/data/uiuc/index.ts	8	pending
 src/data/uiuc/parser.ts	8	pending
+src/export/engineering-report.ts	7	reviewed-clean
 src/generated/runtime-assets.ts	8	pending
 src/index.tsx	8	pending
 src/integrations/ai-cli/agents.ts	5	pending
@@ -863,6 +868,7 @@ src/tui/session.ts	5	pending
 src/tui/settings-options.ts	4	pending
 src/tui/setup-session.ts	5	pending
 src/tui/shutdown.ts	8	pending
+src/tui/sizing-to-vsp.ts	7	reviewed-clean
 src/tui/stores/appStore.ts	8	pending
 src/tui/stores/cfdControlsStore.ts	3	pending
 src/tui/stores/cfdViewerStore.ts	3	pending

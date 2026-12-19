@@ -17,6 +17,8 @@ import {
 	type WingPlanformType,
 } from "../../analysis/lifting-line";
 import { createAirfoil } from "../../core/airfoil";
+import { getPalette } from "../../config/theme";
+import { pushConceptualWingToVsp } from "../sizing-to-vsp";
 import { closeWingLlt, setStatusMessage, state } from "../stores/appStore";
 
 type WingFieldKey =
@@ -306,6 +308,22 @@ export function WingLltOverlay(props: WingLltOverlayProps) {
 			case "r":
 				void solve(params(), includePolar());
 				return;
+			case "v": {
+				const p = params();
+				const af = state.selectedAirfoil ?? createAirfoil("NACA 2412");
+				cancelActive();
+				closeWingLlt();
+				void pushConceptualWingToVsp({
+					name: `${af.name} Wing`,
+					span: p.span,
+					aspectRatio: p.aspectRatio,
+					taperRatio: p.planform === "elliptic" ? 0.45 : p.taperRatio,
+					twistDeg: p.twistDeg,
+					airfoil: af,
+					sourceLabel: "3D Wing LLT",
+				});
+				return;
+			}
 		}
 		if (key.sequence && /^[1-4]$/.test(key.sequence)) {
 			const preset = PRESETS[Number(key.sequence) - 1];
@@ -326,15 +344,15 @@ export function WingLltOverlay(props: WingLltOverlayProps) {
 			right={2}
 			bottom={1}
 			border
-			borderColor="#00d0ff"
-			backgroundColor="#0a0a1a"
+			borderColor={getPalette().borderFocused}
+			backgroundColor={getPalette().bg ?? getPalette().surface}
 			flexDirection="column"
 			padding={1}
 			zIndex={1000}
 			title=" 3D Wing Prandtl Lifting-Line & ISA Loads — :wing "
 		>
-			<text fg="#888888">
-				j/k field · h/l adjust · p toggle 3D polar · 1-4 presets · r refresh · Esc close
+			<text fg={getPalette().muted}>
+				j/k field · h/l adjust · p toggle 3D polar · 1-4 presets · v push → OpenVSP · r refresh · Esc close
 			</text>
 			<box height={1} />
 

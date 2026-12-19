@@ -18,6 +18,8 @@ import {
 	type PropulsionType,
 } from "../../analysis/mission-performance";
 import { createAirfoil } from "../../core/airfoil";
+import { getPalette } from "../../config/theme";
+import { pushConceptualWingToVsp } from "../sizing-to-vsp";
 import { closeMission, setStatusMessage, state } from "../stores/appStore";
 
 type MissionFieldKey =
@@ -335,6 +337,22 @@ export function MissionOverlay(props: MissionOverlayProps) {
 			case "r":
 				void solve(params());
 				return;
+			case "v": {
+				const p = params();
+				const af = state.selectedAirfoil ?? createAirfoil("NACA 2412");
+				cancelActive();
+				closeMission();
+				void pushConceptualWingToVsp({
+					name: `${af.name} Mission Wing`,
+					span: p.spanM,
+					aspectRatio: p.aspectRatio,
+					taperRatio: 0.55,
+					twistDeg: -2,
+					airfoil: af,
+					sourceLabel: `Mission (${p.propulsionType})`,
+				});
+				return;
+			}
 		}
 		if (key.sequence && /^[1-4]$/.test(key.sequence)) {
 			const preset = PRESETS[Number(key.sequence) - 1];
@@ -355,15 +373,15 @@ export function MissionOverlay(props: MissionOverlayProps) {
 			right={2}
 			bottom={1}
 			border
-			borderColor="#00d0ff"
-			backgroundColor="#0a0a1a"
+			borderColor={getPalette().borderFocused}
+			backgroundColor={getPalette().bg ?? getPalette().surface}
 			flexDirection="column"
 			padding={1}
 			zIndex={1000}
 			title=" Mission Performance & Breguet Range/Endurance — :mission "
 		>
-			<text fg="#888888">
-				j/k field · h/l adjust · 1-4 aircraft presets · r refresh · Esc close
+			<text fg={getPalette().muted}>
+				j/k field · h/l adjust · 1-4 aircraft presets · v push → OpenVSP · r refresh · Esc close
 			</text>
 			<box height={1} />
 

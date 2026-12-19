@@ -4,6 +4,7 @@
 
 export * from "./neuralfoil/engine";
 export * from "./validation";
+export * from "./engine-validation";
 export * from "./stall-detection";
 export * from "./cache";
 export * from "./screener";
