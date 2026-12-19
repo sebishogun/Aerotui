@@ -38,6 +38,12 @@ exec /usr/bin/stat -c "$format" "$@"''')
   -f) shift; exec /usr/bin/mv -f "$@";;
   *) echo "mv $*" >> "$GNU_RECORD"; exit 98;;
 esac''')
+        self.command('chmod', '''if [[ "$1" != -* && "${2:-}" == "--" ]]; then
+  echo "chmod $*" >> "$GNU_RECORD"
+  printf 'chmod: --: No such file or directory\\n' >&2
+  exit 1
+fi
+exec /usr/bin/chmod "$@"''')
         self.command('bash', '''for argument in "$@"; do
   if [[ "${!#}" == --version && "$argument" == */candidate/aerotui ]]; then
     printf 'probe\\n' >> "$PROBE_RECORD"

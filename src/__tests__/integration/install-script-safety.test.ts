@@ -30,7 +30,8 @@ describe("install.sh safety contract", () => {
 	test("verifies the archive before reading members, then the executable before execution", () => {
 		const staging = script.slice(script.indexOf('remote=true'));
 		expect(staging.indexOf('$(hash "$stage/archive.tar.gz")')).toBeLessThan(staging.indexOf('unpack_archive "$executable_size"'));
-		expect(staging.indexOf('$(hash "$stage/candidate/aerotui")')).toBeLessThan(staging.indexOf('chmod 700'));
+		expect(staging.indexOf('$(hash "$stage/candidate/aerotui")')).toBeLessThan(staging.indexOf('chmod -- 700'));
+		expect(script).not.toContain('chmod 700 --');
 		expect(script).not.toMatch(/\beval\s|\btar\s+[^\n]*-x/);
 		expect(script).toContain('mv -Tf -- "$stage/next" "$runtime/current"');
 		expect(script).toContain('trap cleanup EXIT');

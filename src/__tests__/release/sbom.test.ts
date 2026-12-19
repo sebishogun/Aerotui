@@ -54,7 +54,8 @@ describe("compiled-input SPDX evidence", () => {
 		expect(() => normalizeSpdx(data, inventory, context)).toThrow();
 	});
 
-	test("normalizes Windows Syft scan-root and backslash paths without leaking private directories", () => {
+	test("normalizes Windows Syft scan-root (including 8.3 short/long aliases) and backslash paths without leaking private directories", () => {
+		const winShortRoot = "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\aerotui-sbom-rJrTsv\\input";
 		const winScanRoot = "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\aerotui-sbom-rJrTsv\\input";
 		const winInventory: BuildInputs = {
 			...inventory,
@@ -64,7 +65,7 @@ describe("compiled-input SPDX evidence", () => {
 			...context,
 			target: "bun-windows-x64" as const,
 			archive: assetFor("0.7.2", "aerotui-0.7.2-windows-x64.zip", Buffer.from("archive fixture")),
-			scanRoot: winScanRoot,
+			scanRoot: [winShortRoot, winScanRoot],
 		};
 		const data = scan();
 		Object.assign(data.packages[1], {

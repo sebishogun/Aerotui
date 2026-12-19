@@ -1,5 +1,6 @@
 /** Pinned scanner, selected compile inputs, deterministic SPDX. No completeness claim for native runtime closure. */
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { realpathSync } from "node:fs";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
@@ -39,34 +40,38 @@ export function canonicalJson(value: unknown): string {
 
 export interface SbomContext {
 	version: string; sourceCommit: string; sourceDateEpoch: number; target: Target; archive: Asset;
-	/** Optional absolute staging directory passed internally by generateSbom to normalize Windows scanner paths. */
-	scanRoot?: string;
+	/** Optional staging directory path(s) passed internally by generateSbom to normalize Windows scanner paths (including 8.3 short/long aliases). */
+	scanRoot?: string | readonly string[];
 }
 
-function normalizeScannerFileName(fileName: string, scanRoot?: string): string {
+function asScanRoots(scanRoot?: string | readonly string[]): string[] {
+	if (!scanRoot) return [];
+	const list = typeof scanRoot === "string" ? [scanRoot] : [...scanRoot];
+	return list.map((entry) => entry.replaceAll("\\", "/").replace(/\/+$/, "")).filter(Boolean);
+}
+
+function normalizeScannerFileName(fileName: string, scanRoot?: string | readonly string[]): string {
 	let normalized = fileName.replaceAll("\\", "/");
-	if (scanRoot) {
-		const root = scanRoot.replaceAll("\\", "/").replace(/\/+$/, "");
-		if (root) {
-			const lowerFile = normalized.toLowerCase();
-			const lowerRoot = root.toLowerCase();
-			if (lowerFile === lowerRoot) return "";
-			if (lowerFile.startsWith(`${lowerRoot}/`)) {
-				normalized = normalized.slice(root.length + 1);
-			}
+	const lowerFile = normalized.toLowerCase();
+	for (const root of asScanRoots(scanRoot)) {
+		const lowerRoot = root.toLowerCase();
+		if (lowerFile === lowerRoot) return "";
+		if (lowerFile.startsWith(`${lowerRoot}/`)) {
+			normalized = normalized.slice(root.length + 1);
+			break;
 		}
 	}
 	return normalized;
 }
 
-function sanitizeSourceInfo(sourceInfo: string, scanRoot: string): string {
-	const posixRoot = scanRoot.replaceAll("\\", "/").replace(/\/+$/, "");
-	const winRoot = posixRoot.replaceAll("/", "\\");
+function sanitizeSourceInfo(sourceInfo: string, scanRoot: string | readonly string[]): string {
 	let cleaned = sourceInfo;
-	for (const prefix of [winRoot, posixRoot]) {
-		if (!prefix) continue;
-		const pattern = new RegExp(prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
-		cleaned = cleaned.replace(pattern, "");
+	for (const posixRoot of asScanRoots(scanRoot)) {
+		const winRoot = posixRoot.replaceAll("/", "\\");
+		for (const prefix of [winRoot, posixRoot]) {
+			const pattern = new RegExp(prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+			cleaned = cleaned.replace(pattern, "");
+		}
 	}
 	return cleaned.replaceAll("\\", "/");
 }
@@ -214,13 +219,25 @@ export async function generateSbom(options: SbomContext & { sourceRoot: string; 
 		const raw = Buffer.from(await run(["scan", "dir:./input", "--source-name", `aerotui-${options.version}-${options.target}`, "--source-version", options.version, "--override-default-catalogers", "javascript-package-cataloger", "-o", "spdx-json"], 32 * 1024 * 1024, 120000));
 		if (options.diagnosticPath) await writeFile(options.diagnosticPath, raw, { mode: 0o600, flag: "wx" });
 		if (sha256(await readRegularFile(executable, pin.size, pin.size)) !== pin.sha256) throw new Error("Scanner changed during execution");
-		const bytes = normalizeSpdx(JSON.parse(raw.toString("utf8")), inventory, { ...options, scanRoot: input });
+		const resolveCanonical = async (targetPath: string): Promise<string> => {
+			try {
+				const resolved = typeof realpathSync.native === "function"
+					? realpathSync.native(targetPath)
+					: await realpath(targetPath);
+				return resolved.replace(/^\\\\\?\\/, "");
+			} catch {
+				return targetPath;
+			}
+		};
+		const [realInput, realDirectory] = await Promise.all([resolveCanonical(input), resolveCanonical(directory)]);
+		const scanRoots = [...new Set([input, realInput])];
+		const bytes = normalizeSpdx(JSON.parse(raw.toString("utf8")), inventory, { ...options, scanRoot: scanRoots });
 		const textLower = bytes.toString("utf8").toLowerCase();
-		const leakedNeedles = [
-			directory,
-			directory.replaceAll("\\", "/"),
-			JSON.stringify(directory).slice(1, -1),
-		];
+		const leakedNeedles = [...new Set([directory, realDirectory])].flatMap((dir) => [
+			dir,
+			dir.replaceAll("\\", "/"),
+			JSON.stringify(dir).slice(1, -1),
+		]);
 		if (leakedNeedles.some((needle) => needle && textLower.includes(needle.toLowerCase()))) {
 			throw new Error("SBOM contains a private scan path");
 		}
