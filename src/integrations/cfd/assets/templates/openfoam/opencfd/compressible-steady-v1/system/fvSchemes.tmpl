@@ -1,0 +1,29 @@
+FoamFile
+{
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      fvSchemes;
+}
+ddtSchemes { default steadyState; }
+gradSchemes
+{
+    default cellLimited Gauss linear 1;
+    grad(U) cellLimited Gauss linear 1;
+    grad(h) cellLimited Gauss linear 1;
+}
+divSchemes
+{
+    default none;
+    div(phi,U) bounded Gauss linearUpwind grad(U);
+    div(phi,h) bounded Gauss upwind;
+    div(phi,K) bounded Gauss upwind;
+    div(phi,nuTilda) bounded Gauss upwind;
+    div(phid,p) Gauss upwind;
+    div((phi|interpolate(rho)),p) Gauss upwind;
+    div(((rho*nuEff)*dev2(T(grad(U))))) Gauss linear;
+}
+laplacianSchemes { default Gauss linear limited 0.5; }
+interpolationSchemes { default linear; }
+snGradSchemes { default limited 0.5; }
+wallDist { method exactDistance; }

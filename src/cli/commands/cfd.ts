@@ -18,6 +18,7 @@ export interface CfdCommandOptions {
 	readonly mach?: string;
 	readonly chord?: string;
 	readonly iterations?: string;
+	readonly "physical-time"?: string;
 	readonly ncrit?: string;
 	readonly "xtr-top"?: string;
 	readonly "xtr-bot"?: string;
@@ -68,9 +69,17 @@ function requestFor(name: string, options: CfdCommandOptions, tutorial: boolean,
 	const preset = choice(options.preset, CFD_PRESET_IDS, "low-speed-steady", "--preset");
 	const mesh = choice(options.mesh, CFD_MESH_PRESET_IDS, "medium", "--mesh");
 	if (options.engine !== undefined) throw new Error("Use --backend to select a CFD solver; --engine belongs to section-analysis commands.");
-	const mach = number(options.mach, tutorial ? 0 : CFD_DEFAULT_OWNED_MACH, "--mach");
+	const defaultMach = tutorial
+		? 0
+		: preset === "compressible-steady"
+			? 0.7
+			: CFD_DEFAULT_OWNED_MACH;
+	const mach = number(options.mach, defaultMach, "--mach");
 	const chord = number(options.chord, 1, "--chord");
 	const iterations = number(options.iterations, 2000, "--iterations");
+	const physicalTimeSeconds = options["physical-time"] === undefined
+		? undefined
+		: number(options["physical-time"], 0.2, "--physical-time");
 	const transition = {
 		...(options.ncrit === undefined ? {} : { ncrit: number(options.ncrit, 9, "--ncrit") }),
 		...(options["xtr-top"] === undefined ? {} : { top: number(options["xtr-top"], 1, "--xtr-top") }),
@@ -81,6 +90,7 @@ function requestFor(name: string, options: CfdCommandOptions, tutorial: boolean,
 		if (mesh !== "medium") throw new Error("The OpenFOAM tutorial diagnostic has a fixed medium mesh.");
 		if (chord !== 1) throw new Error("The OpenFOAM tutorial diagnostic requires its unit reference chord.");
 		if (iterations < 100) throw new Error("The OpenFOAM tutorial diagnostic requires at least 100 iterations.");
+		if (physicalTimeSeconds !== undefined) throw new Error("The OpenFOAM tutorial diagnostic does not accept --physical-time.");
 		if (Object.keys(transition).length) throw new Error("The OpenFOAM tutorial diagnostic has no transition model.");
 	}
 	const airfoil = createAirfoil(name);
@@ -88,7 +98,8 @@ function requestFor(name: string, options: CfdCommandOptions, tutorial: boolean,
 	if (!coordinates) throw new Error(`No coordinates are available for ${airfoil.name}`);
 	const input: CfdRequestInput = {
 		geometry: { name: airfoil.name, ...coordinates }, backend, preset, mesh,
-		alpha: number(options.alpha, 5, "--alpha"), reynolds: number(options.re, 1e6, "--re"), mach, chord, iterations, transition, signal,
+		alpha: number(options.alpha, 5, "--alpha"), reynolds: number(options.re, 1e6, "--re"), mach, chord, iterations,
+		...(physicalTimeSeconds !== undefined ? { physicalTimeSeconds } : {}), transition, signal,
 		...(tutorial ? { reference: { area: 1 }, convergence: OPENFOAM_TUTORIAL_CONVERGENCE_POLICY } : {}),
 	};
 	// Reject malformed physical inputs before either capability probing or execution.

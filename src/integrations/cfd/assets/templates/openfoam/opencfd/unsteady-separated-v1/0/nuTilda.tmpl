@@ -1,0 +1,16 @@
+FoamFile
+{
+    format      ascii;
+    class       volScalarField;
+    location    "0";
+    object      nuTilda;
+}
+dimensions      [0 2 -1 0 0 0 0];
+internalField   uniform {{FREESTREAM_NU_TILDA}};
+boundaryField
+{
+    farfield { type freestream; freestreamValue uniform {{FREESTREAM_NU_TILDA}}; }
+    airfoil-wall { type fixedValue; value uniform 0; }
+    front { type empty; }
+    back { type empty; }
+}

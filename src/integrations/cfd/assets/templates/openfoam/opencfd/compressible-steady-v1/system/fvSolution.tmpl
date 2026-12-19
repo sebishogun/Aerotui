@@ -1,0 +1,23 @@
+FoamFile
+{
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      fvSolution;
+}
+solvers
+{
+    p { solver GAMG; tolerance 1e-8; relTol 0.01; smoother GaussSeidel; }
+    "(U|h|nuTilda)" { solver PBiCGStab; preconditioner DILU; tolerance 1e-10; relTol 0.05; }
+}
+SIMPLE
+{
+    nNonOrthogonalCorrectors 1;
+    consistent yes;
+    transonic yes;
+}
+relaxationFactors
+{
+    fields { p 0.3; rho 0.05; }
+    equations { U 0.6; h 0.6; nuTilda 0.6; }
+}

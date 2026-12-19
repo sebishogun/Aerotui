@@ -36,7 +36,7 @@ export async function prepareCfdMeshPreview(
 		if (signal.aborted) throw new CfdError("cancellation", "Mesh preparation cancelled", { retryable: false });
 	};
 	checkCancelled();
-	if (request.preset !== "low-speed-steady") {
+	if (request.preset === "scale-resolving-3d") {
 		throw new CfdError("unsupported-request", "A mesh generator is not defined for this fidelity yet", { retryable: false });
 	}
 	const directory = await mkdtemp(join(options.temporaryRoot ?? tmpdir(), "aerotui-mesh-preview-"));

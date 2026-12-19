@@ -43,10 +43,10 @@ import type {
 	MeshConversionMetadata,
 } from "../mesh/types";
 import {
-	createOpenFOAMLowSpeedCaseDefinition,
-	renderOpenFOAMLowSpeedCase,
-	type OpenFOAMLowSpeedCaseDefinition,
-	writeOpenFOAMLowSpeedCase,
+	createOpenFOAMCaseDefinition,
+	renderOpenFOAMCase,
+	type OpenFOAMCaseDefinition,
+	writeOpenFOAMCase,
 } from "../openfoam/case";
 import {
 	createActivatedOpenFOAMCommand,
@@ -55,15 +55,23 @@ import {
 } from "../openfoam/command";
 import { OPENFOAM_TUTORIAL_CONTRACT } from "../openfoam/physical-contract";
 import { requireFinalFieldSnapshot, discoverOwnedFieldArtifacts, openFOAMFieldArguments } from "../openfoam/field-artifacts";
+import { readLatestOpenFoamRawSurface } from "../openfoam/surface";
 import { readOpenFOAMYPlus } from "../openfoam/y-plus";
 import {
 	OPENFOAM_LOW_SPEED_STEADY_PRESET,
+	OPENFOAM_PRESETS_BY_ID,
+	type OpenFOAM2DPresetId,
 	type SupportedOpenFOAMDistribution,
 } from "../openfoam/presets";
 import {
 	probeOpenFOAMCapabilities,
 	probeOpenFOAMTutorialCapabilities,
 } from "../openfoam/probe";
+import {
+	analyzeUnsteadyForceSeries,
+	detectCompressibleShock,
+	detectTransitionLocations,
+} from "../physics/regimes";
 import {
 	createCfdResult,
 	type CfdArtifactDescriptor,
@@ -78,7 +86,17 @@ const OPENFOAM_POTENTIAL_INIT_TIMEOUT_MS = 2 * 60 * 1_000;
 const OPENFOAM_FIELD_TIMEOUT_MS = 2 * 60 * 1_000;
 const MAXIMUM_PROCESS_OUTPUT_BYTES = 16 * 1024 * 1024;
 const MAXIMUM_FORCE_BYTES = 256 * 1024 * 1024;
-const SUPPORTED_FIELD_EXPORTS = ["p", "U", "nuTilda", "nut"] as const;
+const SUPPORTED_FIELD_EXPORTS = [
+	"p",
+	"U",
+	"T",
+	"nuTilda",
+	"nut",
+	"k",
+	"omega",
+	"gammaInt",
+	"ReThetat",
+] as const;
 const DIVERGENCE_PATTERN = /\b(?:diverg(?:ed|ence|ent)|nan|floating point exception)\b/i;
 // This normal startup message enables trapping; it does not report a fault.
 // https://cpp.openfoam.org/v13/sigFpe_8C_source.html
@@ -106,7 +124,7 @@ interface OpenFOAMOwnedPreparedMetadata extends Readonly<Record<string, unknown>
 	readonly caseStore: CfdCaseStore;
 	readonly generatedMesh: GeneratedGmshMesh;
 	readonly convertedMesh: MeshConversionMetadata;
-	readonly definition: OpenFOAMLowSpeedCaseDefinition;
+	readonly definition: OpenFOAMCaseDefinition;
 	readonly configDigest: string;
 	readonly family: SupportedOpenFOAMDistribution;
 	readonly executable: string;
@@ -227,19 +245,31 @@ function validateOwnedRequest(request: CfdRequest, capability: CfdCapabilityRepo
 	if (capability.support === "unsupported") reasons.push(...capability.unsupportedReasons);
 
 	const family = capability.distributionFamily;
+	const presetConfig =
+		request.preset === "scale-resolving-3d"
+			? undefined
+			: OPENFOAM_PRESETS_BY_ID[request.preset as OpenFOAM2DPresetId];
 	if (family !== "foundation" && family !== "opencfd") {
 		reasons.push("OpenFOAM distribution family is not supported");
-	} else {
-		const familyPreset = OPENFOAM_LOW_SPEED_STEADY_PRESET.families[family];
-		if (!capability.solverFamilies.includes(familyPreset.solverFamily)) {
-			reasons.push(`${familyPreset.solverFamily} was not proven by the OpenFOAM solver probe`);
+	} else if (presetConfig) {
+		const familyPreset = presetConfig.families[family];
+		if (request.preset === "low-speed-steady") {
+			if (!capability.solverFamilies.includes(familyPreset.solverFamily)) {
+				reasons.push(`${familyPreset.solverFamily} was not proven by the OpenFOAM solver probe`);
+			}
+			if (!capability.turbulenceModels.includes(OPENFOAM_LOW_SPEED_STEADY_PRESET.turbulenceModel)) {
+				reasons.push("SpalartAllmaras was not proven by the OpenFOAM model probe");
+			}
+		} else if (
+			family === "foundation"
+			&& !capability.solverFamilies.includes("incompressibleFluid")
+			&& !capability.solverFamilies.includes(familyPreset.solverFamily)
+		) {
+			reasons.push(`${familyPreset.solverFamily} requires a verified OpenFOAM Foundation solver probe`);
 		}
 		if (!capability.executablePaths[familyPreset.executableName]) {
 			reasons.push(`OpenFOAM probe did not resolve ${familyPreset.executableName}`);
 		}
-	}
-	if (!capability.turbulenceModels.includes(OPENFOAM_LOW_SPEED_STEADY_PRESET.turbulenceModel)) {
-		reasons.push("SpalartAllmaras was not proven by the OpenFOAM model probe");
 	}
 	// The owned C-grid is generated in-process; OpenFOAM needs only its own
 	// gmshToFoam reader and checkMesh, not a Gmsh executable.
@@ -264,7 +294,7 @@ function validateOwnedRequest(request: CfdRequest, capability: CfdCapabilityRepo
 	}
 	try {
 		if (family === "foundation" || family === "opencfd") {
-			createOpenFOAMLowSpeedCaseDefinition(request, family as SupportedOpenFOAMDistribution);
+			createOpenFOAMCaseDefinition(request, family as SupportedOpenFOAMDistribution);
 		}
 	} catch (error) {
 		if (error instanceof CfdError) reasons.push(error.message);
@@ -492,6 +522,7 @@ function ownedFieldConversionFailure(result: RunCommandTreeResult): CfdError {
 function ownedLogParser(
 	request: CfdRequest,
 	emitEvent?: CfdEventSink,
+	physicalTimeSeconds?: number,
 ): {
 	readonly residuals: ReturnType<typeof createOpenFoamResidualTracker>;
 	readonly iteration: number | undefined;
@@ -501,28 +532,33 @@ function ownedLogParser(
 	const residuals = createOpenFoamResidualTracker();
 	let tail = "";
 	let iteration: number | undefined;
+	const unsteady = physicalTimeSeconds !== undefined;
 	const parseLine = (line: string): void => {
 		const time = line.match(/^\s*Time\s*=\s*(.*)$/);
 		const previous = time ? {} : { ...residuals.residuals };
 		updateOpenFoamResiduals(residuals, line);
 		// Corrector solves must not replace a larger initial residual from the
 		// same outer iteration. The shared tracker already takes worst Ux/y/z.
-		for (const field of ["p", "nuTilda"] as const) {
+		for (const field of ["p", "nuTilda", "h", "k", "omega", "gammaInt", "ReThetat"] as const) {
 			if (previous[field] !== undefined && residuals.residuals[field] !== undefined) {
 				residuals.residuals[field] = Math.max(previous[field], residuals.residuals[field]);
 			}
 		}
 		if (time) {
-			// Foundation 13 prints seconds as "Time = 2500s"; OpenCFD may
+			// Foundation 13/14 prints seconds as "Time = 2500s"; OpenCFD may
 			// print the bare value. Do not accept arbitrary trailing units/text.
 			const numericTime = time[1].match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(?:\s*s)?\s*$/);
 			const value = numericTime ? Number(numericTime[1]) : Number.NaN;
-			iteration = Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+			iteration = unsteady
+				? (Number.isFinite(value) && value >= 0 ? value : undefined)
+				: (Number.isSafeInteger(value) && value >= 0 ? value : undefined);
 			if (iteration !== undefined) emitEvent?.({
 				phase: "iterating",
 				backend: "openfoam",
-				message: `OpenFOAM iteration ${iteration}/${request.iterations}`,
-				progress: Math.min(1, iteration / request.iterations!),
+				message: unsteady
+					? `OpenFOAM time ${iteration.toPrecision(4)}s / ${physicalTimeSeconds!.toPrecision(4)}s`
+					: `OpenFOAM iteration ${iteration}/${request.iterations}`,
+				progress: Math.min(1, iteration / (unsteady ? physicalTimeSeconds! : request.iterations!)),
 			});
 		}
 	};
@@ -640,8 +676,8 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 			}
 			if (!tutorialDiagnostic) {
 				const family = capability.distributionFamily as SupportedOpenFOAMDistribution;
-				const definition = createOpenFOAMLowSpeedCaseDefinition(request, family);
-				const rendered = renderOpenFOAMLowSpeedCase(definition);
+				const definition = createOpenFOAMCaseDefinition(request, family);
+				const rendered = renderOpenFOAMCase(definition);
 				const caseStore = createCaseStore(request);
 				caseStore.pruneCases();
 				const caseDir = caseStore.createCase();
@@ -652,7 +688,7 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 					);
 					const preparedAt = now().toISOString();
 					emit(emitEvent, "preparing-geometry", "Preparing normalized airfoil geometry");
-					await writeOpenFOAMLowSpeedCase(caseDir, rendered);
+					await writeOpenFOAMCase(caseDir, rendered);
 					emit(emitEvent, "meshing", retainedMesh ? "Reusing and converting the inspected mesh" : "Generating and converting the structured C-grid mesh");
 					const generatedMesh = await generateGmshAirfoilMesh({
 						retainedMesh,
@@ -677,7 +713,6 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 							back: "empty",
 						}),
 					});
-					const familyPreset = OPENFOAM_LOW_SPEED_STEADY_PRESET.families[family];
 					const metadata: OpenFOAMOwnedPreparedMetadata = Object.freeze({
 						mode: "owned",
 						capability,
@@ -687,7 +722,7 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 						definition,
 						configDigest: rendered.configDigest,
 						family,
-						executable: capability.executablePaths[familyPreset.executableName],
+						executable: capability.executablePaths[definition.familyPreset.executableName],
 					});
 					return Object.freeze({
 						backend: "openfoam" as const,
@@ -756,7 +791,9 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 					executable,
 				} = openfoamCase.metadata;
 				try {
-					const potentialFoamExecutable = capability.executablePaths.potentialFoam;
+					const potentialFoamExecutable = definition.usePotentialInit
+						? capability.executablePaths.potentialFoam
+						: undefined;
 					if (potentialFoamExecutable) {
 						const initCommand = createActivatedOpenFOAMCommand(
 							capability.activationScript as string,
@@ -797,7 +834,7 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 						[executable],
 						"aerotui-openfoam-owned",
 					);
-					const progress = ownedLogParser(request, emitEvent);
+					const progress = ownedLogParser(request, emitEvent, definition.unsteady?.physicalTimeSeconds);
 					emit(emitEvent, "launching", `Launching OpenFOAM ${definition.familyPreset.solverFamily}`);
 					let processResult: RunCommandTreeResult;
 					try {
@@ -840,13 +877,25 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 					}
 
 					emit(emitEvent, "postprocessing", "Parsing OpenFOAM force and residual output");
+					const finalSnapshotTarget: number | string = definition.unsteady
+						? definition.unsteady.physicalTimeSeconds
+						: definition.iterations;
 					let fieldArtifacts: readonly CfdArtifactDescriptor[] = [];
 					if (
 						processResult.success
 						&& (request.fieldExport.surface || request.fieldExport.volume)
 					) {
-						await requireFinalFieldSnapshot(caseDir, definition.iterations);
-						const fieldArgs = openFOAMFieldArguments(capability.executablePaths.foamToVTK, definition.family, definition.iterations, request.fieldExport.fields);
+						const resolvedTimeLabel = await requireFinalFieldSnapshot(
+							caseDir,
+							finalSnapshotTarget,
+							definition.expectedFinalFields,
+						);
+						const fieldArgs = openFOAMFieldArguments(
+							capability.executablePaths.foamToVTK,
+							definition.family,
+							definition.unsteady ? resolvedTimeLabel : definition.iterations,
+							request.fieldExport.fields,
+						);
 						const fieldCommand = createActivatedOpenFOAMCommand(
 							capability.activationScript as string,
 							fieldArgs,
@@ -872,7 +921,12 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 							});
 						}
 						if (!fieldResult.success) throw ownedFieldConversionFailure(fieldResult);
-						fieldArtifacts = await discoverOwnedFieldArtifacts(caseDir, request, definition.family);
+						fieldArtifacts = await discoverOwnedFieldArtifacts(
+							caseDir,
+							request,
+							definition.family,
+							definition.unsteady ? resolvedTimeLabel : definition.iterations,
+						);
 					}
 					let forceOutput: Awaited<ReturnType<typeof readOwnedForces>>;
 					try {
@@ -885,39 +939,134 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 					// it for plotting, but never count it as a solved iteration.
 					const solvedHistory = forceOutput.parsed.history[0]?.iter === 0
 						? forceOutput.parsed.history.slice(1) : forceOutput.parsed.history;
-					let convergence = evaluateSteadyConvergence(
-						{
-							completed: processResult.success,
-							residuals: progress.residuals.residuals,
-							forceHistory: solvedHistory,
-						},
-						definition.convergence,
-					);
-					if (processResult.success && (solvedHistory.length !== definition.iterations
-						|| solvedHistory.some((point, index) => point.iter !== index + 1))) {
+
+					let finalCL = forceOutput.parsed.Cl;
+					let finalCD = forceOutput.parsed.Cd;
+					let finalCM = forceOutput.parsed.Cm;
+					let convergence: ReturnType<typeof evaluateSteadyConvergence>;
+
+					if (definition.unsteady) {
+						const n = solvedHistory.length;
+						const timeSeries = new Float64Array(n);
+						const clSeries = new Float64Array(n);
+						const cdSeries = new Float64Array(n);
+						const cmSeries = new Float64Array(n);
+						for (let i = 0; i < n; i++) {
+							timeSeries[i] = solvedHistory[i].iter;
+							clSeries[i] = solvedHistory[i].Cl;
+							cdSeries[i] = solvedHistory[i].Cd;
+							cmSeries[i] = solvedHistory[i].Cm;
+						}
+						const unsteadyAnalysis = analyzeUnsteadyForceSeries(
+							timeSeries,
+							clSeries,
+							cdSeries,
+							cmSeries,
+							{
+								chord: definition.reference.chord,
+								speed: definition.flow.speed,
+								completed: processResult.success,
+							},
+						);
+						if (unsteadyAnalysis.analyzedSamples > 0) {
+							finalCL = unsteadyAnalysis.CL.mean;
+							finalCD = unsteadyAnalysis.CD.mean;
+							finalCM = unsteadyAnalysis.CM.mean;
+						}
+						const extraReasons = [...unsteadyAnalysis.reasons];
+						if (
+							unsteadyAnalysis.strouhalNumber !== null
+							&& unsteadyAnalysis.dominantFrequencyHz !== null
+						) {
+							extraReasons.push(
+								`dominant shedding f=${unsteadyAnalysis.dominantFrequencyHz.toFixed(2)} Hz (St=${unsteadyAnalysis.strouhalNumber.toFixed(4)}, cycles=${unsteadyAnalysis.estimatedCycles.toFixed(1)})`,
+							);
+						}
 						convergence = Object.freeze({
-							...convergence,
-							state: "unconverged" as const,
-							reasons: Object.freeze([...convergence.reasons,
-								`iteration history must contain every step from 1 through ${definition.iterations} exactly once in order`]),
+							state: unsteadyAnalysis.classification,
+							residuals: Object.freeze({ ...progress.residuals.residuals }),
+							forceWindowSamples: unsteadyAnalysis.analyzedSamples,
+							windowSpan: Object.freeze({
+								CL: Number.isFinite(unsteadyAnalysis.CL.span) ? unsteadyAnalysis.CL.span : 0,
+								CD: Number.isFinite(unsteadyAnalysis.CD.span) ? unsteadyAnalysis.CD.span : 0,
+								CM: Number.isFinite(unsteadyAnalysis.CM.span) ? unsteadyAnalysis.CM.span : 0,
+							}),
+							reasons: Object.freeze(extraReasons),
 						});
+					} else {
+						convergence = evaluateSteadyConvergence(
+							{
+								completed: processResult.success,
+								residuals: progress.residuals.residuals,
+								forceHistory: solvedHistory,
+							},
+							definition.convergence,
+						);
+						if (processResult.success && (solvedHistory.length !== definition.iterations
+							|| solvedHistory.some((point, index) => point.iter !== index + 1))) {
+							convergence = Object.freeze({
+								...convergence,
+								state: "unconverged" as const,
+								reasons: Object.freeze([...convergence.reasons,
+									`iteration history must contain every step from 1 through ${definition.iterations} exactly once in order`]),
+							});
+						}
+						if (progress.iteration !== forceOutput.parsed.iterations) {
+							convergence = Object.freeze({
+								...convergence,
+								state: "unconverged" as const,
+								reasons: Object.freeze([...convergence.reasons,
+									`residual iteration does not match final force iteration ${forceOutput.parsed.iterations}`]),
+							});
+						}
 					}
-					if (progress.iteration !== forceOutput.parsed.iterations) {
-						convergence = Object.freeze({
-							...convergence,
-							state: "unconverged" as const,
-							reasons: Object.freeze([...convergence.reasons,
-								`residual iteration does not match final force iteration ${forceOutput.parsed.iterations}`]),
-						});
+
+					let topTransition = Number.NaN;
+					let bottomTransition = Number.NaN;
+					const extraArtifacts: CfdArtifactDescriptor[] = [];
+
+					if (processResult.success && definition.cfdPreset === "low-re-transition") {
+						const wallSample = await readLatestOpenFoamRawSurface(caseDir, "wallTransition");
+						if (wallSample && wallSample.parsed.isVector && wallSample.parsed.count >= 4) {
+							const { x, z, v0, v2, count } = wallSample.parsed;
+							const [dx, , dz] = definition.referenceConvention.dragDirection;
+							const invQ = 2 / (definition.flow.speed * definition.flow.speed);
+							const cf = new Float64Array(count);
+							for (let i = 0; i < count; i++) {
+								// OpenFOAM incompressible wallShearStress is kinematic tau_w / rho directed opposite to flow.
+								cf[i] = -(v0[i] * dx + v2[i] * dz) * invQ;
+							}
+							const tr = detectTransitionLocations(x, z, cf, { chord: definition.reference.chord });
+							topTransition = tr.topTransition;
+							bottomTransition = tr.bottomTransition;
+							extraArtifacts.push({ kind: "log", path: wallSample.path, format: "openfoam-wall-shear-raw" });
+						}
 					}
+					if (processResult.success && definition.cfdPreset === "compressible-steady" && definition.compressible) {
+						const wallSample = await readLatestOpenFoamRawSurface(caseDir, "wallPressure");
+						if (wallSample && wallSample.parsed.count >= 4) {
+							const { x, z, v0, count } = wallSample.parsed;
+							const pInf = definition.compressible.pressure;
+							const invQ = 1 / definition.compressible.dynamicPressure;
+							const cp = new Float64Array(count);
+							for (let i = 0; i < count; i++) cp[i] = (v0[i] - pInf) * invQ;
+							detectCompressibleShock(x, z, cp, request.mach, definition.reference.chord);
+							extraArtifacts.push({ kind: "log", path: wallSample.path, format: "openfoam-wall-pressure-raw" });
+						}
+					}
+
 					const supported =
-						processResult.success
+						request.preset === "low-speed-steady"
+						&& processResult.success
 						&& convergence.state === "converged"
 						&& capability.support === "qualified"
 							? "qualified"
 							: "diagnostic-only";
+					const yPlusTolerance = definition.unsteady
+						? Math.max(1e-6, Math.abs(forceOutput.parsed.iterations) * 1e-4)
+						: 0;
 					const yPlusOutput = processResult.success
-						? await readOpenFOAMYPlus(caseDir, forceOutput.parsed.iterations)
+						? await readOpenFOAMYPlus(caseDir, forceOutput.parsed.iterations, yPlusTolerance)
 						: undefined;
 					const artifacts: CfdArtifactDescriptor[] = request.retention.retainCase
 						? [
@@ -928,6 +1077,7 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 									bytes: forceOutput.bytes,
 								},
 								...(yPlusOutput ? [yPlusOutput.artifact] : []),
+								...extraArtifacts,
 								...fieldArtifacts,
 								{ kind: "case", path: caseDir, format: "openfoam-case" },
 							]
@@ -940,9 +1090,11 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 						status: processResult.success ? "completed" : "failed",
 						convergence,
 						support: supported,
-						CL: forceOutput.parsed.Cl,
-						CD: forceOutput.parsed.Cd,
-						CM: forceOutput.parsed.Cm,
+						CL: finalCL,
+						CD: finalCD,
+						CM: finalCM,
+						topTransition,
+						bottomTransition,
 						coefficientHistory: ownedCoefficientHistory(
 							forceOutput.parsed,
 							request.output.maximumSamples,
@@ -974,15 +1126,16 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 							executable,
 							preset: request.preset,
 							schemaVersion: 1,
-							physicalContract: OPENFOAM_LOW_SPEED_STEADY_PRESET.physicalContract,
+							physicalContract: definition.physicalContract,
 							model: {
 								physicalModel: definition.physicalModel,
 								numericalModel: definition.numericalModel,
 								turbulenceModel: definition.turbulenceModel,
+								...(definition.transitionModel ? { transitionModel: definition.transitionModel } : {}),
 								wallTreatment: definition.wallTreatment,
-								wallResolution: OPENFOAM_LOW_SPEED_STEADY_PRESET.wallResolution,
+								wallResolution: definition.wallResolution,
 								solverFamily: definition.familyPreset.solverFamily,
-								spatialOrder: OPENFOAM_LOW_SPEED_STEADY_PRESET.spatialOrder,
+								spatialOrder: definition.spatialOrder,
 								referenceConvention: definition.referenceConvention,
 								convergence: definition.convergence,
 							},

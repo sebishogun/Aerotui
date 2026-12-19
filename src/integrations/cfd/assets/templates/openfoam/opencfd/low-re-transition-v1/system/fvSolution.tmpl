@@ -1,0 +1,27 @@
+FoamFile
+{
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      fvSolution;
+}
+solvers
+{
+    p { solver GAMG; tolerance 1e-8; relTol 0.05; smoother GaussSeidel; }
+    Phi { solver GAMG; tolerance 1e-8; relTol 0.01; smoother symGaussSeidel; }
+    "(U|k|omega|gammaInt|ReThetat)" { solver smoothSolver; smoother symGaussSeidel; nSweeps 2; tolerance 1e-10; relTol 0.05; }
+}
+potentialFlow
+{
+    nNonOrthogonalCorrectors 3;
+}
+SIMPLE
+{
+    nNonOrthogonalCorrectors 1;
+    consistent yes;
+}
+relaxationFactors
+{
+    fields { p 0.3; }
+    equations { U 0.7; "(k|omega|gammaInt|ReThetat)" 0.5; }
+}

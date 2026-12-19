@@ -359,6 +359,7 @@ src/__tests__/integrations/cfd/su2-history-parser.test.ts	3	pending
 src/__tests__/integrations/cfd/su2-mesh-audit.test.ts	3	reviewed-clean
 src/__tests__/integrations/cfd/su2-setup.test.ts	1	pending
 src/__tests__/integrations/cfd/surface-smoothness.test.ts	3	reviewed-clean
+src/__tests__/integrations/cfd/v2-regimes.test.ts	3	reviewed-clean
 src/__tests__/integrations/cfd/wall-distance.test.ts	3	reviewed-clean
 src/__tests__/integrations/dependency-catalog.test.ts	5	pending
 src/__tests__/integrations/dependency-cfd-probe.test.ts	5	pending
@@ -668,8 +669,10 @@ src/integrations/cfd/openfoam/presets.ts	3	pending
 src/integrations/cfd/openfoam/probe.ts	3	pending
 src/integrations/cfd/openfoam/selection.ts	3	pending
 src/integrations/cfd/openfoam/setup.ts	3	pending
+src/integrations/cfd/openfoam/surface.ts	3	reviewed-clean
 src/integrations/cfd/openfoam/y-plus.ts	3	pending
 src/integrations/cfd/orchestrator.ts	3	pending
+src/integrations/cfd/physics/regimes.ts	3	reviewed-clean
 src/integrations/cfd/process.ts	3	pending
 src/integrations/cfd/qualification/evaluate.ts	3	pending
 src/integrations/cfd/qualification/manifest.ts	3	pending

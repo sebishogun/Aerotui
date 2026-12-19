@@ -52,14 +52,14 @@ const defaults: CfdControlsDependencies = {
 export function cfdPolarPoint(result: CfdResult, resultId: string, alpha: number): AeroResult {
 	return { alpha, CL: result.CL, CD: result.CD, CM: result.CM,
 		Top_Xtr: result.topTransition, Bot_Xtr: result.bottomTransition, source: result.backend,
-		converged: result.status === "completed" && result.convergence.state === "converged",
+		converged: result.status === "completed" && ["converged", "periodic"].includes(result.convergence.state),
 		cfd: { resultId, status: result.status, support: result.support, convergence: result.convergence.state,
 			reasons: [...result.convergence.reasons], physicalContract: result.provenance.physicalContract } };
 }
 
 function resultFailure(result: CfdResult, tutorial: boolean): string | null {
 	if (result.status !== "completed") return `CFD process ${result.status}`;
-	if (result.convergence.state !== "converged") return `CFD ${result.convergence.state}: ${result.convergence.reasons.join("; ") || "convergence not established"}`;
+	if (!["converged", "periodic"].includes(result.convergence.state)) return `CFD ${result.convergence.state}: ${result.convergence.reasons.join("; ") || "convergence not established"}`;
 	if (!tutorial && result.wallResolution.state === "failed") return `CFD wall resolution failed: ${result.wallResolution.reasons.join("; ") || "y+ requirement not met"}`;
 	if (result.support === "unsupported") return `CFD ${result.support}; backend is unsupported`;
 	return null;
@@ -168,7 +168,7 @@ export function createCfdControlsStore(dependencies: Partial<CfdControlsDependen
 	const meshDisabledReason = (): string | null => {
 		if (!airfoil()) return "Select an airfoil before preparing a mesh";
 		if (settings().tutorial) return "The tutorial uses its bundled mesh. Select Fidelity preset to mesh your selected airfoil";
-		if (settings().preset !== "low-speed-steady") return "A mesh generator is not defined for this fidelity yet";
+		if (settings().preset === "scale-resolving-3d") return "A mesh generator is not defined for this fidelity yet";
 		return null;
 	};
 	const prepareMesh = (regenerate = false): Promise<boolean> => {

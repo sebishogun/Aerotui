@@ -8,40 +8,76 @@ import type { SupportedOpenFOAMDistribution } from "./presets";
 const MAXIMUM_FIELD_BYTES = 512 * 1024 * 1024;
 const MAXIMUM_PROBE_FIELD_BYTES = 32 * 1024 * 1024;
 
+const DEFAULT_FINAL_FIELDS = Object.freeze(["p", "U", "nuTilda", "nut", "phi", "yPlus"] as const);
+
 /** Both production and setup export exactly the requested final snapshot. */
 export function openFOAMFieldArguments(
 	executable: string,
 	family: SupportedOpenFOAMDistribution,
-	iteration: number,
+	iteration: number | string,
 	fields: readonly string[],
 ): string[] {
+	const numeric = typeof iteration === "number" ? iteration : Number(iteration);
 	if (
-		!Number.isSafeInteger(iteration) ||
-		iteration <= 0 ||
+		!Number.isFinite(numeric) ||
+		numeric <= 0 ||
+		(typeof iteration === "number" && !Number.isSafeInteger(iteration)) ||
 		fields.some((field) => !/^[A-Za-z][A-Za-z0-9_]*$/.test(field))
 	)
 		throw new CfdError("field-conversion-failure", "Invalid requested field snapshot");
+	const label = String(iteration);
 	const args = [
 		executable,
 		"-ascii",
 		family === "opencfd" ? "-legacy" : "-useTimeName",
 		"-time",
-		`${iteration}:${iteration}`,
+		`${label}:${label}`,
 	];
 	if (fields.length) args.push("-fields", `(${fields.join(" ")})`);
 	return args;
 }
 
-export async function requireFinalFieldSnapshot(caseDir: string, iteration: number): Promise<void> {
+export async function requireFinalFieldSnapshot(
+	caseDir: string,
+	iteration: number | string,
+	requiredFields: readonly string[] = DEFAULT_FINAL_FIELDS,
+): Promise<string> {
 	try {
-		const directory = join(caseDir, String(iteration));
-		if (!(await lstat(directory)).isDirectory()) throw new Error("final time is not a directory");
-		for (const field of ["p", "U", "nuTilda", "nut", "phi", "yPlus"]) {
+		const requested = String(iteration);
+		let timeDirName = requested;
+		let directory = join(caseDir, timeDirName);
+		try {
+			if (!(await lstat(directory)).isDirectory()) throw new Error("not dir");
+		} catch {
+			// For floating-point physical endTime (unsteady runs), OpenFOAM formats
+			// the directory name according to timePrecision; match numerically.
+			const target = Number(iteration);
+			if (!Number.isFinite(target) || target <= 0) throw new Error("invalid target time");
+			const entries = await readdir(caseDir, { withFileTypes: true });
+			let bestName: string | undefined;
+			let bestDiff = Number.POSITIVE_INFINITY;
+			const tol = Math.max(1e-7, Math.abs(target) * 1e-4);
+			for (const entry of entries) {
+				if (!entry.isDirectory()) continue;
+				const parsed = Number(entry.name);
+				if (!Number.isFinite(parsed) || parsed <= 0) continue;
+				const diff = Math.abs(parsed - target);
+				if (diff <= tol && diff < bestDiff) {
+					bestDiff = diff;
+					bestName = entry.name;
+				}
+			}
+			if (!bestName) throw new Error("final time directory missing");
+			timeDirName = bestName;
+			directory = join(caseDir, timeDirName);
+		}
+		for (const field of requiredFields) {
 			const entry = await lstat(join(directory, field));
 			if (!entry.isFile() || entry.size <= 0 || entry.size > MAXIMUM_FIELD_BYTES) {
 				throw new Error(`final field ${field} is not a nonempty bounded regular file`);
 			}
 		}
+		return timeDirName;
 	} catch (cause) {
 		throw new CfdError("field-conversion-failure", `OpenFOAM final snapshot ${iteration} is missing or incomplete`, {
 			backend: "openfoam",
@@ -54,7 +90,7 @@ export async function requireFinalFieldSnapshot(caseDir: string, iteration: numb
 async function readVtkArtifact(
 	directory: string,
 	kind: "surface" | "volume",
-	iteration: number,
+	iteration: number | string,
 	family: SupportedOpenFOAMDistribution,
 ): Promise<CfdArtifactDescriptor> {
 	let filenames: string[];
@@ -97,6 +133,7 @@ export async function discoverOwnedFieldArtifacts(
 	caseDir: string,
 	request: CfdRequest,
 	family: SupportedOpenFOAMDistribution,
+	timeLabel: number | string = request.iterations!,
 ): Promise<readonly CfdArtifactDescriptor[]> {
 	const artifacts: CfdArtifactDescriptor[] = [];
 	const vtkDirectory = join(caseDir, "VTK");
@@ -106,10 +143,10 @@ export async function discoverOwnedFieldArtifacts(
 		throw new CfdError("field-conversion-failure", "VTK output is not an owned directory", { cause });
 	}
 	if (request.fieldExport.surface) {
-		artifacts.push(await readVtkArtifact(join(vtkDirectory, "airfoil-wall"), "surface", request.iterations!, family));
+		artifacts.push(await readVtkArtifact(join(vtkDirectory, "airfoil-wall"), "surface", timeLabel, family));
 	}
 	if (request.fieldExport.volume) {
-		artifacts.push(await readVtkArtifact(vtkDirectory, "volume", request.iterations!, family));
+		artifacts.push(await readVtkArtifact(vtkDirectory, "volume", timeLabel, family));
 	}
 	return Object.freeze(artifacts);
 }

@@ -19,8 +19,13 @@ function malformed(message: string, cause?: unknown): never {
 }
 
 /** Foundation/OpenCFD yPlus.dat: Time, patch, min, max, average. */
-export function parseOpenFOAMYPlus(text: string, expectedTime: number): OpenFOAMYPlusSample {
+export function parseOpenFOAMYPlus(
+	text: string,
+	expectedTime: number,
+	timeTolerance = 0,
+): OpenFOAMYPlusSample {
 	if (!Number.isFinite(expectedTime) || expectedTime < 0) throw new TypeError("Expected y-plus time must be finite and >= 0");
+	if (!Number.isFinite(timeTolerance) || timeTolerance < 0) throw new TypeError("Expected y-plus time tolerance must be finite and >= 0");
 	let last: OpenFOAMYPlusSample | undefined;
 	let start = 0;
 	let lines = 0;
@@ -45,13 +50,16 @@ export function parseOpenFOAMYPlus(text: string, expectedTime: number): OpenFOAM
 		last = Object.freeze({ time, summary: Object.freeze({ minimum, maximum, average }) });
 	}
 	if (!last) malformed("has no airfoil-wall measurement");
-	if (last.time !== expectedTime) malformed("does not match the final force sample time");
+	if (Math.abs(last.time - expectedTime) > timeTolerance) {
+		malformed("does not match the final force sample time");
+	}
 	return last;
 }
 
 export async function readOpenFOAMYPlus(
 	caseDir: string,
 	expectedTime: number,
+	timeTolerance = 0,
 ): Promise<OpenFOAMYPlusSample & { readonly artifact: CfdArtifactDescriptor }> {
 	const path = join(caseDir, "postProcessing", "yPlus", "0", "yPlus.dat");
 	try {
@@ -75,7 +83,7 @@ export async function readOpenFOAMYPlus(
 			}
 			if (length !== metadata.size) malformed("changed size while being read");
 			const bytes = buffer.subarray(0, length);
-			const sample = parseOpenFOAMYPlus(new TextDecoder("utf-8", { fatal: true }).decode(bytes), expectedTime);
+			const sample = parseOpenFOAMYPlus(new TextDecoder("utf-8", { fatal: true }).decode(bytes), expectedTime, timeTolerance);
 			return Object.freeze({
 				...sample,
 				artifact: Object.freeze({

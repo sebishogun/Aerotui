@@ -42,8 +42,10 @@ describe("neutral CFD controls and ownership", () => {
 		for (const backend of ["openfoam", "su2", "auto"] as const) { expect(store.cycleBackend(1)).toBe(true); expect(store.settings().backend).toBe(backend); }
 		expect(store.disabledReason()).toContain("No evidence for this runtime");
 		store.cyclePreset(1); expect(store.settings().preset).toBe("low-re-transition");
-		expect(store.disabledReason()).toContain("transition-model");
-		store.cyclePreset(-1); expect(store.settings().preset).toBe("low-speed-steady");
+		expect(store.disabledReason()).toBeNull(); // Implemented experimental regime is selectable when tools are detected.
+		store.update({ preset: "scale-resolving-3d" });
+		expect(store.disabledReason()).toContain("3D mesh");
+		store.update({ preset: "low-speed-steady" }); expect(store.settings().preset).toBe("low-speed-steady");
 	});
 	test("editing and overlay guards do not change the selected backend", () => {
 		const { store } = harness();

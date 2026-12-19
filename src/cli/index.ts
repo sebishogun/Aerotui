@@ -241,8 +241,9 @@ const CLI_OPTIONS = {
 		cfd: { type: "boolean" },
 		// VSP aircraft assembly (vsp aircraft)
 		name: { type: "string" },
-		// Optimizer (optimize)
+		// Optimizer (optimize) & CFD
 		preset: { type: "string" },
+		"physical-time": { type: "string" },
 		objective: { type: "string" },
 		"target-cl": { type: "string" },
 		generations: { type: "string" },

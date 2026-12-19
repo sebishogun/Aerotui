@@ -79,6 +79,21 @@ Canonical `CFD_MESH_PARAMETERS` updated to `farfieldDistance: 500`, `wakeLength:
 - **`CD`:** Fine-grid drag (`0.012358`) agrees with NASA TMR SA (`0.01227–0.01231`) to **0.5–0.9 drag counts** (`<= 0.00009`, vs tolerance `0.002`), with a slight `+0.12` drag-count (`1.24e-5`) non-monotonic crossover between `medium` (`0.012346`) and `fine` (`0.012358`) due to opposing pressure-drag decrease vs skin-friction increase under first-order upwind SA advection.
 - **Wall distance (`#431`), LE $C_p$ (`#416`), and SU2 (`#340`):** `500c` coarse `wallDist` maintains **`0.0000%`** near-wall ($\le 0.01c$) error (`1.85%` far-wake global p99); all three grids have **0 spurious LE ripples** (`TVR = 1.0000`); Gmsh-converted `500c` `.su2` passes all 16,800 hexahedra and 4 markers with finite clamped `maxNonOrthogonality = 27.66°`.
 
+### 5.4 Controlled TVD SA Advection Comparison (`500c` `coarse` & `medium`, `#376`)
+
+To verify whether a TVD limiter on `div(phi,nuTilda)` improves drag monotonicity without reintroducing negative viscosity clipping, identical `500c` `coarse` (3000 it) and `medium` (3500 it) polyMeshes were solved with `bounded Gauss vanLeer` and `bounded Gauss limitedLinear 1` against `low-speed-steady-v4`'s `bounded Gauss upwind`:
+
+| `div(phi,nuTilda)` Scheme | Grid | `CL` (100-it span) | `CD` (100-it span) | `CM` (100-it span) | `p` / `U` / `nuTilda` Res | `bounding nuTilda` | Gates |
+|---|---|---|---|---|---|---|---|
+| `bounded Gauss upwind` (`v4`) | `coarse` | `1.071000` (`±6.6e-6`) | `0.012809` (`±1.1e-6`) | `0.007124` (`±1.1e-6`) | `8.7e-9` / `4.0e-8` / `2.2e-7` | **`0`** | **PASS** |
+| `bounded Gauss upwind` (`v4`) | `medium` | `1.076503` (`±2.1e-5`) | `0.012346` (`±1.4e-6`) | `0.006203` (`±3.8e-6`) | `6.7e-9` / `2.3e-8` / `2.8e-7` | **`0`** | **PASS** |
+| `bounded Gauss vanLeer` | `coarse` | `1.073013` (`±9.8e-6`) | `0.012822` (`±5.3e-7`) | `0.006791` (`±5.7e-7`) | `6.6e-9` / `7.2e-8` / `2.3e-6` | `18` | PASS (clips) |
+| `bounded Gauss vanLeer` | `medium` | `1.077724` (`±2.0e-5`) | `0.012364` (`±1.4e-6`) | `0.006005` (`±3.8e-6`) | `8.7e-9` / `2.7e-8` / `2.1e-6` | `4` | PASS (clips) |
+| `bounded Gauss limitedLinear 1` | `coarse` | `1.072963` (`±8.6e-6`) | `0.012826` (`±1.9e-7`) | `0.006792` (`±7.7e-7`) | `9.5e-9` / `3.8e-8` / `2.0e-5` | `10` | **FAIL** (`nuTilda > 1e-5`) |
+| `bounded Gauss limitedLinear 1` | `medium` | `1.077595` (`±1.9e-5`) | `0.012357` (`±1.6e-6`) | `0.006031` (`±4.0e-6`) | `6.8e-9` / `3.2e-8` / `1.3e-5` | `2` | **FAIL** (`nuTilda > 1e-5`) |
+
+**Conclusion:** `bounded Gauss limitedLinear 1` fails the `1e-5` `nuTilda` residual gate on both grids and clips; `bounded Gauss vanLeer` converges `~10×` shallower on `nuTilda` (`2.1e-6` vs `2.8e-7`) and still triggers negative-viscosity clipping (`18` coarse / `4` medium). `low-speed-steady-v4` retains **`bounded Gauss upwind`** on `div(phi,nuTilda)` (consistent with NASA TMR SA practice) as the strictly monotone, zero-clipping, deepest-converging discretization.
+
 ## 6. Honest Qualification Status (Why `support-manifest.json` Remains Unqualified)
 
 Extending the structured C-grid to `500c` eliminated the domain-confinement error and achieved sub-count drag agreement and monotonic `CL`/`CM` Richardson convergence across `coarse` / `medium` / `fine` with all residual, force-window, $y^+ \le 1$, and LE smoothness gates passing. `src/integrations/cfd/qualification/support-manifest.json` remains honestly **unqualified** until:

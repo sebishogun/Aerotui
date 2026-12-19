@@ -6,9 +6,26 @@ import { CfdError } from "../errors";
 import { resolveSteadyConvergencePolicy, type SteadyConvergencePolicy } from "../convergence";
 import { cfdWindReferenceConvention } from "../reference";
 import type { CfdReferenceConvention, CfdRequest } from "../types";
+import type { CfdWallResolutionPolicy } from "../wall-resolution";
+import {
+	computeIsentropicFlowState,
+	computeLangtryMenterFreestream,
+	computeUnsteadyTimeControls,
+	DEFAULT_TRANSITION_NCRIT,
+	STANDARD_AIR_CP,
+	STANDARD_AIR_MOL_WEIGHT,
+	STANDARD_AIR_PRANDTL,
+	type IsentropicFlowState,
+	type LangtryMenterFreestream,
+	type UnsteadyTimeControls,
+} from "../physics/regimes";
 import {
 	OPENFOAM_LOW_SPEED_STEADY_PRESET,
+	OPENFOAM_PRESETS_BY_ID,
+	type OpenFOAM2DPresetId,
+	type OpenFOAMFamilyPreset,
 	type OpenFOAMLowSpeedFamilyPreset,
+	type OpenFOAMRegimePreset,
 	type SupportedOpenFOAMDistribution,
 } from "./presets";
 
@@ -43,6 +60,42 @@ export interface OpenFOAMLowSpeedCaseDefinition {
 	readonly outputFrequency: number;
 }
 
+export interface OpenFOAMCaseDefinition {
+	readonly cfdPreset: OpenFOAM2DPresetId;
+	readonly presetId: OpenFOAMRegimePreset["id"];
+	readonly physicalContract: string;
+	readonly referenceConvention: CfdReferenceConvention;
+	readonly family: SupportedOpenFOAMDistribution;
+	readonly familyPreset: OpenFOAMFamilyPreset;
+	readonly physicalModel: string;
+	readonly numericalModel: string;
+	readonly turbulenceModel: "SpalartAllmaras" | "kOmegaSSTLM";
+	readonly transitionModel?: "LangtryMenter-gamma-ReThetat";
+	readonly wallTreatment: "wall-resolved-first-cell";
+	readonly wallResolution: CfdWallResolutionPolicy;
+	readonly spatialOrder: 2;
+	readonly usePotentialInit: boolean;
+	readonly expectedFinalFields: readonly string[];
+	readonly flow: Readonly<{
+		density: number;
+		speed: number;
+		velocity: readonly [number, number, number];
+		kinematicViscosity: number;
+		freestreamNuTilda: number;
+	}>;
+	readonly compressible?: IsentropicFlowState;
+	readonly transition?: LangtryMenterFreestream;
+	readonly unsteady?: UnsteadyTimeControls;
+	readonly reference: Readonly<{
+		chord: number;
+		area: number;
+		momentCenter: readonly [number, number, number];
+	}>;
+	readonly convergence: SteadyConvergencePolicy;
+	readonly iterations: number;
+	readonly outputFrequency: number;
+}
+
 export interface RenderedOpenFOAMFile {
 	readonly path: string;
 	readonly text: string;
@@ -52,6 +105,13 @@ export interface RenderedOpenFOAMFile {
 export interface RenderedOpenFOAMLowSpeedCase {
 	readonly family: SupportedOpenFOAMDistribution;
 	readonly definition: OpenFOAMLowSpeedCaseDefinition;
+	readonly files: readonly RenderedOpenFOAMFile[];
+	readonly configDigest: string;
+}
+
+export interface RenderedOpenFOAMCase {
+	readonly family: SupportedOpenFOAMDistribution;
+	readonly definition: OpenFOAMCaseDefinition;
 	readonly files: readonly RenderedOpenFOAMFile[];
 	readonly configDigest: string;
 }
@@ -77,29 +137,134 @@ async function atomicWrite(path: string, text: string): Promise<void> {
 	}
 }
 
-const foundationTemplates: readonly OpenFOAMTemplateFile[] = Object.freeze([
-	Object.freeze({ path: "0/U", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/foundation/low-speed-steady-v1/0/U.tmpl"] }),
-	Object.freeze({ path: "0/p", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/foundation/low-speed-steady-v1/0/p.tmpl"] }),
-	Object.freeze({ path: "0/nuTilda", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/foundation/low-speed-steady-v1/0/nuTilda.tmpl"] }),
-	Object.freeze({ path: "0/nut", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/foundation/low-speed-steady-v1/0/nut.tmpl"] }),
-	Object.freeze({ path: "constant/physicalProperties", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/foundation/low-speed-steady-v1/constant/physicalProperties.tmpl"] }),
-	Object.freeze({ path: "constant/momentumTransport", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/foundation/low-speed-steady-v1/constant/momentumTransport.tmpl"] }),
-	Object.freeze({ path: "system/controlDict", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/foundation/low-speed-steady-v1/system/controlDict.tmpl"] }),
-	Object.freeze({ path: "system/fvSchemes", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/foundation/low-speed-steady-v1/system/fvSchemes.tmpl"] }),
-	Object.freeze({ path: "system/fvSolution", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/foundation/low-speed-steady-v1/system/fvSolution.tmpl"] }),
-]);
+function templateSet(
+	family: SupportedOpenFOAMDistribution,
+	folder: string,
+	relativePaths: readonly string[],
+): readonly OpenFOAMTemplateFile[] {
+	return Object.freeze(
+		relativePaths.map((path) => {
+			const assetKey = `src/integrations/cfd/assets/templates/openfoam/${family}/${folder}/${path}.tmpl`;
+			const template = RUNTIME_ASSET_TEXT[assetKey];
+			if (template === undefined) {
+				throw new Error(`Missing embedded OpenFOAM template: ${assetKey}`);
+			}
+			return Object.freeze({ path, template });
+		}),
+	);
+}
 
-const opencfdTemplates: readonly OpenFOAMTemplateFile[] = Object.freeze([
-	Object.freeze({ path: "0/U", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/opencfd/low-speed-steady-v1/0/U.tmpl"] }),
-	Object.freeze({ path: "0/p", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/opencfd/low-speed-steady-v1/0/p.tmpl"] }),
-	Object.freeze({ path: "0/nuTilda", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/opencfd/low-speed-steady-v1/0/nuTilda.tmpl"] }),
-	Object.freeze({ path: "0/nut", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/opencfd/low-speed-steady-v1/0/nut.tmpl"] }),
-	Object.freeze({ path: "constant/transportProperties", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/opencfd/low-speed-steady-v1/constant/transportProperties.tmpl"] }),
-	Object.freeze({ path: "constant/turbulenceProperties", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/opencfd/low-speed-steady-v1/constant/turbulenceProperties.tmpl"] }),
-	Object.freeze({ path: "system/controlDict", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/opencfd/low-speed-steady-v1/system/controlDict.tmpl"] }),
-	Object.freeze({ path: "system/fvSchemes", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/opencfd/low-speed-steady-v1/system/fvSchemes.tmpl"] }),
-	Object.freeze({ path: "system/fvSolution", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/opencfd/low-speed-steady-v1/system/fvSolution.tmpl"] }),
-]);
+const TEMPLATES: Readonly<
+	Record<OpenFOAM2DPresetId, Readonly<Record<SupportedOpenFOAMDistribution, readonly OpenFOAMTemplateFile[]>>>
+> = Object.freeze({
+	"low-speed-steady": Object.freeze({
+		foundation: templateSet("foundation", "low-speed-steady-v1", [
+			"0/U",
+			"0/p",
+			"0/nuTilda",
+			"0/nut",
+			"constant/physicalProperties",
+			"constant/momentumTransport",
+			"system/controlDict",
+			"system/fvSchemes",
+			"system/fvSolution",
+		]),
+		opencfd: templateSet("opencfd", "low-speed-steady-v1", [
+			"0/U",
+			"0/p",
+			"0/nuTilda",
+			"0/nut",
+			"constant/transportProperties",
+			"constant/turbulenceProperties",
+			"system/controlDict",
+			"system/fvSchemes",
+			"system/fvSolution",
+		]),
+	}),
+	"compressible-steady": Object.freeze({
+		foundation: templateSet("foundation", "compressible-steady-v1", [
+			"0/U",
+			"0/p",
+			"0/T",
+			"0/alphat",
+			"0/nuTilda",
+			"0/nut",
+			"constant/physicalProperties",
+			"constant/momentumTransport",
+			"system/controlDict",
+			"system/fvConstraints",
+			"system/fvSchemes",
+			"system/fvSolution",
+		]),
+		opencfd: templateSet("opencfd", "compressible-steady-v1", [
+			"0/U",
+			"0/p",
+			"0/T",
+			"0/alphat",
+			"0/nuTilda",
+			"0/nut",
+			"constant/thermophysicalProperties",
+			"constant/turbulenceProperties",
+			"system/controlDict",
+			"system/fvSchemes",
+			"system/fvSolution",
+		]),
+	}),
+	"low-re-transition": Object.freeze({
+		foundation: templateSet("foundation", "low-re-transition-v1", [
+			"0/U",
+			"0/p",
+			"0/k",
+			"0/omega",
+			"0/gammaInt",
+			"0/ReThetat",
+			"0/nut",
+			"constant/physicalProperties",
+			"constant/momentumTransport",
+			"system/controlDict",
+			"system/fvSchemes",
+			"system/fvSolution",
+		]),
+		opencfd: templateSet("opencfd", "low-re-transition-v1", [
+			"0/U",
+			"0/p",
+			"0/k",
+			"0/omega",
+			"0/gammaInt",
+			"0/ReThetat",
+			"0/nut",
+			"constant/transportProperties",
+			"constant/turbulenceProperties",
+			"system/controlDict",
+			"system/fvSchemes",
+			"system/fvSolution",
+		]),
+	}),
+	"unsteady-separated": Object.freeze({
+		foundation: templateSet("foundation", "unsteady-separated-v1", [
+			"0/U",
+			"0/p",
+			"0/nuTilda",
+			"0/nut",
+			"constant/physicalProperties",
+			"constant/momentumTransport",
+			"system/controlDict",
+			"system/fvSchemes",
+			"system/fvSolution",
+		]),
+		opencfd: templateSet("opencfd", "unsteady-separated-v1", [
+			"0/U",
+			"0/p",
+			"0/nuTilda",
+			"0/nut",
+			"constant/transportProperties",
+			"constant/turbulenceProperties",
+			"system/controlDict",
+			"system/fvSchemes",
+			"system/fvSolution",
+		]),
+	}),
+});
 
 function unsupported(message: string): never {
 	throw new CfdError("unsupported-request", message, { backend: "openfoam", retryable: false });
@@ -195,10 +360,145 @@ export function createOpenFOAMLowSpeedCaseDefinition(
 	});
 }
 
-export function renderOpenFOAMLowSpeedCase(
-	definition: OpenFOAMLowSpeedCaseDefinition,
-): RenderedOpenFOAMLowSpeedCase {
-	const values: Readonly<Record<string, string>> = Object.freeze({
+export function createOpenFOAMCaseDefinition(
+	request: CfdRequest,
+	family: SupportedOpenFOAMDistribution,
+): OpenFOAMCaseDefinition {
+	if (request.backend !== "auto" && request.backend !== "openfoam") {
+		unsupported(`OpenFOAM case cannot render a ${request.backend} request`);
+	}
+	if (request.preset === "scale-resolving-3d") {
+		unsupported("OpenFOAM preset does not support scale-resolving-3d");
+	}
+	const preset = OPENFOAM_PRESETS_BY_ID[request.preset];
+	if (!preset) unsupported(`OpenFOAM preset does not support ${request.preset}`);
+
+	if (request.preset === "low-speed-steady") {
+		const lowSpeed = createOpenFOAMLowSpeedCaseDefinition(request, family);
+		return Object.freeze({
+			...lowSpeed,
+			cfdPreset: "low-speed-steady" as const,
+			physicalContract: preset.physicalContract,
+			wallResolution: preset.wallResolution,
+			spatialOrder: preset.spatialOrder,
+			usePotentialInit: preset.usePotentialInit,
+			expectedFinalFields: preset.expectedFinalFields,
+		});
+	}
+
+	if (request.preset !== "unsteady-separated" && request.physicalTimeSeconds !== undefined) {
+		unsupported(`${request.preset} does not accept physicalTimeSeconds`);
+	}
+	if (request.preset === "low-re-transition") {
+		if (request.transition.top !== undefined || request.transition.bottom !== undefined) {
+			unsupported("low-re-transition predicts natural transition from ncrit/Tu and does not support fixed top/bottom trip overrides");
+		}
+	} else if (
+		request.transition.ncrit !== undefined
+		|| request.transition.top !== undefined
+		|| request.transition.bottom !== undefined
+	) {
+		unsupported(`${request.preset} does not accept transition controls`);
+	}
+
+	if (!Number.isFinite(request.alpha)) unsupported("alpha must be finite");
+	const minMach = preset.minimumMach;
+	if (
+		!Number.isFinite(request.mach)
+		|| (minMach === 0 ? request.mach <= 0 : request.mach < minMach)
+		|| request.mach > preset.maximumMach
+	) {
+		const bound = minMach === 0 ? `> 0, and <= ${preset.maximumMach}` : `between ${minMach} and ${preset.maximumMach}`;
+		unsupported(`${request.preset} Mach must be finite, ${bound}`);
+	}
+	requirePositive(request.reynolds, "reynolds");
+	requirePositive(request.reference.chord, "reference.chord");
+	requirePositive(request.reference.area, "reference.area");
+	if (!Number.isSafeInteger(request.iterations) || request.iterations! <= 0) {
+		unsupported("iterations must be a positive safe integer");
+	}
+	if (request.iterations! > preset.maximumIterations) {
+		unsupported(`iterations must be <= ${preset.maximumIterations}`);
+	}
+	const familyPreset = preset.families[family];
+	if (!familyPreset) unsupported(`OpenFOAM distribution ${family} is unsupported`);
+
+	const referenceConvention = cfdWindReferenceConvention(request.alpha);
+
+	let density = preset.referenceDensity;
+	let speed = request.mach * preset.referenceSpeedOfSound;
+	let kinematicViscosity = (speed * request.reference.chord) / request.reynolds;
+	let compressible: IsentropicFlowState | undefined;
+	let transition: LangtryMenterFreestream | undefined;
+	let unsteady: UnsteadyTimeControls | undefined;
+
+	if (request.preset === "compressible-steady") {
+		compressible = computeIsentropicFlowState(request.mach, request.reynolds, request.reference.chord);
+		density = compressible.density;
+		speed = compressible.speed;
+		kinematicViscosity = compressible.kinematicViscosity;
+	}
+
+	requirePositive(kinematicViscosity, "derived kinematic viscosity");
+
+	if (request.preset === "low-re-transition") {
+		const ncrit = request.transition.ncrit ?? DEFAULT_TRANSITION_NCRIT;
+		transition = computeLangtryMenterFreestream(speed, kinematicViscosity, ncrit);
+	}
+	if (request.preset === "unsteady-separated") {
+		unsteady = computeUnsteadyTimeControls(
+			speed,
+			request.reference.chord,
+			request.iterations!,
+			request.physicalTimeSeconds,
+		);
+	}
+
+	const velocity = Object.freeze(
+		referenceConvention.dragDirection.map((value) => speed * value),
+	) as readonly [number, number, number];
+
+	return Object.freeze({
+		cfdPreset: request.preset,
+		presetId: preset.id,
+		physicalContract: preset.physicalContract,
+		referenceConvention,
+		family,
+		familyPreset,
+		physicalModel: preset.physicalModel,
+		numericalModel: preset.numericalModel,
+		turbulenceModel: preset.turbulenceModel,
+		...(preset.transitionModel ? { transitionModel: preset.transitionModel } : {}),
+		wallTreatment: preset.wallTreatment,
+		wallResolution: preset.wallResolution,
+		spatialOrder: preset.spatialOrder,
+		usePotentialInit: preset.usePotentialInit,
+		expectedFinalFields: preset.expectedFinalFields,
+		flow: Object.freeze({
+			density,
+			speed,
+			velocity,
+			kinematicViscosity,
+			freestreamNuTilda: preset.freestreamNuFactor * kinematicViscosity,
+		}),
+		...(compressible ? { compressible } : {}),
+		...(transition ? { transition } : {}),
+		...(unsteady ? { unsteady } : {}),
+		reference: Object.freeze({
+			chord: request.reference.chord,
+			area: request.reference.area,
+			momentCenter: request.reference.momentCenter,
+		}),
+		convergence: resolveSteadyConvergencePolicy(request.convergence, preset.convergence, "openfoam"),
+		iterations: request.iterations!,
+		outputFrequency: request.output.sampleEvery,
+	});
+}
+
+function buildTemplateValues(
+	definition: OpenFOAMLowSpeedCaseDefinition | OpenFOAMCaseDefinition,
+): Readonly<Record<string, string>> {
+	const values: Record<string, string> = {
 		VELOCITY: formatVector(definition.flow.velocity),
 		DENSITY: formatNumber(definition.flow.density),
 		KINEMATIC_VISCOSITY: formatNumber(definition.flow.kinematicViscosity),
@@ -212,8 +512,31 @@ export function renderOpenFOAMLowSpeedCase(
 		FREESTREAM_SPEED: formatNumber(definition.flow.speed),
 		REFERENCE_CHORD: formatNumber(definition.reference.chord),
 		REFERENCE_AREA: formatNumber(definition.reference.area),
-	});
-	const templates = definition.family === "foundation" ? foundationTemplates : opencfdTemplates;
+	};
+	if ("compressible" in definition && definition.compressible) {
+		values.FREESTREAM_PRESSURE = formatNumber(definition.compressible.pressure);
+		values.FREESTREAM_TEMPERATURE = formatNumber(definition.compressible.temperature);
+		values.DYNAMIC_VISCOSITY = formatNumber(definition.compressible.dynamicViscosity);
+		values.MOL_WEIGHT = formatNumber(STANDARD_AIR_MOL_WEIGHT);
+		values.CP = formatNumber(STANDARD_AIR_CP);
+		values.PRANDTL = formatNumber(STANDARD_AIR_PRANDTL);
+	}
+	if ("transition" in definition && definition.transition) {
+		values.FREESTREAM_K = formatNumber(definition.transition.k);
+		values.FREESTREAM_OMEGA = formatNumber(definition.transition.omega);
+		values.FREESTREAM_RE_THETAT = formatNumber(definition.transition.reThetat);
+	}
+	if ("unsteady" in definition && definition.unsteady) {
+		values.PHYSICAL_TIME = formatNumber(definition.unsteady.physicalTimeSeconds);
+		values.DELTA_T = formatNumber(definition.unsteady.deltaT);
+	}
+	return Object.freeze(values);
+}
+
+function renderTemplateList(
+	templates: readonly OpenFOAMTemplateFile[],
+	values: Readonly<Record<string, string>>,
+): { readonly files: readonly RenderedOpenFOAMFile[]; readonly configDigest: string } {
 	const digest = createHash("sha256");
 	const files = new Array<RenderedOpenFOAMFile>(templates.length);
 	for (let index = 0; index < templates.length; index++) {
@@ -223,17 +546,36 @@ export function renderOpenFOAMLowSpeedCase(
 		files[index] = Object.freeze({ path: source.path, text, digest: fileDigest });
 		digest.update(source.path, "utf8").update("\0").update(text, "utf8");
 	}
+	return { files: Object.freeze(files), configDigest: digest.digest("hex") };
+}
+
+export function renderOpenFOAMLowSpeedCase(
+	definition: OpenFOAMLowSpeedCaseDefinition,
+): RenderedOpenFOAMLowSpeedCase {
+	const templates = TEMPLATES["low-speed-steady"][definition.family];
+	const { files, configDigest } = renderTemplateList(templates, buildTemplateValues(definition));
 	return Object.freeze({
 		family: definition.family,
 		definition,
-		files: Object.freeze(files),
-		configDigest: digest.digest("hex"),
+		files,
+		configDigest,
 	});
 }
 
-export async function writeOpenFOAMLowSpeedCase(
+export function renderOpenFOAMCase(definition: OpenFOAMCaseDefinition): RenderedOpenFOAMCase {
+	const templates = TEMPLATES[definition.cfdPreset][definition.family];
+	const { files, configDigest } = renderTemplateList(templates, buildTemplateValues(definition));
+	return Object.freeze({
+		family: definition.family,
+		definition,
+		files,
+		configDigest,
+	});
+}
+
+export async function writeOpenFOAMCase(
 	caseDir: string,
-	rendered: RenderedOpenFOAMLowSpeedCase,
+	rendered: Pick<RenderedOpenFOAMCase, "files">,
 ): Promise<void> {
 	for (const file of rendered.files) {
 		if (!safeRelativePath(file.path)) {
@@ -247,3 +589,8 @@ export async function writeOpenFOAMLowSpeedCase(
 		await atomicWrite(path, file.text);
 	}
 }
+
+export const writeOpenFOAMLowSpeedCase: (
+	caseDir: string,
+	rendered: RenderedOpenFOAMLowSpeedCase,
+) => Promise<void> = writeOpenFOAMCase;
