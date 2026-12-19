@@ -8,6 +8,10 @@ const windowsInstallerTemplate = readFileSync(
 	join(process.cwd(), "scripts", "release", "windows-installer", "install.ps1.tmpl"),
 	"utf8",
 );
+const windowsInstallerSmoke = readFileSync(
+	join(process.cwd(), "scripts", "ci", "smoke-windows-installer.ps1"),
+	"utf8",
+);
 
 describe("install.sh safety contract", () => {
 	test("does not suppress native package-manager confirmation", () => {
@@ -59,5 +63,10 @@ describe("install.ps1 safety contract", () => {
 			expect(source).toContain("$script:trustedSids -contains $identity.Owner.Value");
 			expect(source).toContain("$script:allowedOwners -notcontains $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value");
 		}
+	});
+
+	test("Windows installer smoke helper redirects child stdout away from returned exit code", () => {
+		expect(windowsInstallerSmoke).toContain("| Out-Host");
+		expect(windowsInstallerSmoke).toContain("return [int]$LASTEXITCODE");
 	});
 });
