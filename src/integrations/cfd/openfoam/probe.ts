@@ -611,7 +611,8 @@ export async function probeOpenFOAMCapabilities(
 		);
 	}
 	const executable = canonicalize(solverExecutable);
-	const cacheKey = `${setupKey}\0${await openFOAMDetectionFingerprint(facts)}\0${executable}\0${distributionFamily}\0${facts.version}\0${platform}\0${architecture}`;
+	const fingerprint = await openFOAMDetectionFingerprint(facts);
+	const cacheKey = `${setupKey}\0${fingerprint}\0${executable}\0${distributionFamily}\0${facts.version}\0${platform}\0${architecture}`;
 	if (setupKey !== await openFOAMSetupKey()) return unsupportedReport("OpenFOAM setup changed during the check; check again", platform, architecture);
 	const cached = reportCache.get(cacheKey);
 	if (cached) return cached;
@@ -687,7 +688,10 @@ export async function probeOpenFOAMCapabilities(
 		activationScript: facts.activationScript,
 		tutorialsDir: facts.tutorialsDir,
 	});
-	if (setupKey !== await openFOAMSetupKey()) return unsupportedReport("OpenFOAM setup changed during the check; check again", platform, architecture);
+	if (setupKey !== await openFOAMSetupKey() || fingerprint !== await openFOAMDetectionFingerprint(facts)) {
+		return unsupportedReport("OpenFOAM setup changed during the check; check again", platform, architecture);
+	}
+	if (reportCache.size >= 64) reportCache.delete(reportCache.keys().next().value!);
 	reportCache.set(cacheKey, report);
 	return report;
 }
@@ -720,7 +724,8 @@ export async function probeOpenFOAMTutorialCapabilities(
 	}
 	const canonicalize = hooks.canonicalizePath ?? canonicalPath;
 	const executable = canonicalize(solverExecutable);
-	const cacheKey = `tutorial\0${setupKey}\0${await openFOAMDetectionFingerprint(facts)}\0${executable}\0${facts.version}\0${platform}\0${architecture}`;
+	const fingerprint = await openFOAMDetectionFingerprint(facts);
+	const cacheKey = `tutorial\0${setupKey}\0${fingerprint}\0${executable}\0${facts.version}\0${platform}\0${architecture}`;
 	if (setupKey !== await openFOAMSetupKey()) return unsupportedReport("OpenFOAM setup changed during the check; check again", platform, architecture);
 	const cached = reportCache.get(cacheKey);
 	if (cached) return cached;
@@ -775,7 +780,10 @@ export async function probeOpenFOAMTutorialCapabilities(
 		activationScript: facts.activationScript,
 		tutorialsDir: facts.tutorialsDir,
 	});
-	if (setupKey !== await openFOAMSetupKey()) return unsupportedReport("OpenFOAM setup changed during the check; check again", platform, architecture);
+	if (setupKey !== await openFOAMSetupKey() || fingerprint !== await openFOAMDetectionFingerprint(facts)) {
+		return unsupportedReport("OpenFOAM setup changed during the check; check again", platform, architecture);
+	}
+	if (reportCache.size >= 64) reportCache.delete(reportCache.keys().next().value!);
 	reportCache.set(cacheKey, report);
 	return report;
 }

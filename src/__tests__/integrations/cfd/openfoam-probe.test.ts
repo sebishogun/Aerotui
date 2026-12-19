@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
 	clearOpenFOAMProbeCacheForTests,
 	probeOpenFOAMCapabilities,
@@ -170,5 +173,71 @@ describe("OpenFOAM capability probe", () => {
 		};
 		await probeOpenFOAMCapabilities(probeHooks);
 		expect(calls).toBe(3);
+	});
+
+	test("invalidates cached report when a same-version solver binary is replaced and rejects mid-probe mutation", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "aerotui-of-probe-"));
+		try {
+			const etcDir = join(dir, "etc");
+			const binDir = join(dir, "bin");
+			await mkdir(etcDir, { recursive: true });
+			await mkdir(binDir, { recursive: true });
+			const bashrc = join(etcDir, "bashrc");
+			const foamRun = join(binDir, "foamRun");
+			await writeFile(bashrc, "# openfoam bashrc\n");
+			await writeFile(foamRun, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+
+			const localFacts: OpenFOAMEnvironmentFacts = {
+				activationScript: bashrc,
+				project: "OpenFOAM",
+				projectDir: dir,
+				version: "13",
+				tutorialsDir: join(dir, "tutorials"),
+				executablePaths: { foamRun },
+			};
+			let calls = 0;
+			let mutateMidProbe = false;
+			const probeHooks: OpenFOAMProbeHooks = {
+				findActivationScript: () => bashrc,
+				inspectEnvironment: async () => localFacts,
+				runCapabilityProbe: async () => {
+					calls++;
+					if (mutateMidProbe) {
+						await writeFile(foamRun, "#!/bin/sh\n# mutated mid-probe\nexit 0\n", { mode: 0o755 });
+					}
+					return { executableProbePassed: true, modelProbePassed: true, unsupportedReasons: [] };
+				},
+				platform: "linux",
+				architecture: "x64",
+			};
+
+			const first = await probeOpenFOAMCapabilities(probeHooks);
+			const second = await probeOpenFOAMCapabilities(probeHooks);
+			expect(second).toBe(first);
+			expect(calls).toBe(1);
+
+			// Replace binary at same path & version -> must invalidate cache and re-probe.
+			await writeFile(foamRun, "#!/bin/sh\n# rebuilt binary at same path\nexit 0\n", { mode: 0o755 });
+			const third = await probeOpenFOAMCapabilities(probeHooks);
+			expect(third.available).toBe(true);
+			expect(third).not.toBe(first);
+			expect(calls).toBe(2);
+
+			// Mutate binary in-place during capability probe -> must reject and not cache.
+			await writeFile(foamRun, "#!/bin/sh\n# pre-race state\nexit 0\n", { mode: 0o755 });
+			mutateMidProbe = true;
+			const raced = await probeOpenFOAMCapabilities(probeHooks);
+			expect(raced.available).toBe(false);
+			expect(raced.unsupportedReasons.join(" ")).toMatch(/changed during the check/i);
+			expect(calls).toBe(3);
+
+			// Subsequent clean probe succeeds rather than returning a cached raced result.
+			mutateMidProbe = false;
+			const recovered = await probeOpenFOAMCapabilities(probeHooks);
+			expect(recovered.available).toBe(true);
+			expect(calls).toBe(4);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
 	});
 });
