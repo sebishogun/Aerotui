@@ -449,7 +449,7 @@ else
     elf_type=$(od -An -tx1 -j16 -N2 "$stage/candidate/aerotui" | tr -d ' \n')
     [[ "$elf_type" == 0200 || "$elf_type" == 0300 ]] || fail 'ELF file is not an executable'
 fi
-chmod 700 -- "$stage/candidate/aerotui"
+chmod -- 700 "$stage/candidate/aerotui"
 printf 'AeroTUI v%s\n' "$version" > "$stage/expected-version"
 bounded 15s bash -c 'ulimit -f 4; exec "$@"' aerotui-version env AEROTUI_HOME="$stage/home" TMPDIR="$stage/tmp" XDG_CONFIG_HOME="$stage/home" \
     XDG_CACHE_HOME="$stage/home" XDG_DATA_HOME="$stage/home" XDG_STATE_HOME="$stage/home" \

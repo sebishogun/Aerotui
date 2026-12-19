@@ -142,7 +142,14 @@ def run_owned(command, cwd, env, log, timeout, steps):
             code = child.wait(timeout=timeout)
             step["exit_code"] = code
             if code != 0:
-                raise RuntimeError(f"{command[0]} exited {code}; see {log}")
+                tail = ""
+                try:
+                    lines = log.read_text(errors="replace").splitlines()
+                    if lines:
+                        tail = "\n--- tail of " + log.name + " ---\n" + "\n".join(lines[-40:])
+                except OSError:
+                    pass
+                raise RuntimeError(f"{command[0]} exited {code}; see {log}{tail}")
         finally:
             previous = cleaning_up
             cleaning_up = True

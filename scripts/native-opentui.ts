@@ -111,22 +111,45 @@ export async function verifiedDownload(spec: Download, directory: string, signal
 	const path = join(directory, spec.sha256);
 	try { if ((await lstat(path)).isFile() && await fileHash(path) === spec.sha256) return path; }
 	catch (error) { if (!missing(error)) throw error; }
-	const response = await fetch(spec.url, { signal: AbortSignal.any([AbortSignal.timeout(180_000), ...(signal ? [signal] : [])]) });
-	if (!response.ok || !response.body) throw new Error(`Native download failed: HTTP ${response.status} ${spec.url}`);
-	const temporary = join(directory, `${spec.sha256}.${crypto.randomUUID()}.tmp`);
-	const writer = Bun.file(temporary).writer();
-	let size = 0;
-	try {
-		for await (const part of response.body) {
-			size += part.byteLength;
-			if (size > spec.size) throw new Error("Native download exceeds pinned size");
-			writer.write(part);
+	const maxAttempts = 3;
+	let lastError: unknown;
+	for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+		signal?.throwIfAborted();
+		const temporary = join(directory, `${spec.sha256}.${crypto.randomUUID()}.tmp`);
+		let writer: ReturnType<ReturnType<typeof Bun.file>["writer"]> | undefined;
+		let retryable = false;
+		try {
+			const response = await fetch(spec.url, { signal: AbortSignal.any([AbortSignal.timeout(90_000), ...(signal ? [signal] : [])]) });
+			if (!response.ok || !response.body) {
+				retryable = response.status === 429 || response.status >= 500;
+				throw new Error(`Native download failed: HTTP ${response.status} ${spec.url}`);
+			}
+			writer = Bun.file(temporary).writer();
+			let size = 0;
+			for await (const part of response.body) {
+				size += part.byteLength;
+				if (size > spec.size) throw new Error("Native download exceeds pinned size");
+				writer.write(part);
+			}
+			await writer.end();
+			if (size !== spec.size || await fileHash(temporary) !== spec.sha256) throw new Error(`Native archive checksum/size mismatch: ${spec.url}`);
+			await rename(temporary, path);
+			return path;
+		} catch (error) {
+			lastError = error;
+			const message = error instanceof Error ? error.message : String(error);
+			const isIntegrityFailure = message.includes("exceeds pinned size") || message.includes("checksum/size mismatch") || (!retryable && message.startsWith("Native download failed: HTTP "));
+			if (signal?.aborted || isIntegrityFailure || attempt === maxAttempts) throw error;
+			console.warn(`[native] download attempt ${attempt}/${maxAttempts} failed for ${spec.url} (${message}); retrying...`);
+			await Bun.sleep(attempt * 2000);
+		} finally {
+			if (writer) {
+				try { await writer.end(); } catch {}
+			}
+			await rm(temporary, { force: true }).catch(() => {});
 		}
-		await writer.end();
-		if (size !== spec.size || await fileHash(temporary) !== spec.sha256) throw new Error(`Native archive checksum/size mismatch: ${spec.url}`);
-		await rename(temporary, path);
-		return path;
-	} finally { await writer.end(); await rm(temporary, { force: true }); }
+	}
+	throw lastError;
 }
 
 // Include SDK headers/frameworks/linker stubs in cache identity, including symlink targets.

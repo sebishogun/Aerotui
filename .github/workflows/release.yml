@@ -73,7 +73,7 @@ jobs:
             exit 1
           fi
           tag_version="${GITHUB_REF_NAME#v}"
-          package_version="$(bun -e 'console.log(require("./package.json").version)')"
+          package_version="$( (cd "${RUNNER_TEMP:-/tmp}" && bun -e 'console.log(JSON.parse(require("node:fs").readFileSync(0, "utf8")).version)') < package.json )"
           if [ "$package_version" != "$tag_version" ]; then
             echo "Version mismatch: package.json=$package_version tag=$tag_version" >&2
             exit 1
@@ -206,7 +206,7 @@ jobs:
             exit 1
           fi
           tag_version="${GITHUB_REF_NAME#v}"
-          package_version="$(bun -e 'console.log(require("./package.json").version)')"
+          package_version="$( (cd "${RUNNER_TEMP:-/tmp}" && bun -e 'console.log(JSON.parse(require("node:fs").readFileSync(0, "utf8")).version)') < package.json )"
           if [ "$package_version" != "$tag_version" ]; then
             echo "Version mismatch: package.json=$package_version tag=$tag_version" >&2
             exit 1
@@ -315,7 +315,7 @@ jobs:
             exit 1
           fi
           tag_version="${GITHUB_REF_NAME#v}"
-          package_version="$(bun -e 'console.log(require("./package.json").version)')"
+          package_version="$( (cd "${RUNNER_TEMP:-/tmp}" && bun -e 'console.log(JSON.parse(require("node:fs").readFileSync(0, "utf8")).version)') < package.json )"
           if [ "$package_version" != "$tag_version" ]; then
             echo "Version mismatch: package.json=$package_version tag=$tag_version" >&2
             exit 1
@@ -409,7 +409,7 @@ jobs:
             exit 1
           fi
           tag_version="${GITHUB_REF_NAME#v}"
-          package_version="$(bun -e 'console.log(require("./package.json").version)')"
+          package_version="$( (cd "${RUNNER_TEMP:-/tmp}" && bun -e 'console.log(JSON.parse(require("node:fs").readFileSync(0, "utf8")).version)') < package.json )"
           if [ "$package_version" != "$tag_version" ]; then
             echo "Version mismatch: package.json=$package_version tag=$tag_version" >&2
             exit 1
@@ -503,7 +503,7 @@ jobs:
             exit 1
           fi
           tag_version="${GITHUB_REF_NAME#v}"
-          package_version="$(bun -e 'console.log(require("./package.json").version)')"
+          package_version="$( (cd "${RUNNER_TEMP:-/tmp}" && bun -e 'console.log(JSON.parse(require("node:fs").readFileSync(0, "utf8")).version)') < package.json )"
           if [ "$package_version" != "$tag_version" ]; then
             echo "Version mismatch: package.json=$package_version tag=$tag_version" >&2
             exit 1
