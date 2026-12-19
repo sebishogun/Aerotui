@@ -64,10 +64,13 @@ AeroTUI is a lazygit-style terminal application for airfoil analysis and design,
   **Design Compare**: any two states side by side, outlines overlaid in one
   terminal render, geometry parameters and analysis numbers diffed with the
   deltas colored by whether the change helped.
-- **Real CFD in the terminal**: steady RANS via a detected OpenFOAM install —
-  turbulence model, scheme order, relaxation, residual-based early stop, all
-  from the keyboard; wall-y⁺ report after every solve; flow fields render IN
-  the terminal (surface + volume views, glyphs, streamlines).
+- **Real CFD in the terminal**: 2D RANS (`low-speed-steady`, plus experimental
+  `compressible-steady`, `low-re-transition`, and `unsteady-separated` regimes)
+  via OpenFOAM or SU2 on a `500c` structured C-grid with pre-solve mesh
+  preview — turbulence/transition model, scheme order, relaxation, and
+  residual-based early stop from the keyboard; wall-y⁺ report after every
+  solve; flow fields render IN the terminal (surface + volume views, glyphs,
+  streamlines).
 - **FEA**: build ribs/spars/skin on the session wing, mesh and solve with
   CalculiX, von Mises + tip deflection + safety factor — without leaving the
   terminal.
@@ -366,16 +369,16 @@ Configure in Claude Code, OpenCode, or any MCP client (standalone binary):
 ├───────────────────┬───────────────────┬─────────────────────────────────┤
 │   TUI Layer       │  Analysis Core    │     Agentic Layer               │
 │   (OpenTUI +      │                   │                                 │
-│    SolidJS)       │  NeuralFoil       │  MCP Server (59 tools)          │
-│                   │  (Python bridge   │  ├─ Analysis (11)              │
+│    SolidJS)       │  NeuralFoil       │  MCP Server (63 tools)          │
+│                   │  (Python bridge   │  ├─ Analysis (15)              │
 │  8 tabs           │   ~0.9ms/point)   │  ├─ Geometry (6) · Batch (3)   │
 │  Vim navigation   │                   │  ├─ Vault (5)                  │
 │  Command palette  │  XFOIL            │  ├─ VSP + FEA (23)             │
 │  Kitty/Sixel gfx  │  (binary wrapper  │  └─ Advanced (11): optimize,   │
 │  Fuzzy search     │   + process pool) │     figures, snapshots, doctor │
 │                   │                   │  AI Chat                        │
-│                   │  OpenVSP          │  (Claude, OpenCode)             │
-│                   │  (Python bridge)  │                                 │
+│                   │  OpenVSP          │  (Anthropic, OpenAI, Gemini,   │
+│                   │  (Python bridge)  │   Ollama, OpenCode, Claude)    │
 ├───────────────────┴───────────────────┴─────────────────────────────────┤
 │  Core: Airfoil DB (SQLite, 1500+ UIUC) | Kulfan/CST | Polar | Vault   │
 ├─────────────────────────────────────────────────────────────────────────┤
@@ -414,7 +417,7 @@ aerotui/
 │   │   ├── components/    # 40+ UI components
 │   │   ├── hooks/         # Navigation, search, keyboard hooks
 │   │   └── stores/        # SolidJS reactive state
-│   ├── mcp/               # MCP server (59 tools, lazy router)
+│   ├── mcp/               # MCP server (63 tools, lazy router)
 │   ├── visualization/     # ASCII/braille, Kitty, Sixel, WebGPU renderers
 │   └── cli/               # CLI entry points + shell completions
 ├── docs/                  # Documentation (see below)
@@ -430,7 +433,7 @@ aerotui/
 | **Learn (Start Here)** | [**21-Module Course (Markdown)**](docs/learn/) · [**Panels Guide**](docs/guides/PANELS_GUIDE.md) — tour of every tab · [**The Tools**](docs/guides/TOOLS.md) — XFOIL, NeuralFoil, OpenVSP, OpenFOAM, ParaView explained · [**Languages & Performance**](docs/guides/LANGUAGES_AND_PERFORMANCE.md) |
 | **Guides & Setup** | [**Quick Reference**](docs/guides/QUICK_REFERENCE.md) · [**Native Linux Install**](docs/guides/native-linux-installation.md) · [**Windows Install**](docs/guides/native-windows-installation.md) · [**OpenVSP Setup**](docs/guides/openvsp-integration-guide.md) · [**OpenFOAM Setup**](docs/guides/openfoam-setup.md) · [**SU2 Setup**](docs/guides/su2-setup.md) · [**AI Agent / MCP Setup**](docs/guides/AI_AGENT_INTEGRATION.md) · [**Git Workflow**](docs/guides/GIT.md) |
 | **Reference** | [**Commands**](docs/reference/commands.md) · [**Keybindings**](docs/reference/keybindings.md) · [**CFD CLI**](docs/guides/cfd-cli.md) |
-| **Architecture & API** | [**System Design**](docs/architecture/ARCHITECTURE.md) · [**TUI Design**](docs/architecture/tui-design.md) · [**Rendering**](docs/architecture/rendering.md) · [**NeuralFoil API**](docs/api/neuralfoil-api.md) · [**XFOIL API**](docs/api/xfoil-api.md) · [**OpenVSP API**](docs/api/openvsp-api.md) · [**MCP Server (59 Tools)**](docs/api/mcp-server.md) |
+| **Architecture & API** | [**System Design**](docs/architecture/ARCHITECTURE.md) · [**TUI Design**](docs/architecture/tui-design.md) · [**Rendering**](docs/architecture/rendering.md) · [**NeuralFoil API**](docs/api/neuralfoil-api.md) · [**XFOIL API**](docs/api/xfoil-api.md) · [**OpenVSP API**](docs/api/openvsp-api.md) · [**MCP Server (63 Tools)**](docs/api/mcp-server.md) |
 | **Roadmap & Security** | [**Release Roadmap**](docs/roadmap/RELEASE_ROADMAP.md) · [**Quality Plan**](docs/roadmap/QUALITY_PLAN.md) · [**Historical Roadmap**](docs/roadmap/ROADMAP.md) · [**Security Threat Model**](docs/security/threat-model.md) · [**Audit Ledger**](docs/security/audit-2026-09.md) |
 | **Upstream Ecosystem** | [XFOIL (MIT)](https://web.mit.edu/drela/Public/web/xfoil/) · [NeuralFoil](https://github.com/peterdsharpe/NeuralFoil) · [OpenVSP](https://openvsp.org/) · [OpenFOAM](https://openfoam.org/) · [SU2](https://su2code.github.io/) · [CalculiX](https://www.calculix.de/) · [OpenTUI](https://github.com/anomalyco/opentui) · [Ghostty](https://ghostty.org/) |
 
@@ -460,7 +463,7 @@ bun run mcp          # Start MCP server
 | Graphics — Kitty/Sixel previews, polar plots, boundary-layer panel | ✅ Stable |
 | MCP server (63 tools) | ✅ Stable — bring your own API key |
 | AI chat tab | ✅ Stable — bring your own API key or local LLM / AI CLI |
-| CLI — analyze, polar, screen, cp, bl, vault, design, batch, `doctor` | ✅ Stable |
+| CLI — analyze, polar, screen, wing, mission, stability, cp, bl, vault, design, batch, `doctor` | ✅ Stable |
 | OpenVSP — 3D geometry + VSPAERO | 🟡 Works; needs OpenVSP installed (Wayland needs the X11 fallback) |
 | CFD (OpenFOAM / SU2 RANS) — C-grid mesh + CFD tab + engine | 🧪 Experimental / diagnostic-only — needs OpenFOAM or SU2 installed |
 | WebGPU 3D rendering | 🧪 Experimental — auto-skips when unavailable |

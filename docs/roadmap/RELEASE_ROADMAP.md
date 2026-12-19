@@ -1,39 +1,39 @@
 # AeroTUI Release Roadmap
 
-- **Updated:** 2026-12-18
-- **Current Release:** [`v1.0.0`](https://github.com/sebishogun/Aerotui/releases/tag/v1.0.0) (published across Linux x64/arm64, macOS arm64/x64, and Windows x64)
+- **Updated:** 2026-12-19
+- **Current Release:** [`v1.1.0`](https://github.com/sebishogun/Aerotui/releases/tag/v1.1.0) (five-target verified native builds across Linux x64/arm64, macOS arm64/x64, and Windows x64, with deterministic SPDX 2.3 SBOMs and rendered package-manager feeds)
 - **Website:** https://sebishogun.github.io/Aerotui/
-- **Status:** Active work in progress — `v1.0.0` shipped; tracking `v1.0.x` → `v1.1` → `v1.2` → `v2.0`
-- **Historical evidence:** [RELEASE_EXECUTION.md](RELEASE_EXECUTION.md) (Sep 2026 integration ledger), [ROADMAP.md](ROADMAP.md) (initial phases), [audit-2026-09.md](../security/audit-2026-09.md) (security ledger), and [oss-publication-checklist.md](../security/oss-publication-checklist.md) (public-repo gate).
+- **Status:** Active work in progress — `v1.1.0` shipped; tracking post-`v1.1` user acceptance, scientific CFD qualification, and `v2.0` signed releases
+- **Historical evidence:** [RELEASE_EXECUTION.md](RELEASE_EXECUTION.md) (Sep 2026 integration ledger), [v12-openfoam14-study-2026-12.md](../cfd/v12-openfoam14-study-2026-12.md) (Dec 2026 OpenFOAM 14 3-grid & TVD SA study), [ROADMAP.md](ROADMAP.md) (initial phases), [audit-2026-09.md](../security/audit-2026-09.md) (security ledger), and [oss-publication-checklist.md](../security/oss-publication-checklist.md) (public-repo gate).
 
 ---
 
-## Product Boundary (Current `v1.0.x`)
+## Product Boundary (Current `v1.1.0`)
 
-AeroTUI ships as **one standalone executable** (`aerotui`) that runs the full Terminal UI, headless CLI, and 59-tool MCP server with zero Bun or source checkout required on the user's machine.
+AeroTUI ships as **one standalone executable** (`aerotui`) that runs the full Terminal UI, headless CLI, and 63-tool MCP server with zero Bun or source checkout required on the user's machine.
 
 ### Tier 1 — Stable
 - **Airfoils:** 1,500+ UIUC airfoils in SQLite with fuzzy search, NACA 4/5-digit generator, Kitty/Sixel/ASCII preview with explicit scale labelling (`1:1` or vertical exaggeration badge).
-- **2D Analysis:** Built-in analytical estimator out of the box, one-command managed **NeuralFoil** Python ML bridge (`aerotui neuralfoil install`), and **XFOIL** (polars, Cp, boundary layer, forced transition, inverse design, clean process-tree cancellation).
+- **2D Analysis & Conceptual Sizing:** Built-in analytical estimator out of the box, one-command managed **NeuralFoil** Python ML bridge (`aerotui neuralfoil install`), and **XFOIL** (polars, Cp, boundary layer, forced transition, inverse design, clean process-tree cancellation), plus **Mission Airfoil Screener** (`aerotui screen`), **3D Prandtl Lifting-Line Finite-Wing + ISO 2533 ISA Flight Loads** (`aerotui wing`), **Breguet Mission Performance & Climb/Ceiling Sizing** (`aerotui mission`), and **Longitudinal Static Stability & Trim** (`aerotui stability`).
 - **Design:** GDES-like sliders, git-versioned snapshots, lineage tree, side-by-side comparison, Figure Studio, and exports (`.dat`, `.csv`, `.plr`, `.xlsx`, `.py`, `.png`).
+- **Chat:** Multi-provider LLM (Anthropic, OpenAI, Gemini, Ollama, llama.cpp, LM Studio, vLLM) and AI CLI chat tab with full workspace context, `/context`, `/model`, `/tools`, `/export`, `/clear` slash commands, and native in-process tool calling with interactive tool-call approval.
 - **Vault, Learn & Git:** Persistent polar vault, 21-module offline aerodynamics curriculum (`Shift+L`), and native in-terminal Git diff viewer (plus optional `hunk`).
-- **CLI & MCP:** Headless automation CLI and 59-tool stdio MCP server.
+- **CLI & MCP:** Headless automation CLI and 63-tool stdio MCP server.
 
 ### Tier 2 — Beta / Experimental (usable, honestly badged)
-- **CFD (OpenFOAM & SU2 — low-speed steady RANS):** In-process structured C-grid mesh generator (`cgrid.ts`), pre-solve mesh viewer, `potentialFoam` initialization, and in-terminal flow-field visualization. Runs clearly labelled **Experimental / Unqualified** (`diagnostic-only`) when a compatible local solver is detected, always reporting measured mesh quality, wall `y⁺`, residuals, and convergence verdicts.
-- **OpenVSP + CalculiX FEA:** 3D geometry, VSPAERO, and wing structures on Linux/macOS where OpenVSP/CalculiX are installed.
-- **Chat:** Multi-provider LLM (Anthropic, OpenAI, Gemini, Ollama, llama.cpp, LM Studio, vLLM) and AI CLI chat tab with full workspace context, slash commands, and interactive tool-call approval.
+- **CFD (OpenFOAM & SU2 — 2D RANS regimes):** In-process structured `500c` C-grid mesh generator (`cgrid.ts` v2), pre-solve mesh viewer, `potentialFoam` initialization, in-terminal flow-field visualization, and four selectable 2D regimes (`low-speed-steady`, `compressible-steady`, `low-re-transition`, `unsteady-separated`). Runs clearly labelled **Experimental / Unqualified** (`diagnostic-only`) when a compatible local solver is detected, always reporting measured mesh quality, wall `y⁺`, residuals, and convergence verdicts.
+- **OpenVSP + CalculiX FEA:** 3D geometry, VSPAERO (with packaged Win32 Job-Object native supervisor on Windows), and CalculiX wing structures validated against Euler-Bernoulli cantilever theory.
 
 ---
 
-## Shipped Platforms (`v1.0.0`)
+## Shipped Platforms (`v1.1.0`)
 
 | Platform | Published Assets | Verification |
 |---|---|---|
-| **Linux x64 / arm64** | `aerotui-linux-x64`, `aerotui-linux-arm64`, `install-native-linux.sh` | Full test suite, compiled TUI/CLI/MCP PTY smoke, independent frozen reproducibility, native installer smoke |
-| **macOS arm64 / x64** | `aerotui-darwin-arm64`, `aerotui-darwin-x64` | Native Apple Silicon `macos-latest` build with real Apple SDK + compiled CLI/doctor/analyze smoke |
-| **Windows x64** | `aerotui-windows-x64.exe` | Native `windows-latest` build (System32 BSD `tar.exe`) + compiled CLI/doctor/analyze smoke |
-| **Integrity** | `SHA256SUMS` | Strict `sha256sum --check --strict` verification prior to GitHub Release upload |
+| **Linux x64 / arm64** | `aerotui-linux-x64`, `aerotui-linux-arm64`, `.tar.gz`, `.spdx.json`, `install-native-linux.sh`, `install.sh` | Full test suite, compiled TUI/CLI/MCP PTY smoke, independent frozen reproducibility on both x64 & arm64, raw + archive installer smokes |
+| **macOS arm64 / x64** | `aerotui-darwin-arm64`, `aerotui-darwin-x64`, `.tar.gz`, `.spdx.json` | Native Apple Silicon (`macos-latest`) and Intel (`macos-15-intel`) builds with real Apple SDK + compiled CLI & archive installer smokes |
+| **Windows x64** | `aerotui-windows-x64.exe`, `.zip`, `.spdx.json`, `install.ps1` | Native `windows-latest` build + Win32 Job-Object VSPAERO supervisor smoke + PowerShell 5.1 & 7 installer smokes |
+| **Provenance & Channels** | `release-manifest.json`, `SHA256SUMS`, `packages/` (Homebrew, AUR, Scoop, WinGet, nFPM) | Strict `sha256sum --check --strict` + canonical manifest verification prior to GitHub Release upload |
 
 ---
 
@@ -71,23 +71,28 @@ AeroTUI ships as **one standalone executable** (`aerotui`) that runs the full Te
 ### `v1.0.x` — Polish, Distribution & Release Provenance
 - [x] Merge Dependabot PR #452 (`@anthropic-ai/sdk` + `@types/three`) and keep `bun audit` + OSV.dev at 0 CVEs.
 - [x] Switch README release badge to live shields.io GitHub Releases endpoint and remove direct-push tag trigger from `update-release-badge.yml` for protected `main`.
-- [x] Wire deterministic SPDX 2.3 SBOM generation (`scripts/release/build-inputs.ts` + `generate-sbom.ts` + `assemble-release-manifest.ts`), canonical five-target native verification (`ubuntu-latest`, `ubuntu-24.04-arm`, `macos-latest`, `macos-15-intel`, `windows-latest`), and native archive/PowerShell installer smokes into `release.yml` (#428, #425 — ready for `v1.0.1` publication).
-- [ ] Cut `v1.0.1` to publish verified five-target SPDX 2.3 SBOMs, `release-manifest.json`, and rendered package-manager feeds (`brew install sebishogun/tap/aerotui`, Arch AUR `aerotui-bin`).
-- [ ] Submit AeroTUI to OpenTUI / `awesome-opentui` and `awesome-tui` community showcases.
+- [x] Wire deterministic SPDX 2.3 SBOM generation (`scripts/release/build-inputs.ts` + `generate-sbom.ts` + `assemble-release-manifest.ts`), canonical five-target native verification (`ubuntu-latest`, `ubuntu-24.04-arm`, `macos-latest`, `macos-15-intel`, `windows-latest`), and native archive/PowerShell installer smokes into `release.yml` (#428, #425 — shipping in `v1.1.0`).
+- [x] Cut `v1.1.0` to publish verified five-target SPDX 2.3 SBOMs, `release-manifest.json`, and rendered package-manager feeds (Homebrew, Arch AUR, WinGet, Scoop, DEB/RPM nFPM).
+- [ ] Submit AeroTUI to OpenTUI / `awesome-opentui` and `awesome-tui` community showcases (external PR).
 
-### `v1.1` — User Acceptance, Windows Parity & Chat Graduation
-- [ ] Run clean-machine student acceptance with 5 fresh users (`install → aerotui doctor → first polar → export → Learn`) and fix friction points (#426).
+### `v1.1` — Core Aero Features, Windows Parity & Chat Graduation
+- [x] Ship core conceptual aerodynamic sizing suite across CLI (`aerotui screen`, `aerotui wing`, `aerotui mission`, `aerotui stability`) and 63-tool MCP (`screen_airfoils`, `analyze_wing_llt`, `analyze_mission_performance`, `analyze_longitudinal_stability`).
 - [x] Verify Windows OpenVSP / VSPAERO supervised nested solver exit handling with a packaged Win32 Job-Object native supervisor (`scripts/windows/vspaero-supervisor.c`, embedded into `aerotui.exe` for `bun-windows-x64` and verified natively on `windows-latest` across CI & release matrices) (#388).
 - [x] Unify complete dependency inventory and async feature reports across `doctor`, MCP `env_doctor`, installers (`src/integrations/deps/installer.ts`), and all 48 catalog dependencies including desktop OpenVSP GUI, X11 fonts, Python `pip`, all 8 AI providers with secret redaction, and C/C++ build libraries (#356).
 - [x] Graduate the **Chat** tab from `·dev` to Stable (built-in OpenAI & Google Gemini providers, full-workspace CFD/FEA/VSP context injection, `/context`, `/model`, `/tools`, `/export`, `/clear` slash commands, and native in-process tool calling with interactive tool-call approval UX).
+- [ ] Run clean-machine student acceptance with 5 external users (`install → aerotui doctor → first polar → export → Learn`) and fix friction points (#426 — requires external testers).
 
 ### `v1.2` — Scientific CFD Qualification & Structural Validation
-- [ ] Inspect generated C-grid mesh over the selected airfoil before solving (#433).
-- [ ] Fix sharp trailing-edge wall distance (#431), persistent leading-edge pressure ripples (#416), default tutorial pressure convergence (#399), SA residual stagnation / negative viscosity clipping (#376), and SU2 NaN mesh orthogonality (#340).
-- [ ] Bind qualification evidence to immutable solver builds (#390), enforce wall-resolved SA acceptance (#351), pin reviewed `QUALIFICATION_IMAGE` + `GMSH_SHA256` in [cfd-qualification.yml](../../.github/workflows/cfd-qualification.yml), and graduate qualified `low-speed-steady` tuples in `support-manifest.json`.
+- [x] Implement pre-solve structured C-grid mesh preview (`cgrid.ts` v2 `500c` farfield + `mesh-preview.ts` across all four 2D regimes) (#433 — kept open for manual desktop/student visual acceptance).
+- [x] Fix OpenFOAM default tutorial pressure convergence & OpenFOAM 14 compatibility (#399 — closed & live-verified `state="converged"` with all 5 trailing-window residuals `<= 1e-5`).
+- [x] Fix sharp trailing-edge wall distance (`wallDist` exact meshWave + `wall-distance.ts` auditor, #431), leading-edge Cp smoothness (`surface-smoothness.ts`, #416), SA residual stagnation / clipping (`low-speed-steady-v4` SIMPLEC + `bounded Gauss upwind` confirmed via controlled 3-grid & TVD SA study in [v12-openfoam14-study-2026-12.md](../cfd/v12-openfoam14-study-2026-12.md), #376), and SU2 NaN mesh orthogonality (`su2-mesh-audit.ts`, #340).
+- [x] Harden solver capability probe caches against in-place binary replacement and mid-probe file mutation (`su2/discovery.ts` & `openfoam/probe.ts`, PR #470) and verify all 139 native Linux x64 runtime-capture tests (#390).
+- [ ] Run pinned-image `linux-glibc-audit` qualification captures (`QUALIFICATION_IMAGE` + `GMSH_SHA256` in [cfd-qualification.yml](../../.github/workflows/cfd-qualification.yml)) with human review sign-off to graduate qualified `low-speed-steady` tuples in `support-manifest.json` (#390, #351).
 - [x] Validate CalculiX structural load transfer and geometry-aware root constraints on full-span and half-span student wing models against Euler-Bernoulli cantilever theory (#371).
 
 ### `v2.0` — Expanded Physics, Signed Releases & Upstream OpenTUI Sync
-- [ ] Additional CFD physics regimes: `low-re-transition`, `compressible-steady`, `unsteady-separated`, and 3D scale-resolving CFD.
-- [ ] Apple Developer ID notarization (macOS), Windows EV code signing, and WinGet / Scoop / DEB / RPM package feeds.
-- [ ] Evaluate upgrading `@opentui/core` / `@opentui/solid` (`0.5.9` → `0.9.x+`) once upstream incorporates our terminal-protocol & combining-character fixes, removing the custom Zig build step.
+- [x] Implement and live-verify (OpenFOAM 14, `diagnostic-only`) three additional 2D CFD physics regimes across OpenFOAM (Foundation + OpenCFD), SU2, CLI, MCP, and TUI: `compressible-steady` (isentropic state + shock detection), `low-re-transition` (`kOmegaSSTLM` / Mack $N_{\text{crit}}$ + transition detection), and `unsteady-separated` (`PIMPLE` / dual-time + transient discard & Hann-windowed Strouhal FFT) (PR #469).
+- [ ] 3D scale-resolving CFD (`scale-resolving-3d` — intentionally deferred / disabled in catalog).
+- [x] Wire automated WinGet, Scoop, Homebrew, Arch AUR, and nFPM DEB/RPM package-channel rendering into `scripts/release/render-packages.ts` and `release.yml`.
+- [ ] Apple Developer ID notarization (macOS) and Windows EV code signing (requires external paid signing certificates & secrets).
+- [x] Evaluated `@opentui/core@0.9.19` / `@opentui/solid@0.9.19` against our 3-patch native Zig pipeline: upstream absorbed `#412` (mode 2027 DECRPM + Kitty keyboard + DA1 sentinel), but still lacks `#413` (combining-mark merge onto prior grapheme in `edit-buffer.zig`) and `#414` (ReleaseFast strip in `build.zig`). Staying on pinned `0.5.9` + verified Zig patches until upstream lands those two fixes.

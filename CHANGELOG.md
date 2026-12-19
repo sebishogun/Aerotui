@@ -6,8 +6,36 @@ All notable changes to AeroTUI are documented here. This project follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-19
+
+### Added
+- **Conceptual aerodynamic design & sizing suite (CLI + 63 MCP tools):**
+  - Mission-constrained airfoil screening (`aerotui screen` / `screen_airfoils`).
+  - 3D finite-wing Prandtl Lifting-Line Theory (LLT) + ISO 2533 ISA flight loads (`aerotui wing` / `analyze_wing_llt`).
+  - Breguet mission range/endurance & climb/ceiling sizing (`aerotui mission` / `analyze_mission_performance`).
+  - Longitudinal static stability, neutral point, static margin & trim (`aerotui stability` / `analyze_longitudinal_stability`).
+- **Expanded 2D CFD physics regimes (experimental / `diagnostic-only`, OpenFOAM Foundation + OpenCFD & SU2):**
+  - `compressible-steady` (isentropic flow state, critical $C_p^*$, transonic shock detection).
+  - `low-re-transition` (`kOmegaSSTLM`, Mack $N_{\text{crit}} \to Tu$, Langtry-Menter $\text{Re}_{\theta t}$, wall-shear transition extraction).
+  - `unsteady-separated` (`PIMPLE` / dual-time stepping, transient discard, Hann-windowed Strouhal FFT, `"periodic"` convergence verdict).
+- **Structured `500c` C-grid mesh generator (`cgrid.ts` v2)** with pre-solve mesh preview across all four 2D CFD regimes and quantitative geometry/mesh auditors (`wall-distance.ts`, `surface-smoothness.ts`, `su2-mesh-audit.ts`).
+- **Windows VSPAERO native Win32 Job-Object supervisor** (`scripts/windows/vspaero-supervisor.c`) embedded into `aerotui-windows-x64.exe` and verified natively on `windows-latest` (#388).
+- **Five-target release provenance & channels:** deterministic SPDX 2.3 SBOMs, canonical `release-manifest.json`, native archive/PowerShell installer smokes across `ubuntu-latest`, `ubuntu-24.04-arm`, `macos-latest`, `macos-15-intel`, and `windows-latest`, plus rendered Homebrew, AUR, Scoop, WinGet, and nFPM DEB/RPM feeds (#425, #428).
+- **Unified dependency catalog & async feature reports** covering all 48 dependencies across `aerotui doctor`, MCP `env_doctor`, and installers (#356).
+
+### Changed
+- **Chat tab graduated from `·dev` to Stable** with built-in OpenAI & Google Gemini providers, full workspace CFD/FEA/VSP context injection, `/context`/`/model`/`/tools`/`/export`/`/clear` slash commands, and native in-process tool calling with interactive approval UX.
+- **OpenFOAM low-speed-steady preset upgraded to `low-speed-steady-v4`** (`SIMPLEC`, exact `wallDist`, `bounded Gauss upwind` on SA `nuTilda`), validated via a 3-grid OpenFOAM 14 study (`docs/cfd/v12-openfoam14-study-2026-12.md`).
+
 ### Fixed
+- **OpenFOAM default tutorial convergence & OpenFOAM 14 compatibility** (#399): pressure convergence, `0/U` `[deg]` & `Ry` sign handling, and continuation recovery verified live (`state="converged"`, all trailing residuals `<= 1e-5`).
+- **CFD capability probe runtime-identity cache hardening** (#390): SU2 and OpenFOAM probes snapshot on-disk file metadata (`dev:ino:mode:size:mtimeNs:ctimeNs`) before and after discovery/probing to invalidate same-version binary swaps and reject mid-probe mutations.
+- **CalculiX FEA structural load transfer** (#371): validated against Euler-Bernoulli cantilever theory on full-span and half-span student wings.
 - **Vim editor:** bounded huge counts and counted puts, and added grapheme-safe rendered-row `gg`/`G` motions for normal, visual, and operator modes.
+
+## [1.0.0] - 2026-12-18
+
+Initial public multi-platform release across Linux (`x64`/`arm64`), macOS (`arm64`/`x64`), and Windows (`x64`) with standalone compiled executables, `SHA256SUMS`, Ghostty-inspired GitHub Pages website, 0-CVE audited dependencies, structured C-grid CFD diagnostic mode, `aerotui doctor` grouped diagnostics, and the offline 21-module Learn curriculum.
 
 ## [0.5.2] - 2026-06-28
 
