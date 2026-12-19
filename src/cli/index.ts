@@ -68,6 +68,20 @@ const CLI_OPTIONS = {
 			short: "m",
 			default: false,
 		},
+		web: {
+			type: "boolean",
+			default: false,
+		},
+		port: {
+			type: "string",
+		},
+		host: {
+			type: "string",
+		},
+		open: {
+			type: "boolean",
+			default: false,
+		},
 		help: {
 			type: "boolean",
 			short: "h",
@@ -370,6 +384,7 @@ AeroTUI - Terminal UI for Aerodynamic Analysis
 
 Usage:
   aerotui              Launch the Terminal UI
+  aerotui --web        Serve the live Terminal UI in a browser (localhost)
   aerotui --mcp        Start MCP server for AI agent integration
   aerotui <command>    Run command-line tools
 
@@ -377,6 +392,10 @@ Global Options:
   -h, --help           Show this help message
   -v, --version        Show version number
   -m, --mcp            Run as MCP server (stdio transport)
+  --web                Serve the live TUI over localhost via WebSocket PTY
+  --port <num>         Port for --web server (default: 4173)
+  --host <addr>        Bind host for --web server (default: 127.0.0.1)
+  --open               Open --web URL in the default browser
   --json               Output results as JSON
   -o, --output <file>  Write output to file (polar: .plr/.xlsx/.py,
                        case-insensitive; any other extension is rejected)
@@ -408,6 +427,7 @@ Environment Variables:
 
 Examples:
   aerotui                                          # Launch TUI
+  aerotui --web                                    # Open live TUI in browser (http://127.0.0.1:4173)
   aerotui doctor                                   # Check detected engines & install tips
   aerotui --mcp                                    # Start MCP server
   aerotui analyze "NACA 2412" -a 5 -r 1e6          # Single-point
@@ -600,6 +620,51 @@ if (values.mcp) {
 	const { startMcpServer } = await import("../mcp/server");
 	await startMcpServer();
 	// Server handles its own lifecycle from here.
+} else if (values.web) {
+	const rawPort = values.port;
+	let port = 4173;
+	if (rawPort !== undefined) {
+		port = Number(rawPort);
+		if (!Number.isInteger(port) || port < 0 || port > 65535) {
+			console.error(`Error: Invalid --port "${rawPort}" (expected integer 0..65535).`);
+			process.exit(1);
+		}
+	}
+	const host = values.host?.trim() || "127.0.0.1";
+	const { startWebServer } = await import("../web/server");
+	const server = startWebServer({ host, port });
+	console.log(`AeroTUI Web Terminal (${AEROTUI_VERSION_LABEL}) listening at ${server.url}`);
+	console.log("Press Ctrl+C to stop.");
+
+	if (values.open) {
+		const opener =
+			process.platform === "darwin"
+				? ["open", server.url]
+				: process.platform === "win32"
+					? ["cmd", "/c", "start", "", server.url]
+					: ["xdg-open", server.url];
+		try {
+			Bun.spawn(opener, { stdout: "ignore", stderr: "ignore" });
+		} catch {
+			/* best-effort browser launch */
+		}
+	}
+
+	await new Promise<void>((resolveStop) => {
+		let stopping = false;
+		const shutdown = async () => {
+			if (stopping) return;
+			stopping = true;
+			await server.stop();
+			resolveStop();
+		};
+		process.once("SIGINT", () => {
+			void shutdown();
+		});
+		process.once("SIGTERM", () => {
+			void shutdown();
+		});
+	});
 } else if (command === "analyze") {
 	// Single-point analysis
 	const airfoilName = positionals[1];
