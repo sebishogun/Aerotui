@@ -153,6 +153,23 @@ function VaultHarness() {
 	);
 }
 
+async function waitForCondition(
+	predicate: () => boolean,
+	timeoutMs = 4_000,
+): Promise<void> {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() <= deadline) {
+		await setup?.flush();
+		if (predicate()) return;
+		await new Promise((resolve) => setTimeout(resolve, 15));
+	}
+	await setup?.flush();
+	if (predicate()) return;
+	throw new Error(
+		`waitForCondition timed out after ${timeoutMs}ms\nFrame:\n${setup?.captureCharFrame() ?? "<none>"}`,
+	);
+}
+
 async function mountVault(): Promise<void> {
 	setActiveTab("vault");
 	// The pre-mount reactive list (the seeded array) — the tab's onMount vault
@@ -166,8 +183,8 @@ async function mountVault(): Promise<void> {
 		height: 40,
 	});
 	await settle();
-	await setup.waitFor(() => setup!.captureCharFrame().includes("Vault"));
-	await setup.waitFor(() => getStoredPolars() !== preMountList);
+	await waitForCondition(() => setup!.captureCharFrame().includes("Vault"));
+	await waitForCondition(() => getStoredPolars() !== preMountList);
 	await setup?.flush();
 }
 

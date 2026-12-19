@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { RGBA, StyledText, TextBuffer } from "@opentui/core";
+import { RGBA, ResourceContext, StyledText, TextBuffer } from "@opentui/core";
 import { defineEnum, defineStruct } from "bun-ffi-structs";
 
 // Keep the inferred input/output types checked when changing compilers. This
@@ -38,7 +38,8 @@ describe("compiler and native FFI compatibility", () => {
 
 	test("native text buffers accept styled chunks and preserve highlight structs", () => {
 		// Exercise the real native library without creating a terminal renderer.
-		const buffer = TextBuffer.create("unicode");
+		const owner = new ResourceContext({ objectCapacity: 64, renderCellsMax: 4096 });
+		const buffer = TextBuffer.create("unicode", owner);
 		try {
 			buffer.setStyledText(new StyledText([
 				{ __isChunk: true, text: "CFD α\n", fg: RGBA.fromHex("#00aaff"), attributes: 1 },
@@ -57,6 +58,7 @@ describe("compiler and native FFI compatibility", () => {
 			expect(buffer.getPlainText()).toBe("CFD α\nReady!");
 		} finally {
 			buffer.destroy();
+			owner.destroy();
 		}
 	});
 });

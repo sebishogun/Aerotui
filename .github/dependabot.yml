@@ -17,7 +17,7 @@ updates:
           - "minor"
           - "patch"
     ignore:
-      # Native OpenTUI corrections in patches/opentui/ are checksum-pinned to 0.5.9
+      # Native OpenTUI corrections in patches/opentui/ are checksum-pinned to 0.9.19
       - dependency-name: "@opentui/core"
       - dependency-name: "@opentui/solid"
       # Official SheetJS tarball pinned by SHA-512 integrity in security-audit.test.ts

@@ -317,10 +317,8 @@ describe("dependency remediation contract", () => {
 			`"express-rate-limit": ["express-rate-limit@8.7.0",`,
 			`"fast-uri": ["fast-uri@3.1.9",`,
 			`"fflate": ["fflate@0.8.3",`,
-			`"glob": ["glob@14.0.6",`,
 			`"hono": ["hono@4.13.18",`,
 			`"ip-address": ["ip-address@10.7.6",`,
-			`"minimatch": ["minimatch@11.0.17",`,
 			`"path-to-regexp": ["path-to-regexp@8.4.2",`,
 			`"proxy-addr": ["proxy-addr@2.0.8",`,
 			`"qs": ["qs@6.17.1",`,
@@ -333,6 +331,9 @@ describe("dependency remediation contract", () => {
 		for (const marker of expectedResolvedMarkers) {
 			expect(lock.includes(marker), `bun.lock missing resolved marker: ${marker}`).toBe(true);
 		}
+		// Eliminated from the lockfile by @opentui/core@0.9.19 (keep overrides as defense-in-depth).
+		expect(lock.includes(`"glob": [`), "glob unexpectedly reintroduced into bun.lock").toBe(false);
+		expect(lock.includes(`"minimatch": [`), "minimatch unexpectedly reintroduced into bun.lock").toBe(false);
 	});
 
 	test("MCP server uses only stdio transport and imports no HTTP/body-parser/express modules", () => {
