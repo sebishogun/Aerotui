@@ -121,6 +121,39 @@ describe("native dependency delivery", () => {
 		expect(await fileHash(await verifiedDownload(spec, root))).toBe(spec.sha256);
 	});
 
+	test("verifiedDownload falls back across pinned mirror URLs on upstream errors", async () => {
+		const root = await temporary();
+		const payload = "mirror verified archive";
+		const hits: string[] = [];
+		const server = Bun.serve({
+			port: 0,
+			hostname: "127.0.0.1",
+			fetch(req) {
+				const pathname = new URL(req.url).pathname;
+				hits.push(pathname);
+				if (pathname === "/primary") return new Response("unavailable", { status: 503 });
+				if (pathname === "/mirror1") return new Response("not found", { status: 404 });
+				return new Response(payload);
+			},
+		});
+		const base = server.url.href.replace(/\/$/, "");
+		try {
+			const archive = await verifiedDownload(
+				{
+					url: `${base}/primary`,
+					fallbackUrls: [`${base}/mirror1`, `${base}/mirror2`],
+					sha256: sha256(payload),
+					size: payload.length,
+				},
+				root,
+			);
+			expect(await readFile(archive, "utf8")).toBe(payload);
+			expect(hits).toEqual(["/primary", "/mirror1", "/mirror2"]);
+		} finally {
+			await server.stop(true);
+		}
+	});
+
 	test("ordinary Bun compilation embeds the selected bytes and detects missing/replaced assets", async () => {
 		const root = await temporary();
 		const value = await artifact(root);
