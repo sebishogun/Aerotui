@@ -1,6 +1,7 @@
 /**
- * Tab bar component for switching between main views
- * Uses arrow prefix style (vim/lazygit-like) with theme colors
+ * Tab bar component for switching between main views.
+ * Uses arrow prefix style (vim/lazygit-like), reactive theme colors, and
+ * mouse click-to-switch support.
  */
 
 import { TextAttributes } from "@opentui/core";
@@ -9,7 +10,7 @@ import { For, Show } from "solid-js";
 import type { TabId } from "../../core/types";
 import { getPalette } from "../../config/theme";
 import { AEROTUI_VERSION_LABEL } from "../../version";
-import { state } from "../stores/appStore";
+import { isAnyOverlayOpen, setActiveTab, state } from "../stores/appStore";
 
 // =============================================================================
 // Types
@@ -54,13 +55,17 @@ interface TabItemProps {
 }
 
 function TabItem(props: TabItemProps) {
-	const palette = getPalette();
+	const palette = () => getPalette();
 
 	// Arrow prefix for active tab
-	const prefix = () => props.compact
-		? (props.active ? ">" : " ")
-		: (props.active ? "> " : "  ");
-	const labelFg = () => (props.active ? palette.primary : palette.muted);
+	const prefix = () =>
+		props.compact ? (props.active ? ">" : " ") : props.active ? "> " : "  ";
+	const labelFg = () => (props.active ? palette().primary : palette().muted);
+
+	const handleSelect = () => {
+		if (isAnyOverlayOpen()) return;
+		setActiveTab(props.tab.id);
+	};
 
 	return (
 		<box
@@ -69,12 +74,13 @@ function TabItem(props: TabItemProps) {
 			height={1}
 			flexDirection="row"
 			flexShrink={0}
+			onMouseDown={handleSelect}
 		>
 			<text fg={labelFg()} attributes={props.active ? TextAttributes.BOLD : TextAttributes.NONE}>
 				{prefix()}
 			</text>
 			{/* The number key always ACCENTED so every shortcut stands out. */}
-			<text fg="#ffcc00" attributes={TextAttributes.BOLD}>
+			<text fg={palette().accent} attributes={TextAttributes.BOLD}>
 				{props.bareShortcut ? props.tab.shortcut : `[${props.tab.shortcut}]`}
 			</text>
 			<text fg={labelFg()} attributes={props.active ? TextAttributes.BOLD : TextAttributes.NONE}>
@@ -84,7 +90,7 @@ function TabItem(props: TabItemProps) {
 			{/* Mark in-development features so users know they aren't release-ready.
 			    Plain ASCII badge — renders identically on kitty/sixel/Windows. */}
 			<Show when={props.tab.wip}>
-				<text fg="#ffaa00">{props.compact ? "*" : " ·dev"}</text>
+				<text fg={palette().warning}>{props.compact ? "*" : " ·dev"}</text>
 			</Show>
 		</box>
 	);
@@ -98,21 +104,28 @@ export function TabBar() {
 	const dimensions = useTerminalDimensions();
 	const compact = () => dimensions().width < 154;
 	const activeTab = () => state.activeTab;
-	const palette = getPalette();
+	const palette = () => getPalette();
 
 	return (
 		<box
 			flexDirection="row"
 			width="100%"
 			height={2}
-			backgroundColor="#0a0a1a"
-			borderColor={palette.border}
+			backgroundColor={palette().bg}
+			borderColor={palette().border}
 			border={["bottom"]}
 			alignItems="center"
 			gap={compact() ? 0 : 1}
 		>
 			<For each={TABS}>
-				{(tab) => <TabItem tab={tab} active={activeTab() === tab.id} compact={compact()} bareShortcut={dimensions().width < 100} />}
+				{(tab) => (
+					<TabItem
+						tab={tab}
+						active={activeTab() === tab.id}
+						compact={compact()}
+						bareShortcut={dimensions().width < 100}
+					/>
+				)}
 			</For>
 
 			{/* Spacer */}
@@ -121,7 +134,7 @@ export function TabBar() {
 			{/* App title and version */}
 			<Show when={!compact()}>
 				<box paddingRight={2} flexShrink={0}>
-					<text fg={palette.dim}>AeroTUI {AEROTUI_VERSION_LABEL}</text>
+					<text fg={palette().dim}>AeroTUI {AEROTUI_VERSION_LABEL}</text>
 				</box>
 			</Show>
 		</box>
@@ -133,13 +146,13 @@ export function TabBar() {
 // =============================================================================
 
 export function TabIndicator() {
-	const palette = getPalette();
+	const palette = () => getPalette();
 
 	return (
 		<box flexDirection="row" gap={1}>
 			<For each={TABS}>
 				{(tab) => (
-					<text fg={state.activeTab === tab.id ? palette.primary : palette.dim}>
+					<text fg={state.activeTab === tab.id ? palette().primary : palette().dim}>
 						{state.activeTab === tab.id ? "[*]" : "[ ]"}
 					</text>
 				)}

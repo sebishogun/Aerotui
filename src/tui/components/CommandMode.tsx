@@ -65,9 +65,20 @@ import {
 	setVacc,
 	setWakeLength,
 	setViscousMode,
+	setZenMode,
 	state,
 	toggleBatchMode,
+	toggleZenMode,
 } from "../stores/appStore";
+import { saveThemePreference } from "../../config/loader";
+import {
+	THEME_LIST,
+	cycleTheme,
+	getPalette,
+	resolveThemeName,
+	setTheme,
+} from "../../config/theme";
+import { syncTerminalBackgroundForTheme } from "../terminalBackground";
 import { displayState, layoutEpoch } from "../stores/appStore";
 import {
 	closeXfoilGraphics,
@@ -1190,6 +1201,59 @@ const COMMANDS: CommandDef[] = [
 	},
 
 	// App
+	{
+		name: "theme",
+		aliases: ["palette"],
+		description: "Switch color theme (aero-dark, terminal-native, catppuccin-mocha, tokyo-night, gruvbox-dark, light) or cycle",
+		usage: ":theme [name]",
+		category: "app",
+		hasArgs: true,
+		argHint: "aero-dark | terminal-native | catppuccin-mocha | tokyo-night | gruvbox-dark | light",
+		action: (args, close) => {
+			const raw = args.join(" ").trim();
+			if (!raw || raw.toLowerCase() === "cycle" || raw.toLowerCase() === "next") {
+				const next = cycleTheme(1);
+				syncTerminalBackgroundForTheme(next.palette.bg);
+				saveThemePreference(next.name);
+				setStatusMessage(`Theme: ${next.label} (${next.name})`);
+				close();
+				return;
+			}
+			if (raw.toLowerCase() === "list") {
+				setStatusMessage(`Themes: ${THEME_LIST.map((t) => t.id).join(", ")}`);
+				close();
+				return;
+			}
+			const resolved = resolveThemeName(raw);
+			if (!resolved) {
+				setStatusMessage(
+					`Unknown theme "${raw}". Available: ${THEME_LIST.map((t) => t.id).join(", ")}`,
+				);
+				return;
+			}
+			const applied = setTheme(resolved);
+			syncTerminalBackgroundForTheme(applied.palette.bg);
+			saveThemePreference(applied.name);
+			setStatusMessage(`Theme: ${applied.label} (${applied.name})`);
+			close();
+		},
+	},
+	{
+		name: "zen",
+		aliases: ["zoom", "maximize"],
+		description: "Toggle Zen maximize mode — expand center Main viewport to full terminal width (also z)",
+		usage: ":zen [on|off]",
+		category: "app",
+		hasArgs: true,
+		argHint: "on | off (omit to toggle)",
+		action: (args, close) => {
+			const arg = args[0]?.trim().toLowerCase();
+			if (arg === "on" || arg === "1" || arg === "true") setZenMode(true);
+			else if (arg === "off" || arg === "0" || arg === "false") setZenMode(false);
+			else toggleZenMode();
+			close();
+		},
+	},
 	{
 		name: "quit",
 		aliases: ["q", "exit"],
@@ -2701,6 +2765,8 @@ export function CommandMode(props: CommandModeProps) {
 	// Check if we can scroll
 	const canScrollUp = () => !showAirfoilSuggestions() && scrollOffset() > 0;
 	const canScrollDown = () => !showAirfoilSuggestions() && scrollOffset() + visibleRows() < flatList().length;
+	const palette = () => getPalette();
+	const modalBg = () => palette().bg ?? palette().surface;
 	
 	return (
 		<box
@@ -2711,23 +2777,23 @@ export function CommandMode(props: CommandModeProps) {
 			height="76%"
 			zIndex={200}
 			border
-			borderColor="#7c3aed"
-			backgroundColor="#0f0f1f"
+			borderColor={palette().borderFocused}
+			backgroundColor={modalBg()}
 			flexDirection="column"
 			overflow="hidden"
 		>
 			{/* Header */}
 			<box
 				height={1}
-				backgroundColor="#7c3aed"
+				backgroundColor={palette().secondary}
 				paddingLeft={2}
 				paddingRight={2}
 				flexDirection="row"
 				justifyContent="space-between"
 				flexShrink={0}
 			>
-				<text fg="#ffffff" flexShrink={0} attributes={TextAttributes.BOLD}>Command Mode</text>
-				<text fg="#e0e0ff" flexShrink={0}>
+				<text fg={palette().onAccent} flexShrink={0} attributes={TextAttributes.BOLD}>Command Mode</text>
+				<text fg={palette().onAccent} flexShrink={0}>
 					{terminalDimensions().width >= 140
 						? "↑/↓:navigate  Ctrl+J/K:airfoil  Tab:complete  Enter:run  Esc:close"
 						: "Tab:complete Enter:run Esc:close"}
@@ -2740,35 +2806,35 @@ export function CommandMode(props: CommandModeProps) {
 				paddingLeft={2}
 				paddingRight={2}
 				paddingTop={1}
-				borderColor="#3b3b5c"
+				borderColor={palette().border}
 				border={["bottom"]}
-				backgroundColor="#1a1a2e"
+				backgroundColor={palette().surface}
 				flexDirection="column"
 			>
 				<box flexDirection="row">
-					<text fg="#a78bfa" attributes={TextAttributes.BOLD}>:</text>
-					<text fg="#22d3ee" attributes={TextAttributes.BOLD}>{inputBody()}</text>
-					<text fg="#22d3ee" attributes={TextAttributes.BOLD}>█</text>
+					<text fg={palette().accent} attributes={TextAttributes.BOLD}>:</text>
+					<text fg={palette().primary} attributes={TextAttributes.BOLD}>{inputBody()}</text>
+					<text fg={palette().primary} attributes={TextAttributes.BOLD}>█</text>
 					<Show when={inlineAirfoilCompletion().length > 0}>
-						<text fg="#4b5563">{inlineAirfoilCompletion()}</text>
+						<text fg={palette().dim}>{inlineAirfoilCompletion()}</text>
 					</Show>
 					<box flexGrow={1} />
 					<Show when={airfoilAutocompleteHint() ?? selectedCommand()?.hasArgs}>
-						<text fg="#8b8baa">{airfoilAutocompleteHint() ?? selectedCommand()?.argHint}</text>
+						<text fg={palette().muted}>{airfoilAutocompleteHint() ?? selectedCommand()?.argHint}</text>
 					</Show>
 				</box>
 				<Show when={error()}>
-					<text fg="#f87171">{error()}</text>
+					<text fg={palette().error}>{error()}</text>
 				</Show>
 			</box>
 			
 			{/* Scroll up indicator (always reserved to keep preview position stable) */}
-			<box height={1} paddingLeft={2} backgroundColor="#0f0f1f">
+			<box height={1} paddingLeft={2} backgroundColor={modalBg()}>
 				<Show
 					when={canScrollUp()}
-					fallback={<text fg="#0f0f1f">{"  "}</text>}
+					fallback={<text fg={palette().dim}>{"  "}</text>}
 				>
-					<text fg="#6366f1">{"  ▲ more above"}</text>
+					<text fg={palette().secondary}>{"  ▲ more above"}</text>
 				</Show>
 			</box>
 			
@@ -2777,7 +2843,7 @@ export function CommandMode(props: CommandModeProps) {
 				flexDirection="column"
 				paddingLeft={1}
 				paddingRight={1}
-				backgroundColor="#0f0f1f"
+				backgroundColor={modalBg()}
 				height={showPreviewPanel() ? visibleRows() + 1 : undefined}
 				flexGrow={showPreviewPanel() ? undefined : 1}
 			>
@@ -2870,12 +2936,12 @@ export function CommandMode(props: CommandModeProps) {
 			</box>
 			
 			{/* Scroll down indicator (always reserved to keep preview position stable) */}
-			<box height={1} paddingLeft={2} backgroundColor="#0f0f1f">
+			<box height={1} paddingLeft={2} backgroundColor={modalBg()}>
 				<Show
 					when={canScrollDown()}
-					fallback={<text fg="#0f0f1f">{"  "}</text>}
+					fallback={<text fg={palette().dim}>{"  "}</text>}
 				>
-					<text fg="#6366f1">{"  ▼ more below"}</text>
+					<text fg={palette().secondary}>{"  ▼ more below"}</text>
 				</Show>
 			</box>
 
@@ -2931,9 +2997,9 @@ export function CommandMode(props: CommandModeProps) {
 				paddingLeft={2}
 				paddingRight={2}
 				paddingTop={1}
-				borderColor="#3b3b5c"
+				borderColor={palette().border}
 				border={["top"]}
-				backgroundColor="#1a1a2e"
+				backgroundColor={palette().surface}
 				flexDirection="row"
 				justifyContent="space-between"
 			>

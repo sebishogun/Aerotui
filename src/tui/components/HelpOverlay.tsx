@@ -8,6 +8,7 @@ import { createEffect, createSignal, For, onCleanup } from "solid-js";
 import { useRenderer, useTerminalDimensions } from "@opentui/solid";
 import type { TabId } from "../../core/types";
 import { closeHelp, state } from "../stores/appStore";
+import { getPalette } from "../../config/theme";
 
 // =============================================================================
 // Keybinding Data
@@ -79,7 +80,8 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "?", description: "Toggle help" },
 			{ key: "t", description: "Open tutorials" },
 			{ key: ":start", description: "Choose an exercise; read first or set up its tools" },
-			{ key: "Ctrl+t", description: "Toggle theme (dark/light)" },
+			{ key: "Ctrl+t", description: "Cycle color theme (Aero Dark, Terminal Native, Catppuccin, Tokyo Night, Gruvbox, Light)" },
+			{ key: "z", description: "Toggle Zen maximize mode (expand center Main panel full width)" },
 			{ key: "Esc", description: "Close overlay/cancel" },
 			{ key: "q", description: "Quit application" },
 			{ key: "Ctrl+c", description: "Interrupt Chat → cancel CFD or XFOIL point/sweep → focused Vim editor insert/visual → normal → else quit (overlay blocks quit)" },
@@ -457,26 +459,26 @@ export function HelpOverlay() {
 			height="90%"
 			zIndex={200}
 			border
-			borderColor="#00ff00"
-			backgroundColor="#0a0a1a"
+			borderColor={getPalette().primary}
+			backgroundColor={getPalette().bg ?? getPalette().surface}
 			flexDirection="column"
 		>
 			{/* Header */}
 			<box
 				height={3}
 				flexShrink={0}
-				borderColor="#333333"
+				borderColor={getPalette().border}
 				border={["bottom"]}
 				paddingLeft={2}
 				paddingRight={2}
 				flexDirection="row"
 				alignItems="center"
 			>
-				<text fg="#00ff00" attributes={TextAttributes.BOLD}>
+				<text fg={getPalette().primary} attributes={TextAttributes.BOLD}>
 					AeroTUI Help
 				</text>
 				<box flexGrow={1} />
-				<text fg="#666666">Press ? or Esc to close</text>
+				<text fg={getPalette().dim}>Press ? or Esc to close</text>
 			</box>
 
 			{/* Content */}
@@ -561,8 +563,8 @@ export function HelpOverlay() {
 			</box>
 
 			{/* Footer */}
-			<box height={2} flexShrink={0} borderColor="#333333" border={["top"]} paddingLeft={2}>
-				<text fg="#888888">j/k sections | PgUp/PgDn scroll | Esc close</text>
+			<box height={2} flexShrink={0} borderColor={getPalette().border} border={["top"]} paddingLeft={2}>
+				<text fg={getPalette().muted}>j/k sections | PgUp/PgDn scroll | Esc close</text>
 			</box>
 		</box>
 	);

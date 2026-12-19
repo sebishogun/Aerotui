@@ -7,7 +7,7 @@ import { parse as parseTOML } from "@iarna/toml";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { homedir } from "node:os";
-import type { ThemePalette } from "./theme";
+import type { ThemeName, ThemePalette, ThemeSetting } from "./theme";
 import type { AutoEngineType, EngineType } from "../core/types";
 import { ENGINES, isEngineType, resolveAutoEngine } from "../core/engines";
 
@@ -36,7 +36,7 @@ export interface KeyBindingsConfig {
 }
 
 export interface ThemeConfig {
-	name: "dark" | "light" | "custom";
+	name: ThemeSetting;
 	palette?: Partial<ThemePalette>;
 }
 
@@ -135,8 +135,9 @@ const SAMPLE_CONFIG = `# AeroTUI Configuration
 # Place this file at: ~/.config/aerotui/config.toml
 
 [theme]
-# Options: "dark", "light", "custom"
-name = "dark"
+# Options: "aero-dark", "terminal-native", "catppuccin-mocha", "tokyo-night", "gruvbox-dark", "light", "auto", "custom"
+# ("dark" is accepted as an alias for "aero-dark")
+name = "aero-dark"
 
 # Custom palette colors (only used when name = "custom")
 # [theme.palette]
@@ -298,6 +299,68 @@ export function configExists(): boolean {
  */
 export function getConfigFilePath(): string {
 	return getConfigPath();
+}
+
+/**
+ * Persist the selected theme name to `~/.config/aerotui/config.toml` while
+ * preserving existing sections and comments. Best-effort: returns `false` on
+ * read-only filesystems without throwing into the TUI event loop.
+ */
+export function saveThemePreference(themeName: ThemeName): boolean {
+	try {
+		const configDir = getConfigDir();
+		const configPath = getConfigPath();
+		if (!existsSync(configDir)) {
+			mkdirSync(configDir, { recursive: true });
+		}
+		if (!existsSync(configPath)) {
+			writeFileSync(
+				configPath,
+				`# AeroTUI Configuration\n\n[theme]\nname = "${themeName}"\n`,
+				"utf-8",
+			);
+		} else {
+			const raw = readFileSync(configPath, "utf-8");
+			const lines = raw.split(/\r?\n/);
+			let inThemeSection = false;
+			let themeHeaderIdx = -1;
+			let nameLineIdx = -1;
+			for (let i = 0; i < lines.length; i++) {
+				const trimmed = lines[i]!.trim();
+				if (trimmed.startsWith("[")) {
+					inThemeSection = trimmed === "[theme]";
+					if (inThemeSection && themeHeaderIdx === -1) themeHeaderIdx = i;
+					continue;
+				}
+				if (inThemeSection && /^name\s*=/.test(trimmed)) {
+					nameLineIdx = i;
+					break;
+				}
+			}
+			if (nameLineIdx >= 0) {
+				lines[nameLineIdx] = `name = "${themeName}"`;
+			} else if (themeHeaderIdx >= 0) {
+				lines.splice(themeHeaderIdx + 1, 0, `name = "${themeName}"`);
+			} else {
+				if (lines.length > 0 && lines[lines.length - 1] !== "") lines.push("");
+				lines.push("[theme]", `name = "${themeName}"`);
+			}
+			const next = `${lines.join("\n").replace(/\n*$/, "")}\n`;
+			writeFileSync(configPath, next, "utf-8");
+		}
+		if (_config) {
+			_config = {
+				..._config,
+				theme: {
+					..._config.theme,
+					name: themeName,
+				},
+			};
+		}
+		return true;
+	} catch {
+		return false;
+	}
 }
 
 // =============================================================================

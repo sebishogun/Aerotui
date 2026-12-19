@@ -9,6 +9,14 @@ import { useTerminalDimensions } from "@opentui/solid";
 import { For, Show, createSignal, onCleanup } from "solid-js";
 import type { SweepVar } from "../../core/types";
 import { AUTO_ENGINE_VALUES, SELECTABLE_ENGINES } from "../../core/engines";
+import { saveThemePreference } from "../../config/loader";
+import {
+	THEME_LIST,
+	getPalette,
+	getThemeName,
+	setTheme,
+} from "../../config/theme";
+import { syncTerminalBackgroundForTheme } from "../terminalBackground";
 import {
 	closeSettings,
 	setAlphaRange,
@@ -25,6 +33,7 @@ import {
 	setNcrit,
 	setPolarDisplaySetting,
 	setReynolds,
+	setStatusMessage,
 	setSweepMode,
 	setViscousMode,
 	setSettingsEditing,
@@ -63,6 +72,7 @@ type SettingSection =
 	| "mach"
 	| "ncrit"
 	| "display"
+	| "theme"
 	| "chat";
 
 const SECTIONS: SettingSection[] = [
@@ -73,6 +83,7 @@ const SECTIONS: SettingSection[] = [
 	"mach",
 	"ncrit",
 	"display",
+	"theme",
 	"chat",
 ];
 
@@ -82,6 +93,7 @@ const SECTIONS: SettingSection[] = [
 
 export function SettingsOverlay() {
 	const dimensions = useTerminalDimensions();
+	const palette = () => getPalette();
 	const overlayWidth = () => Math.max(40, Math.min(100, dimensions().width - 4));
 	const overlayHeight = () => Math.max(16, Math.min(34, dimensions().height - 4));
 	const compact = () => dimensions().width < 100 || dimensions().height < 32;
@@ -218,6 +230,26 @@ export function SettingsOverlay() {
 
 	// Chat/editor options selection (timestamps, thinking, global vim)
 	const [chatOption, setChatOption] = createSignal<SettingOption>("timestamps");
+
+	// Theme selection — live previews as you move, Enter persists to config.toml,
+	// Esc restores the theme that was active when Settings opened.
+	const initialThemeName = getThemeName();
+	let themeCommitted = false;
+	const [themeIdx, setThemeIdx] = createSignal(
+		Math.max(0, THEME_LIST.findIndex((t) => t.id === initialThemeName)),
+	);
+	const previewThemeAt = (idx: number) => {
+		const clamped = Math.max(0, Math.min(THEME_LIST.length - 1, idx));
+		setThemeIdx(clamped);
+		const applied = setTheme(THEME_LIST[clamped]!.id);
+		syncTerminalBackgroundForTheme(applied.palette.bg);
+	};
+	onCleanup(() => {
+		if (!themeCommitted && getThemeName() !== initialThemeName) {
+			const restored = setTheme(initialThemeName);
+			syncTerminalBackgroundForTheme(restored.palette.bg);
+		}
+	});
 
 	// Text input mode state
 	const [isEditing, setIsEditing] = createSignal(false);
@@ -454,6 +486,9 @@ export function SettingsOverlay() {
 							: "confidence",
 				);
 				break;
+			case "theme":
+				previewThemeAt((themeIdx() + 1) % THEME_LIST.length);
+				break;
 			case "chat":
 				setChatOption((option) => cycleSettingOption(option, 1));
 				break;
@@ -492,6 +527,9 @@ export function SettingsOverlay() {
 							? "confidence"
 							: "cdp",  // Cycle back from confidence to cdp
 				);
+				break;
+			case "theme":
+				previewThemeAt((themeIdx() - 1 + THEME_LIST.length) % THEME_LIST.length);
 				break;
 			case "chat":
 				setChatOption((option) => cycleSettingOption(option, -1));
@@ -556,6 +594,17 @@ export function SettingsOverlay() {
 		setSweepMode(sweepMode());
 		setMach(mach());
 		setNcrit(ncrit());
+		// Commit live-previewed theme and persist to ~/.config/aerotui/config.toml.
+		const chosenTheme = THEME_LIST[themeIdx()];
+		if (chosenTheme) {
+			const applied = setTheme(chosenTheme.id);
+			syncTerminalBackgroundForTheme(applied.palette.bg);
+			themeCommitted = true;
+			if (chosenTheme.id !== initialThemeName) {
+				saveThemePreference(chosenTheme.id);
+				setStatusMessage(`Theme saved: ${chosenTheme.label} (${chosenTheme.id})`);
+			}
+		}
 		// Viscous is applied immediately via toggle
 	}
 
@@ -575,26 +624,26 @@ export function SettingsOverlay() {
 			height={overlayHeight()}
 			zIndex={200}
 			border
-			borderColor="#ffff00"
-			backgroundColor="#0a0a1a"
+			borderColor={palette().accent}
+			backgroundColor={palette().bg ?? palette().surface}
 			flexDirection="column"
 		>
 			{/* Header */}
 			<box
 				height={compact() ? 2 : 3}
 				flexShrink={0}
-				borderColor="#333333"
+				borderColor={palette().border}
 				border={["bottom"]}
 				paddingLeft={2}
 				paddingRight={2}
 				flexDirection="row"
 				alignItems="center"
 			>
-				<text fg="#ffff00" attributes={TextAttributes.BOLD}>
-					Analysis Settings
+				<text fg={palette().accent} attributes={TextAttributes.BOLD}>
+					Settings
 				</text>
 				<box flexGrow={1} />
-				<text fg="#666666">
+				<text fg={palette().dim}>
 					Tab: section | Enter: apply | Esc: cancel
 				</text>
 			</box>
@@ -649,6 +698,7 @@ export function SettingsOverlay() {
 									{sec === "mach" && "Mach Number"}
 									{sec === "ncrit" && "N-crit"}
 									{sec === "display" && (compact() ? "Display" : "Display Settings")}
+									{sec === "theme" && (compact() ? "Theme" : "Appearance / Theme")}
 									{sec === "chat" && "Chat / Editor"}
 								</text>
 							</box>
@@ -888,6 +938,42 @@ export function SettingsOverlay() {
 								These settings control what additional data is shown on polar
 								plots and analysis results.
 							</text>
+						</box>
+					)}
+
+					{/* Appearance / Theme */}
+					{activeSection() === "theme" && (
+						<box flexDirection="column">
+							<text fg={palette().text} attributes={TextAttributes.BOLD}>
+								Appearance &amp; Theme Palette
+							</text>
+							<text fg={palette().dim} height={2}>
+								j/k: live preview | Enter: apply &amp; save to config.toml | Ctrl+T cycles anywhere
+							</text>
+							<For each={THEME_LIST}>
+								{(t, idx) => {
+									const isSelected = () => idx() === themeIdx();
+									return (
+										<box flexDirection="column" marginBottom={1} flexShrink={0}>
+											<box flexDirection="row" gap={1}>
+												<text
+													fg={isSelected() ? palette().primary : palette().text}
+													attributes={isSelected() ? TextAttributes.BOLD : TextAttributes.NONE}
+												>
+													{isSelected() ? "[*] " : "[ ] "}
+													{t.label} ({t.id})
+												</text>
+												<text fg={t.palette.primary}>██</text>
+												<text fg={t.palette.secondary}>██</text>
+												<text fg={t.palette.accent}>██</text>
+												<text fg={t.palette.warning}>██</text>
+												<text fg={t.palette.error}>██</text>
+											</box>
+											<text fg={palette().muted}>{"    "}{t.description}</text>
+										</box>
+									);
+								}}
+							</For>
 						</box>
 					)}
 

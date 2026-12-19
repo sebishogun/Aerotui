@@ -78,15 +78,12 @@ async function main() {
 		console.log("Config loaded:", config.theme?.name ?? "default");
 	}
 
-	// Initialize theme with auto-detection (before any TTY operations)
-	// This detects if terminal has light/dark background
-	// Map "custom" to "auto" since custom themes use auto-detect for base mode, then
-	// overlay the config's [theme.palette] (previously parsed but never applied).
-	const themeMode = config.theme?.name === "custom" ? "auto" : (config.theme?.name ?? "auto");
-	const theme = await initializeTheme(themeMode, config.theme?.palette);
+	// Initialize theme (supports named palettes, auto-detection, and custom overrides)
+	const themeSetting = config.theme?.name ?? "aero-dark";
+	const theme = await initializeTheme(themeSetting, config.theme?.palette);
 
 	if (debugMode) {
-		console.log(`Theme mode: ${theme.mode}`);
+		console.log(`Theme: ${theme.name} (${theme.mode})`);
 	}
 
 	// CRITICAL: Detect graphics protocol BEFORE OpenTUI takes control of stdin
@@ -97,9 +94,9 @@ async function main() {
 		console.log(`Graphics protocol: ${protocol}`);
 	}
 
-	// Set terminal background to AeroTUI's color
-	// This will be restored on exit
-	initTerminalBackgroundSync();
+	// Set terminal background to the theme's color (skipped for `terminal-native`
+	// so Ghostty / Omarchy / terminal transparency shines through).
+	initTerminalBackgroundSync(theme.palette.bg);
 
 	// A signal during startup has already set the exit code and cleaned up —
 	// do not open the TUI on top of it.

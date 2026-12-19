@@ -18,6 +18,7 @@ import {
 	isSharedVimEditorFocused,
 	setEditorVimMode,
 	setStatusMessage,
+	setZenMode,
 	state,
 	topOverlayScope,
 } from "./stores/appStore";
@@ -120,6 +121,10 @@ export function handleGlobalEscapeKey(key: GlobalInterruptKeyEvent): boolean {
 	}
 	if (state.selectedPanel && !state.inputMode && !isAnyOverlayOpen()) {
 		deselectPanel();
+		return true;
+	}
+	if (state.zenMode && !state.inputMode && !isAnyOverlayOpen()) {
+		setZenMode(false);
 		return true;
 	}
 	return false;

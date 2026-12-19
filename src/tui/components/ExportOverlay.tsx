@@ -19,6 +19,7 @@ import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { homedir } from "node:os";
 import { For, Show, createSignal } from "solid-js";
 import { ensureDir, getExportDir } from "../../core/paths";
+import { getPalette } from "../../config/theme";
 import {
 	POLAR_FIGURE_IDS,
 	defaultExportBaseName,
@@ -313,10 +314,11 @@ export function ExportOverlay() {
 	// View helpers
 	// ---------------------------------------------------------------------------
 
+	const palette = () => getPalette();
 	const marker = (f: Field) => (field() === f ? "> " : "  ");
 	const labelFg = (f: Field) =>
-		field() === f ? "#ffffff" : enabled(f) ? "#cfd3e0" : "#555a6b";
-	const valueFg = (f: Field) => (enabled(f) ? "#00ff88" : "#555a6b");
+		field() === f ? palette().text : enabled(f) ? palette().muted : palette().dim;
+	const valueFg = (f: Field) => (enabled(f) ? palette().primary : palette().dim);
 
 	return (
 		<box
@@ -327,18 +329,18 @@ export function ExportOverlay() {
 			height="80%"
 			zIndex={200}
 			border
-			borderColor="#00aaff"
-			backgroundColor="#0a0a1a"
+			borderColor={palette().borderFocused}
+			backgroundColor={palette().bg ?? palette().surface}
 			flexDirection="column"
 			padding={1}
 		>
 			{/* Header */}
 			<box flexDirection="row" alignItems="center">
-				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+				<text fg={palette().secondary} attributes={TextAttributes.BOLD}>
 					Export
 				</text>
 				<box flexGrow={1} />
-				<text fg="#666666">
+				<text fg={palette().dim}>
 					{state.selectedAirfoil?.name ?? "—"}
 					{hasPolar()
 						? ` · polar ${polar()?.points.length} pts`
