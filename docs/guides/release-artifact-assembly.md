@@ -35,7 +35,7 @@ Targets are `bun-linux-x64`, `bun-linux-arm64`, `bun-windows-x64`,
 Cross-compilation does not produce native execution evidence for another host.
 Native OpenTUI preparation and platform SDK requirements still apply.
 
-The builder acquires the pinned Syft 1.51.0 scanner for its host. To reuse a
+The builder acquires the pinned Syft 1.54.0 scanner for its host. To reuse a
 previously acquired tool or build offline, pass either `--syft /path/to/syft`
 (`syft.exe` on Windows) or `--syft-archive /path/to/pinned-archive`. The options
 are mutually exclusive; exact pinned size/digest checks still apply. Automatic
